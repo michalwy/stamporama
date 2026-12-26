@@ -1,5 +1,6 @@
 "use client";
 
+import { RecordNotShown } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -209,7 +210,7 @@ export function TradeDetailPanel({
   const [actionError, setActionError] = useState<string | undefined>();
   const { invalidateTrade } = useInvalidateTradeDetail();
   const { invalidatePartners } = useInvalidateTrades();
-  const { data, isLoading, dataUpdatedAt } = useTradeDetail(collectionId, tradeId);
+  const { data, isLoading, dataUpdatedAt, error: loadError, refetch } = useTradeDetail(collectionId, tradeId);
   // What the collecting goals say about the receive lines (#3130): one read for the trade, keyed
   // by stamp. The header read's own update time is its version — a line added or changed anywhere
   // on the screen invalidates the header, and the goals are then read again. Nothing is asked with
@@ -219,7 +220,7 @@ export function TradeDetailPanel({
   // heavier question than "what are the terms", and the header has no business waiting on it — so
   // the figures arrive under the card rather than holding it back. Same `trades` key, so a line
   // added anywhere on the screen refreshes them.
-  const { data: balanceData, isLoading: balanceLoading } = useTradeBalance(collectionId, tradeId);
+  const { data: balanceData, isLoading: balanceLoading, refetch: refetchBalance } = useTradeBalance(collectionId, tradeId);
   const balance = balanceData?.balance;
   // Catalog-number formatting for both sides' rows, resolved once for the screen (#357).
   const vendorMaps = useAreaVendorMaps(areas, collectionId);
@@ -267,11 +268,17 @@ export function TradeDetailPanel({
     });
   }
 
-  if (isLoading || !trade) {
+  if (isLoading) {
+    return <p style={{ color: "var(--color-text-muted)", fontSize: "0.9375rem" }}>Loading trade…</p>;
+  }
+  if (!trade) {
     return (
-      <p style={{ color: "var(--color-text-muted)", fontSize: "0.9375rem" }}>
-        {isLoading ? "Loading trade…" : "This trade no longer exists."}
-      </p>
+      <RecordNotShown
+        error={loadError}
+        gone="This trade no longer exists."
+        failed="The trade could not be loaded."
+        onRetry={() => void refetch()}
+      />
     );
   }
 
@@ -485,6 +492,7 @@ export function TradeDetailPanel({
           balance={balance}
           realisation={data?.realisation}
           isLoading={balanceLoading}
+          onRetry={() => void refetchBalance()}
           onRun={run}
         />
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadError } from "@/app/load-error";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ContactListItem } from "@/lib/contacts";
 import type { ContactPage } from "@/lib/contact-page";
@@ -42,7 +43,7 @@ export function useContactPage(
       const res = await fetch(
         `/api/collections/${collectionId}/contacts/${contactId}?period=${period}`
       );
-      if (!res.ok) throw new Error("Failed to fetch the contact");
+      if (!res.ok) throw new LoadError("Failed to fetch the contact", res.status);
       return res.json();
     },
   });

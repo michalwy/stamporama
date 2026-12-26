@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useCallback, useMemo, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -329,6 +330,8 @@ export function AttachCopiesDialog({
   const {
     data,
     isLoading,
+    isError,
+    refetch,
     hasNextPage,
     isFetchingNextPage,
     fetchNextPage,
@@ -677,6 +680,10 @@ export function AttachCopiesDialog({
           <div style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
             {isLoading ? (
               <p style={HINT_STYLE}>Loading copies…</p>
+            ) : isError && visibleCopies.length === 0 ? (
+              <LoadFailed onRetry={() => void refetch()} style={{ ...HINT_STYLE, color: "var(--color-error)" }}>
+                The copies could not be loaded.
+              </LoadFailed>
             ) : visibleCopies.length === 0 ? (
               <p style={HINT_STYLE}>
                 {!narrowed

@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useMemo } from "react";
 import { createPortal } from "react-dom";
 import { DialogShell, PICKER_DIALOG_HEIGHT } from "@/app/dialog-shell";
@@ -48,7 +49,7 @@ export function IssueStampPickerDialog({
   onPick: (picked: PickedStamp) => void;
   onClose: () => void;
 }) {
-  const { data: members = [], isLoading } = useIssueMembers(collectionId, issue.id);
+  const { data: members = [], isLoading, isError, refetch } = useIssueMembers(collectionId, issue.id);
 
   const tree = useMemo(
     () =>
@@ -114,6 +115,10 @@ export function IssueStampPickerDialog({
       <div style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
         {isLoading ? (
           <p style={HINT_STYLE}>Loading stamps…</p>
+        ) : isError && tree.length === 0 ? (
+          <LoadFailed onRetry={() => void refetch()} style={{ ...HINT_STYLE, color: "var(--color-error)" }}>
+            The stamps could not be loaded.
+          </LoadFailed>
         ) : tree.length === 0 ? (
           <p style={HINT_STYLE}>
             {issue.checklist ? "This checklist has no stamps yet." : "This issue has no stamps yet."}

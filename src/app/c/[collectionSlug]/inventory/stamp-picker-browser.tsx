@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
@@ -423,7 +424,7 @@ export function StampPickerBrowser({
 
   const { data: areaFacets } = useIssueAreaFacets(collectionId, areaFacetFilters);
 
-  const { data, isLoading, hasNextPage, isFetchingNextPage, fetchNextPage } =
+  const { data, isLoading, isError, refetch, hasNextPage, isFetchingNextPage, fetchNextPage } =
     useIssuesInfinite(collectionId, filters, { areaId, includeSubAreas });
   const issues = useMemo(() => data?.pages.flatMap((p) => p.items) ?? [], [data]);
 
@@ -599,6 +600,7 @@ export function StampPickerBrowser({
               selectedAreaId={areaId}
               issues={issues}
               isLoading={isLoading}
+              retry={isError ? () => void refetch() : null}
               filter={filter}
               onFilterChange={setFilter}
               issueFormatIds={issueFormatIds}
@@ -791,6 +793,7 @@ function IssueBrowser({
   selectedAreaId,
   issues,
   isLoading,
+  retry,
   filter,
   onFilterChange,
   issueFormatIds,
@@ -824,6 +827,8 @@ function IssueBrowser({
   /** The pages loaded so far, already narrowed by area, year and search on the server (#604). */
   issues: IssueListItem[];
   isLoading: boolean;
+  /** Asks for the issues again, after a read that failed. */
+  retry: (() => void) | null;
   /** What is in the search box right now — the input's value. */
   filter: string;
   onFilterChange: (value: string) => void;
@@ -1045,6 +1050,10 @@ function IssueBrowser({
       <div ref={listRef} style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
         {isLoading ? (
           <p style={HINT_STYLE}>Loading issues…</p>
+        ) : retry && issues.length === 0 ? (
+          <LoadFailed onRetry={retry} style={{ ...HINT_STYLE, color: "var(--color-error)" }}>
+            The issues could not be loaded.
+          </LoadFailed>
         ) : issues.length === 0 ? (
           <p style={HINT_STYLE}>
             {search ? "No issues match your filter." : "No issues here yet."}
@@ -1315,7 +1324,12 @@ function PickIssueRow({
     [search, scopeVendors, catalogScope]
   );
   const probeForInnerMatch = needsInnerStampMatch(issue, stampQuery, vendorMap);
-  const { data: members = [], isLoading: membersLoading } = useIssueMembers(
+  const {
+    data: members = [],
+    isLoading: membersLoading,
+    isError: membersFailed,
+    refetch: refetchMembers,
+  } = useIssueMembers(
     collectionId,
     issue.id,
     userExpanded || openedByAll || probeForInnerMatch
@@ -1446,7 +1460,7 @@ function PickIssueRow({
       />
     ));
 
-  const emptyNote = (text: string) => (
+  const emptyNote = (text: ReactNode) => (
     <div
       style={{
         padding: "0.875rem 0 0.875rem 0.5rem",
@@ -1652,7 +1666,13 @@ function PickIssueRow({
               />
             </div>
           )}
-          {members.length === 0
+          {membersFailed && members.length === 0
+            ? emptyNote(
+                <LoadFailed onRetry={() => void refetchMembers()} style={{ fontSize: "inherit" }}>
+                  The stamps could not be loaded.
+                </LoadFailed>
+              )
+            : members.length === 0
             ? emptyNote(membersLoading ? "Loading stamps…" : "No stamps in this issue yet.")
             : branches
               ? branches

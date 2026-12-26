@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useMemo, useState } from "react";
 import { DialogShell, DialogBody, DialogActions, PICKER_DIALOG_HEIGHT } from "@/app/dialog-shell";
 import { formControl } from "@/app/control-style";
@@ -67,7 +68,7 @@ export function AddLotsDialog({
   onCancel: () => void;
   onSubmit: (offerIds: string[]) => void;
 }) {
-  const { data: offers = [], isLoading } = useFacebookLotCandidates(collectionId, postId);
+  const { data: offers = [], isLoading, isError, refetch } = useFacebookLotCandidates(collectionId, postId);
   const [search, setSearch] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
   const [localError, setLocalError] = useState<string | undefined>();
@@ -109,6 +110,10 @@ export function AddLotsDialog({
           </p>
           {isLoading ? (
             <p style={MUTED}>Loading…</p>
+          ) : isError && offers.length === 0 ? (
+            <LoadFailed onRetry={() => void refetch()} style={{ fontSize: "0.8125rem" }}>
+              The offers could not be loaded.
+            </LoadFailed>
           ) : offers.length === 0 ? (
             <p style={MUTED}>
               No offer can join this post: it takes Facebook offers in its group that are in no other post and not

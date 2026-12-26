@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { DialogPrimaryButton, DialogSecondaryButton, LabelWithError } from "@/app/dialog-shell";
@@ -213,7 +214,7 @@ export function FrameOrnamentField({
  * upload, which lands selected.
  */
 export function AlbumOrnamentsPanel({ collectionId }: { collectionId: string }) {
-  const { data, isLoading } = useAlbumOrnaments(collectionId);
+  const { data, isLoading, isError, refetch } = useAlbumOrnaments(collectionId);
   const ornaments = data ?? NO_ORNAMENTS;
   const queryClient = useQueryClient();
   const upload = useUploadOrnament(collectionId);
@@ -264,7 +265,7 @@ export function AlbumOrnamentsPanel({ collectionId }: { collectionId: string }) 
             caption={countLabel(ornaments.length, "ornament", "ornaments")}
             hint="Your own corner ornaments for a page frame, as SVG drawings, printed as vectors at any size. Draw one for the top-left corner; the other three are mirrored from it. The drawing's point 0,0 sits on the frame's line, and the lines run in to the far edges of its viewBox. Solid colours only — text, pictures, gradients and transparency are refused."
             error={uploadError}
-            empty={!isLoading && ornaments.length === 0 && "No ornaments of your own yet."}
+            empty={!isLoading && !isError && ornaments.length === 0 && "No ornaments of your own yet."}
           >
             <ListRows label="Corner ornaments">
               {ornaments.map((o) => (
@@ -302,7 +303,9 @@ export function AlbumOrnamentsPanel({ collectionId }: { collectionId: string }) 
                 The top-left corner, as it prints; the other three are mirrored from it.
               </FieldNote>
             </DetailCard>
-          ) : isLoading ? null : (
+          ) : isLoading ? null : isError && !data ? (
+            <LoadFailed onRetry={() => void refetch()}>The ornaments could not be loaded.</LoadFailed>
+          ) : (
             <DetailPlaceholder>
               No ornaments of your own yet. The built-in ones are offered in every template.
             </DetailPlaceholder>

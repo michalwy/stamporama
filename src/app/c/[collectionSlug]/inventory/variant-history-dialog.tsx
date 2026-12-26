@@ -16,12 +16,12 @@ export function VariantHistoryDialog({
   item: ItemListItem;
   onClose: () => void;
 }) {
-  const { data: history, isLoading } = useItemVariantHistory(collectionId, item.id, true);
+  const { data: history, isLoading, refetch } = useItemVariantHistory(collectionId, item.id, true);
 
   return (
     <DialogShell title="Refinement history" onClose={onClose} minHeight="16rem" maxWidth="32rem">
       <DialogBody>
-        <VariantHistoryList entries={history} isLoading={isLoading} />
+        <VariantHistoryList entries={history} isLoading={isLoading} onRetry={() => void refetch()} />
       </DialogBody>
       <div
         style={{

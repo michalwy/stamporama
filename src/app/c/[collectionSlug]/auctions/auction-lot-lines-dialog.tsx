@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { StalePriceIcon } from "@/app/c/[collectionSlug]/shared/stale-price-icon";
 import { CatalogPriceMarkText } from "@/app/c/[collectionSlug]/shared/catalog-price-mark-text";
 import { useMemo, useState, useTransition } from "react";
@@ -159,7 +160,7 @@ export function AuctionLotLinesDialog({
   const [readingLot, setReadingLot] = useState(false);
   const aiAvailable = useAiAvailable(collectionId);
 
-  const { data, isLoading, refetch } = useAuctionLotComposition(collectionId, lot.id);
+  const { data, isLoading, isError, refetch } = useAuctionLotComposition(collectionId, lot.id);
   const { primaryVendorByArea, vendorMapFor } = useAreaVendorMaps(areas, collectionId);
   const areaNameById = useMemo(() => new Map(areas.map((a) => [a.id, a.name])), [areas]);
 
@@ -222,7 +223,11 @@ export function AuctionLotLinesDialog({
           <p style={{ fontSize: "0.875rem", color: "var(--color-text-muted)" }}>Loading contents…</p>
         )}
 
-        {!isLoading && lines.length === 0 && draft.kind === "none" && (
+        {isError && lines.length === 0 && (
+          <LoadFailed onRetry={() => void refetch()}>What the lot contains could not be loaded.</LoadFailed>
+        )}
+
+        {!isLoading && !isError && lines.length === 0 && draft.kind === "none" && (
           <p style={{ fontSize: "0.875rem", color: "var(--color-text-muted)", margin: 0 }}>
             Nothing described yet. Adding what the lot contains is what makes its catalogue value
             computable — and what turns a lot you lose into a usable price record.

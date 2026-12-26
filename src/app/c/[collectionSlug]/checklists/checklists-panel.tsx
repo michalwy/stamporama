@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -484,12 +485,12 @@ function SpanningStampsDialog({
 }) {
   const { vendorMapFor, primaryVendorByArea } = useAreaVendorMaps(areas, collectionId);
   const [order, setOrder] = useState<string[]>(checklist.stampIds);
-  const { data: reach } = useQuery({
+  const { data: reach, isError, refetch } = useQuery({
     queryKey: ["checklists", collectionId, "reach", checklist.id] as const,
     queryFn: () => getRunChecklistAction(collectionId, checklist.id),
   });
   const issues = useMemo(() => reach?.issues ?? [], [reach]);
-  const { members, isLoading } = useIssuesMembers(
+  const { members, isLoading, retry } = useIssuesMembers(
     collectionId,
     issues.map((i) => i.id)
   );
@@ -542,6 +543,10 @@ function SpanningStampsDialog({
           <p style={{ fontSize: "0.9375rem", color: "var(--color-text-muted)" }}>
             Nothing on this checklist yet.
           </p>
+        ) : isError && !reach ? (
+          <LoadFailed onRetry={() => void refetch()}>The stamps could not be loaded.</LoadFailed>
+        ) : retry && !isLoading ? (
+          <LoadFailed onRetry={retry}>The stamps could not be loaded.</LoadFailed>
         ) : isLoading || !reach ? (
           <p style={{ fontSize: "0.875rem", color: "var(--color-text-muted)" }}>Loading stamps…</p>
         ) : (

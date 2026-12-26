@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { ListPresetsControl } from "@/app/c/[collectionSlug]/shared/list-presets-control";
 import { AUCTION_SALES_VIEW } from "@/app/c/[collectionSlug]/shared/list-view-specs";
 import { useCallback, useState, useTransition } from "react";
@@ -100,7 +101,7 @@ export function AuctionSalesPanel({ collectionId, collectionSlug }: AuctionSales
     updateParams({ search: value });
   });
 
-  const { data: sales = [], isLoading } = useAuctionSales(
+  const { data: sales = [], isLoading, isError, refetch } = useAuctionSales(
     collectionId,
     status,
     search || undefined,
@@ -236,7 +237,13 @@ export function AuctionSalesPanel({ collectionId, collectionSlug }: AuctionSales
           </div>
         )}
 
-        {!isLoading && sales.length === 0 && (
+        {isError && sales.length === 0 && (
+          <LoadFailed onRetry={() => void refetch()} style={{ padding: "2rem", fontSize: "0.9375rem" }}>
+            The auction sales could not be loaded.
+          </LoadFailed>
+        )}
+
+        {!isLoading && !isError && sales.length === 0 && (
           <div style={{ padding: "2rem", color: "var(--color-text-muted)", fontSize: "0.9375rem" }}>
             {search
               ? "No sales match your search."

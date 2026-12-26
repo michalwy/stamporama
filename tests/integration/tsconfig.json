@@ -3,6 +3,7 @@
     "target": "ES2022",
     "module": "commonjs",
     "moduleResolution": "node",
+    "jsx": "react-jsx",
     "strict": true,
     "esModuleInterop": true,
     "resolveJsonModule": true,
@@ -11,5 +12,5 @@
       "server-only": ["./shims/server-only"]
     }
   },
-  "include": ["./**/*.ts"]
+  "include": ["./**/*.ts", "../../src/**/*.tsx"]
 }

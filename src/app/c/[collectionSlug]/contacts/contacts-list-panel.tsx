@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { ListPresetsControl } from "@/app/c/[collectionSlug]/shared/list-presets-control";
 import { CONTACTS_VIEW } from "@/app/c/[collectionSlug]/shared/list-view-specs";
 import { useCallback, useMemo, useState, useTransition } from "react";
@@ -52,7 +53,7 @@ export function ContactsListPanel({ collectionId, collectionSlug }: ContactsList
     [router, collectionSlug, searchParams]
   );
 
-  const { data: contacts, isLoading } = useContacts(collectionId);
+  const { data: contacts, isLoading, isError, refetch } = useContacts(collectionId);
 
   const rows = useMemo(() => {
     const all = contacts ?? [];
@@ -156,7 +157,13 @@ export function ContactsListPanel({ collectionId, collectionSlug }: ContactsList
           </div>
         )}
 
-        {!isLoading && rows.length === 0 && (
+        {isError && rows.length === 0 && (
+          <LoadFailed onRetry={() => void refetch()} style={{ padding: "2rem", fontSize: "0.9375rem" }}>
+            The contacts could not be loaded.
+          </LoadFailed>
+        )}
+
+        {!isLoading && !isError && rows.length === 0 && (
           <div style={{ padding: "2rem", color: "var(--color-text-muted)", fontSize: "0.9375rem" }}>
             {hasActiveFilters
               ? "No contacts match these filters."

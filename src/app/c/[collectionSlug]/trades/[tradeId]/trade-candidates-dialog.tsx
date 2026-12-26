@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -221,7 +222,7 @@ export function TradeCandidatesDialog({
   vendorMaps: AreaVendorMaps;
   onClose: () => void;
 }) {
-  const { data, isLoading } = useTradeLineCandidates(collectionId, tradeId, lineId);
+  const { data, isLoading, isError, refetch } = useTradeLineCandidates(collectionId, tradeId, lineId);
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | undefined>();
   const { invalidateTrade } = useInvalidateTradeDetail();
@@ -357,6 +358,10 @@ export function TradeCandidatesDialog({
       <div style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
         {isLoading ? (
           <p style={EMPTY}>Loading copies…</p>
+        ) : isError && !data ? (
+          <LoadFailed onRetry={() => void refetch()} style={{ ...EMPTY, color: "var(--color-error)" }}>
+            The copies could not be loaded.
+          </LoadFailed>
         ) : (
           <>
             {data?.promised && (

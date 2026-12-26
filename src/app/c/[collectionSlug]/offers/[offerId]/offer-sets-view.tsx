@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { StalePriceIcon } from "@/app/c/[collectionSlug]/shared/stale-price-icon";
 import { conditioned } from "@/lib/piece-condition";
 import { markedCopiesNote } from "@/lib/catalog-price-mark";
@@ -1010,6 +1011,8 @@ interface OfferSetsViewProps {
   primaryAction?: React.ReactNode;
   copies: ItemListItem[];
   isLoading: boolean;
+  /** Asks for the copies again, after a read that failed. */
+  retry: (() => void) | null;
   editable: boolean;
   areas: CollectionAreaData[];
   locations: LocationData[];
@@ -1034,6 +1037,7 @@ export function OfferSetsView({
   primaryAction,
   copies,
   isLoading,
+  retry,
   editable,
   areas,
   locations,
@@ -1369,6 +1373,10 @@ export function OfferSetsView({
 
       {isLoading ? (
         <div style={MUTED_BOX}>Loading copies…</div>
+      ) : retry && copies.length === 0 ? (
+        <LoadFailed onRetry={retry} style={{ ...MUTED_BOX, color: "var(--color-error)" }}>
+          The copies could not be loaded.
+        </LoadFailed>
       ) : primary === "set" ? (
         <div
           {...(setDrag?.containerProps ?? {})}

@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import type { ScanningSetup } from "@/lib/scanning-profile";
 import {
   exclusiveIdentifyDisposition,
@@ -515,11 +516,18 @@ export function IssueRunDialog({
     () => coveredIssues.map((i) => i.id),
     [coveredIssues],
   );
-  const { members: membersByIssue, isLoading: issuesLoading } =
+  const { members: membersByIssue, isLoading: issuesLoading, retry: retryMembers } =
     useIssuesMembers(collectionId, coveredIssueIds);
   const membersLoading = runChecklist.isLoading || issuesLoading;
   const checklistGone =
     !runChecklist.isLoading && !runChecklist.isError && checklist === null;
+  /** Asks again for what the run's stamps are read from, after a read that failed (#3691). */
+  const retryStamps =
+    runChecklist.isError && checklist === null
+      ? () => void runChecklist.refetch()
+      : membersLoading
+        ? null
+        : retryMembers;
   const { data: formats = [], isSuccess: formatsLoaded } =
     useCollectionFormats(collectionId);
   // What the Format fields offer (#2401, #3216): the run identifies loose stamps, so none of a piece
@@ -1718,6 +1726,8 @@ export function IssueRunDialog({
       ? "Every tile has been taken out of the run."
       : membersLoading
         ? "Reading the checklist's stamps…"
+        : retryStamps
+        ? "The checklist's stamps could not be loaded."
         : blockers.length > 0
           ? oneRow
             ? // The last row has no × (#3216), so taking it out is not offered.
@@ -2314,7 +2324,12 @@ export function IssueRunDialog({
               {!valuesNoteShown && runCounts && (
                 <p style={MUTED}>{runCounts}</p>
               )}
-              {!membersLoading && !oneStampId && checklist && sequence.length === 0 && (
+              {retryStamps && (
+                <LoadFailed onRetry={retryStamps} style={{ fontSize: MUTED.fontSize }}>
+                  {oneStampId ? "The stamp could not be loaded." : "The checklist's stamps could not be loaded."}
+                </LoadFailed>
+              )}
+              {!membersLoading && !retryStamps && !oneStampId && checklist && sequence.length === 0 && (
                 <p style={{ ...MUTED, color: "var(--color-warning)" }}>
                   This checklist has no stamps yet. Add them, and the tiles take
                   them in turn.

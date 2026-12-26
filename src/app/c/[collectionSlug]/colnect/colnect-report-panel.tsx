@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import {
   DialogShell,
@@ -154,7 +155,7 @@ export function ColnectReportPanel({
     [buckets, countries, includeHidden]
   );
 
-  const { data, isPending: loadingRows, fetchNextPage, hasNextPage, isFetchingNextPage } =
+  const { data, isPending: loadingRows, isError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } =
     useColnectReport(collectionId, selected?.snapshot ? selected.lt : null, filters);
 
   const rows = useMemo(() => data?.pages.flatMap((page) => page.rows) ?? NOTHING, [data]);
@@ -498,6 +499,10 @@ export function ColnectReportPanel({
           <div style={{ ...PANEL, flex: 1, minHeight: 0, overflowY: "auto" }}>
             {loadingRows ? (
               <div style={{ ...MUTED, padding: "1.5rem" }}>Comparing…</div>
+            ) : isError && rows.length === 0 ? (
+              <LoadFailed onRetry={() => void refetch()} style={{ padding: "1.5rem" }}>
+                The comparison could not be loaded.
+              </LoadFailed>
             ) : rows.length === 0 ? (
               <div style={{ padding: "1.5rem", display: "grid", gap: "0.375rem" }}>
                 <div style={{ fontSize: "0.9375rem", fontWeight: 600 }}>Nothing to fix</div>

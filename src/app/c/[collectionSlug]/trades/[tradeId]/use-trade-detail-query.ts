@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadError } from "@/app/load-error";
 import { appendIssueFormatParam } from "@/lib/issue-format-filter";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -97,7 +98,7 @@ export function useTradeDetail(collectionId: string, tradeId: string) {
     queryKey: tradeDetailKeys.detail(collectionId, tradeId),
     queryFn: async () => {
       const res = await fetch(`/api/collections/${collectionId}/trades/${tradeId}`);
-      if (!res.ok) throw new Error("Failed to load trade");
+      if (!res.ok) throw new LoadError("Failed to load trade", res.status);
       return res.json();
     },
   });

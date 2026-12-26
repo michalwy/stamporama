@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { ListPresetsControl, useDetachListPreset } from "@/app/c/[collectionSlug]/shared/list-presets-control";
 import { POSTS_VIEW } from "@/app/c/[collectionSlug]/shared/list-view-specs";
 import { useMemo, useState } from "react";
@@ -83,7 +84,7 @@ export function FacebookPostsListPanel({
   const { groups: groupIds, stage, untitled } = view;
 
   const filters: FacebookPostFilters = useMemo(() => ({ groupIds, stage, untitled }), [groupIds, stage, untitled]);
-  const { data, hasNextPage, isFetchingNextPage, fetchNextPage, isLoading } = useFacebookPostsInfinite(
+  const { data, hasNextPage, isFetchingNextPage, fetchNextPage, isLoading, isError, refetch } = useFacebookPostsInfinite(
     collectionId,
     filters
   );
@@ -207,7 +208,13 @@ export function FacebookPostsListPanel({
           </div>
         )}
 
-        {!isLoading && rows.length === 0 && (
+        {isError && rows.length === 0 && (
+          <LoadFailed onRetry={() => void refetch()} style={{ padding: "2rem", fontSize: "0.9375rem" }}>
+            The posts could not be loaded.
+          </LoadFailed>
+        )}
+
+        {!isLoading && !isError && rows.length === 0 && (
           <div style={{ padding: "2rem", color: "var(--color-text-muted)", fontSize: "0.9375rem" }}>
             {hasActiveFilters
               ? "No posts match this filter."

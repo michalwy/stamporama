@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadError } from "@/app/load-error";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AuctionLotComposition } from "@/lib/auction-lines";
 import type { AtRiskLine } from "@/lib/auction-duplicates";
@@ -171,7 +172,7 @@ export function useAuctionSaleDetail(collectionId: string, saleId: string) {
     queryKey: auctionKeys.sale(collectionId, saleId),
     queryFn: async () => {
       const res = await fetch(`/api/collections/${collectionId}/auctions/sales/${saleId}`);
-      if (!res.ok) throw new Error("Failed to fetch the auction sale");
+      if (!res.ok) throw new LoadError("Failed to fetch the auction sale", res.status);
       return res.json();
     },
   });

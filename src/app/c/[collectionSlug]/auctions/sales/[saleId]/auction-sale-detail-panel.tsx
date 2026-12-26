@@ -1,5 +1,6 @@
 "use client";
 
+import { RecordNotShown } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -118,7 +119,7 @@ export function AuctionSaleDetailPanel({
   // and both the flash and the exception below must outlive that.
   const [requestedLotId] = useState<string | null>(() => searchParams.get("lot"));
   const [dialog, setDialog] = useState<DialogState>({ kind: "none" });
-  const { data: sale, isLoading, isFetching } = useAuctionSaleDetail(collectionId, saleId);
+  const { data: sale, isLoading, isFetching, error: loadError, refetch } = useAuctionSaleDetail(collectionId, saleId);
   // A sale whose lots were all closed without the question being asked — through the agent API, or
   // before #1954 — asks it on opening, once (#1954). Read off the first fetch to settle rather than
   // a copy cached from an earlier visit, and only then: a lot closed on this screen asks through
@@ -228,11 +229,17 @@ export function AuctionSaleDetailPanel({
     });
   }
 
-  if (isLoading || !sale) {
+  if (isLoading) {
+    return <p style={{ color: "var(--color-text-muted)", fontSize: "0.9375rem" }}>Loading sale…</p>;
+  }
+  if (!sale) {
     return (
-      <p style={{ color: "var(--color-text-muted)", fontSize: "0.9375rem" }}>
-        {isLoading ? "Loading sale…" : "This auction sale no longer exists."}
-      </p>
+      <RecordNotShown
+        error={loadError}
+        gone="This auction sale no longer exists."
+        failed="The auction sale could not be loaded."
+        onRetry={() => void refetch()}
+      />
     );
   }
 

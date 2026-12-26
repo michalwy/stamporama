@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useState, useTransition, type CSSProperties } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -109,7 +110,7 @@ type Dialog =
   | { kind: "delete"; goal: CollectingGoalData };
 
 export function GoalsPanel({ collectionId, collectionSlug, baseCurrency, areas }: GoalsPanelProps) {
-  const { data: goals } = useCollectingGoals(collectionId);
+  const { data: goals, isError, refetch } = useCollectingGoals(collectionId);
   const { data: presets } = useConditionPresets(collectionId);
   const { data: statuses } = useCollectionCertificateStatuses(collectionId);
   const { data: formats } = useCollectionFormats(collectionId);
@@ -222,7 +223,9 @@ export function GoalsPanel({ collectionId, collectionSlug, baseCurrency, areas }
         </p>
       )}
 
-      {goals !== undefined && list.length === 0 ? (
+      {isError && goals === undefined ? (
+        <LoadFailed onRetry={() => void refetch()}>The goals could not be loaded.</LoadFailed>
+      ) : goals !== undefined && list.length === 0 ? (
         <p style={{ color: "var(--color-text-muted)", fontSize: "0.9375rem", maxWidth: "42rem" }}>
           No goals yet. A goal says what you collect — say, Poland 1918–1939 — in which conditions, and
           from what value a copy needs a certificate.

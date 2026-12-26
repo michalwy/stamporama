@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useMemo, useState, useTransition } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { createPortal } from "react-dom";
@@ -391,7 +392,7 @@ export function AddToOfferDialog({
       : undefined;
 
   // In the direct "create new offer" flow (#277) the picker never shows, so don't fetch its targets.
-  const { data, isLoading } = useComposeTargets(collectionId, itemIds, !startInCreate);
+  const { data, isLoading, isError, refetch } = useComposeTargets(collectionId, itemIds, !startInCreate);
   const offers = useMemo(() => data?.offers ?? [], [data]);
 
   const { primaryVendorByArea, vendorMapFor } = useAreaVendorMaps(areas, collectionId);
@@ -655,6 +656,10 @@ export function AddToOfferDialog({
           <div style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
             {isLoading ? (
               <p style={HINT_STYLE}>Loading offers…</p>
+            ) : isError && visible.length === 0 ? (
+              <LoadFailed onRetry={() => void refetch()} style={{ ...HINT_STYLE, color: "var(--color-error)" }}>
+                The offers could not be loaded.
+              </LoadFailed>
             ) : visible.length === 0 ? (
               <p style={HINT_STYLE}>
                 {offers.length === 0

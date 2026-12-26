@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   DialogShell,
@@ -96,11 +97,11 @@ export function IdentifyVariantDialog({
   const [pendingSet, setPendingSet] = useState<PickedStamp[] | null>(null);
   const [pickingSet, setPickingSet] = useState(false);
 
-  const { data: members = [], isLoading: membersLoading } = useIssueMembers(
+  const { data: members = [], isLoading: membersLoading, isError: membersFailed, refetch: refetchMembers } = useIssueMembers(
     collectionId,
     item.issueId ?? ""
   );
-  const { data: history, isLoading: historyLoading } = useItemVariantHistory(
+  const { data: history, isLoading: historyLoading, refetch: refetchHistory } = useItemVariantHistory(
     collectionId,
     item.id,
     true
@@ -256,6 +257,10 @@ export function IdentifyVariantDialog({
                   <p style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)" }}>
                     Loading variants…
                   </p>
+                ) : membersFailed && !hasVariants ? (
+                  <LoadFailed onRetry={() => void refetchMembers()} style={{ fontSize: "0.8125rem" }}>
+                    The variants could not be loaded.
+                  </LoadFailed>
                 ) : !hasVariants ? (
                   <p style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)" }}>
                     This stamp has no variants to resolve to.
@@ -333,7 +338,7 @@ export function IdentifyVariantDialog({
               {/* Refinement history */}
               <div>
                 <div style={SECTION_LABEL}>Refinement history</div>
-                <VariantHistoryList entries={history} isLoading={historyLoading} />
+                <VariantHistoryList entries={history} isLoading={historyLoading} onRetry={() => void refetchHistory()} />
               </div>
             </div>
           </DialogFormColumns>

@@ -808,6 +808,10 @@ export function useIssuesMembers(collectionId: string, issueIds: readonly string
     combine: (results) => ({
       members: issueIds.map((issueId, i) => ({ issueId, members: results[i]?.data ?? [] })),
       isLoading: results.some((r) => r.isLoading),
+      /** Asks again for the issues whose read failed; null when none did. */
+      retry: results.some((r) => r.isError && !r.data)
+        ? () => results.forEach((r) => void (r.isError && !r.data && r.refetch()))
+        : null,
     }),
   });
 }

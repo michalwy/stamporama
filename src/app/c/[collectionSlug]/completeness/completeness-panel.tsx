@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -60,7 +61,7 @@ export function CompletenessPanel({ collectionId, collectionSlug, areas }: Compl
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const { data: goals, isLoading: goalsLoading } = useCollectingGoals(collectionId);
+  const { data: goals, isError: goalsFailed, isLoading: goalsLoading, refetch: refetchGoals } = useCollectingGoals(collectionId);
 
   const goalId = chosenGoalId(goals ?? [], searchParams.get(GOAL_PARAM));
   const goal = goals?.find((g) => g.id === goalId) ?? null;
@@ -84,7 +85,7 @@ export function CompletenessPanel({ collectionId, collectionSlug, areas }: Compl
     router.replace(`${pathname}?${params.toString()}`, { scroll: false });
   };
 
-  const { data: report, isLoading } = useQuery({
+  const { data: report, isLoading, isError, refetch } = useQuery({
     queryKey: ["completeness", collectionId, goalId, lineId, formatRowId],
     queryFn: () => getCompletenessReportAction(collectionId, { goalId: goalId!, lineId, formatRowId }),
     enabled: goalId !== null,
@@ -102,6 +103,15 @@ export function CompletenessPanel({ collectionId, collectionSlug, areas }: Compl
     background: "var(--color-bg-elevated)",
   };
 
+  if (goalsFailed && !goals) {
+    return (
+      <div style={frame}>
+        <LoadFailed onRetry={() => void refetchGoals()} style={{ ...MUTED_TEXT, color: "var(--color-error)" }}>
+          The goals could not be loaded.
+        </LoadFailed>
+      </div>
+    );
+  }
   if (goalsLoading || !goals) {
     return (
       <div style={frame}>
@@ -192,7 +202,11 @@ export function CompletenessPanel({ collectionId, collectionSlug, areas }: Compl
         )}
       </div>
 
-      {isLoading || report === undefined ? (
+      {isError && report === undefined ? (
+        <LoadFailed onRetry={() => void refetch()} style={{ ...MUTED_TEXT, color: "var(--color-error)" }}>
+          The completeness could not be loaded.
+        </LoadFailed>
+      ) : isLoading || report === undefined ? (
         <div style={MUTED_TEXT}>Loading completeness…</div>
       ) : report === null ? (
         <div style={MUTED_TEXT}>This goal is no longer in the collection.</div>
@@ -422,7 +436,7 @@ function IncompleteRow({
 }) {
   const [open, setOpen] = useState(false);
   const missingCount = checklist.requiredCount - checklist.owned;
-  const { data: missing, isLoading } = useQuery({
+  const { data: missing, isLoading, isError, refetch } = useQuery({
     queryKey: ["completeness", collectionId, goalId, lineId, formatRowId, "missing", checklist.checklistId],
     queryFn: () =>
       getChecklistMissingStampsAction(collectionId, checklist.checklistId, { goalId, lineId, formatRowId }),
@@ -525,7 +539,11 @@ function IncompleteRow({
             padding: "0 0.75rem 0.75rem 3.25rem",
           }}
         >
-          {isLoading || !missing ? (
+          {isError && !missing ? (
+            <LoadFailed onRetry={() => void refetch()} style={{ fontSize: "0.8125rem" }}>
+              The missing stamps could not be loaded.
+            </LoadFailed>
+          ) : isLoading || !missing ? (
             <span style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)" }}>Loading…</span>
           ) : (
             missing.map((label, i) => (

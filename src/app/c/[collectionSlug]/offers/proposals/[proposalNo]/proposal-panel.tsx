@@ -1,5 +1,7 @@
 "use client";
 
+import { isGone } from "@/app/load-error";
+import { RecordNotShown } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { Fragment, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -132,7 +134,7 @@ export function ProposalPanel({
   locations: LocationData[];
   baseCurrency: string;
 }) {
-  const { data: screen, isLoading, isError } = useProposalScreen(collectionId, proposalId);
+  const { data: screen, isLoading, error: loadError, refetch } = useProposalScreen(collectionId, proposalId);
   const { data: prepare } = useProposalLotsPrepare(collectionId, proposalId);
   const { data: photos } = useProposalPhotos(collectionId, proposalId);
   const { invalidateAll } = useInvalidateOffers();
@@ -169,7 +171,16 @@ export function ProposalPanel({
   });
 
   if (isLoading) return <p style={META}>Loading the proposal…</p>;
-  if (isError || !screen) return <p style={{ ...META, color: "var(--color-error)" }}>The proposal could not be read.</p>;
+  if (isGone(loadError) || !screen) {
+    return (
+      <RecordNotShown
+        error={loadError}
+        gone="This proposal no longer exists."
+        failed="The proposal could not be loaded."
+        onRetry={() => void refetch()}
+      />
+    );
+  }
 
   const open = isProposalOpen(screen.status);
   const reopened = screen.status === "preparing" && screen.sentOn !== null;

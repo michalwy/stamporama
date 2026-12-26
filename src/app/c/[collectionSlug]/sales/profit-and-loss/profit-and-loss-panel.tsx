@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useCallback, useMemo, type CSSProperties, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { ProfitAndLoss } from "@/lib/profit-and-loss";
@@ -491,7 +492,7 @@ function Sales({
   range: ReturnType<typeof parseDateRange>;
   ranged: boolean;
 }) {
-  const { data, hasNextPage, isFetchingNextPage, fetchNextPage, isLoading } = useProfitAndLossSales(
+  const { data, hasNextPage, isFetchingNextPage, fetchNextPage, isLoading, isError, refetch } = useProfitAndLossSales(
     collectionId,
     range
   );
@@ -511,7 +512,12 @@ function Sales({
           <span style={{ ...HEAD_CELL, ...NUM }}>Profit</span>
         </Row>
         {isLoading && <div style={{ padding: "1rem 1.25rem", ...LINE_STYLE, ...MUTED }}>Loading sales…</div>}
-        {!isLoading && rows.length === 0 && (
+        {isError && rows.length === 0 && (
+          <LoadFailed onRetry={() => void refetch()} style={{ padding: "1rem 1.25rem", ...LINE_STYLE }}>
+            The sales could not be loaded.
+          </LoadFailed>
+        )}
+        {!isLoading && !isError && rows.length === 0 && (
           <div style={{ padding: "1rem 1.25rem", ...LINE_STYLE, ...MUTED }}>
             {ranged ? "No sales in this range." : "No sales yet."}
           </div>

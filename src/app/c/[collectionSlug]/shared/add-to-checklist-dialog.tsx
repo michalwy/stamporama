@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useState, useTransition } from "react";
 import { useParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -58,7 +59,7 @@ export function AddToChecklistDialog({
   const [naming, setNaming] = useState(false);
 
   // The run picker's own list (#1225), under its key, so either door keeps the other current.
-  const { data: checklists, isLoading } = useQuery<SpanningChecklistSummary[]>({
+  const { data: checklists, isLoading, isError, refetch } = useQuery<SpanningChecklistSummary[]>({
     queryKey: ["checklists", collectionId, "spanning"] as const,
     queryFn: async () => {
       const { listSpanningChecklistsAction } = await import("@/app/actions/checklists");
@@ -183,6 +184,8 @@ export function AddToChecklistDialog({
           </div>
           {isLoading ? (
             <p style={{ fontSize: "0.875rem", color: "var(--color-text-muted)" }}>Loading…</p>
+          ) : isError && !checklists ? (
+            <LoadFailed onRetry={() => void refetch()}>The checklists could not be loaded.</LoadFailed>
           ) : (
             <div
               role="radiogroup"

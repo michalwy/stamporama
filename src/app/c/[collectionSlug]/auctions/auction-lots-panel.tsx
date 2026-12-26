@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { ListPresetsControl, useDetachListPreset } from "@/app/c/[collectionSlug]/shared/list-presets-control";
 import { AUCTION_LOTS_VIEW } from "@/app/c/[collectionSlug]/shared/list-view-specs";
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
@@ -407,7 +408,7 @@ export function AuctionLotsPanel({
     updateParams({ search: value });
   });
 
-  const { data, hasNextPage, isFetchingNextPage, fetchNextPage, isLoading } =
+  const { data, hasNextPage, isFetchingNextPage, fetchNextPage, isLoading, isError, refetch } =
     useAuctionLotsInfinite(collectionId, filters);
   const { data: counts } = useAuctionLotCounts(collectionId, filters);
   const { data: exposure } = useAuctionLotExposure(collectionId, filters);
@@ -1123,7 +1124,13 @@ export function AuctionLotsPanel({
           </div>
         )}
 
-        {!isLoading && rows.length === 0 && (
+        {isError && rows.length === 0 && (
+          <LoadFailed onRetry={() => void refetch()} style={{ padding: "2rem", fontSize: "0.9375rem" }}>
+            The lots could not be loaded.
+          </LoadFailed>
+        )}
+
+        {!isLoading && !isError && rows.length === 0 && (
           <div style={{ padding: "2rem", color: "var(--color-text-muted)", fontSize: "0.9375rem" }}>
             {search
               ? "No lots match your search."

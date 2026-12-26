@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { DIALOG_FOOTER_ACTIONS, DIALOG_FOOTER_LEADING } from "@/app/dialog-footer-style";
@@ -48,7 +49,6 @@ import {
   NOTE_CHIP,
   NUMBER_CELL,
   ONE_LINE,
-  RETRY_LINK,
   OfferLinksCell,
   offerRowLinks,
   type OfferRowLinks,
@@ -451,16 +451,12 @@ export function ReviewPricesDialog({
         </div>
 
         {failed ? (
-          <p role="alert" style={{ margin: "0.875rem 0 0", fontSize: "0.875rem", color: "var(--color-error)" }}>
-            The offers’ figures could not be read.{" "}
-            <button
-              type="button"
-              onClick={() => void queryClient.invalidateQueries({ queryKey: previewKey(collectionId) })}
-              style={RETRY_LINK}
-            >
-              Try again
-            </button>
-          </p>
+          <LoadFailed
+            onRetry={() => void queryClient.invalidateQueries({ queryKey: previewKey(collectionId) })}
+            style={{ margin: "0.875rem 0 0" }}
+          >
+            The offers’ figures could not be read.
+          </LoadFailed>
         ) : !ready ? (
           <p style={{ margin: "0.875rem 0 0", fontSize: "0.875rem", ...MUTED }}>
             Reading the figures of {asked.length} offer{asked.length === 1 ? "" : "s"}…

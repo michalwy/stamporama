@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { ListPresetsControl } from "@/app/c/[collectionSlug]/shared/list-presets-control";
 import { STAMPS_VIEW } from "@/app/c/[collectionSlug]/shared/list-view-specs";
 import { useCallback, useMemo, useState, useTransition } from "react";
@@ -242,6 +243,8 @@ export function StampsListPanel({
     isFetchingNextPage,
     fetchNextPage,
     isLoading,
+    isError,
+    refetch,
   } = useStampsInfinite(collectionId, filters);
 
   const allStamps = useMemo(
@@ -443,7 +446,13 @@ export function StampsListPanel({
           </div>
         )}
 
-        {!isLoading && allStamps.length === 0 && (
+        {isError && allStamps.length === 0 && (
+          <LoadFailed onRetry={() => void refetch()} style={{ padding: "2rem", fontSize: "0.9375rem" }}>
+            The stamps could not be loaded.
+          </LoadFailed>
+        )}
+
+        {!isLoading && !isError && allStamps.length === 0 && (
           <div
             style={{
               padding: "2rem",

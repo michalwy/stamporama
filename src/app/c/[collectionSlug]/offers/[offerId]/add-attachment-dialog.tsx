@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useRef, useState } from "react";
 import {
   PICKER_DIALOG_HEIGHT,
@@ -145,7 +146,7 @@ export function AddAttachmentDialog({
   const [uploadError, setUploadError] = useState<string | undefined>();
   const fileInput = useRef<HTMLInputElement>(null);
 
-  const { data: copies, isLoading } = useOfferCopies(collectionId, offerId, true);
+  const { data: copies, isLoading, isError, refetch } = useOfferCopies(collectionId, offerId, true);
 
   const togglePick = (pick: PickedCopyPhoto) =>
     setPicked((prev) => {
@@ -366,7 +367,12 @@ export function AddAttachmentDialog({
               their own. Each carries the label of the copy it belongs to, like every other tile.
             </p>
             {isLoading && <p style={NOTE}>Loading copies…</p>}
-            {!isLoading && (copies ?? []).length === 0 && (
+            {isError && !copies && (
+              <LoadFailed onRetry={() => void refetch()} style={{ fontSize: "0.8125rem" }}>
+                The copies could not be loaded.
+              </LoadFailed>
+            )}
+            {!isLoading && !(isError && !copies) && (copies ?? []).length === 0 && (
               <p style={NOTE}>This offer holds no copies yet.</p>
             )}
             {/* One card per copy, flowing along the row and wrapping. Each card is **as wide as its

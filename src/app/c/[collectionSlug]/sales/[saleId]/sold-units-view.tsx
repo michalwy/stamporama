@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -496,6 +497,7 @@ const MUTED_BOX: React.CSSProperties = { padding: "1rem", fontSize: "0.8125rem",
 function CopiesBody({
   items,
   isLoading,
+  retry,
   byIssue,
   sortKey,
   sortDir,
@@ -504,6 +506,8 @@ function CopiesBody({
 }: {
   items: SaleCopyItem[];
   isLoading: boolean;
+  /** Asks again, after a read that failed. */
+  retry: (() => void) | null;
   byIssue: boolean;
   sortKey: string;
   sortDir: string;
@@ -515,6 +519,13 @@ function CopiesBody({
     [items, ctx.packedFilter, sortKey, sortDir, ctx.primaryVendorByArea]
   );
   if (isLoading) return <div style={MUTED_BOX}>Loading copies…</div>;
+  if (retry && items.length === 0) {
+    return (
+      <LoadFailed onRetry={retry} style={{ ...MUTED_BOX, color: "var(--color-error)" }}>
+        The copies could not be loaded.
+      </LoadFailed>
+    );
+  }
   if (sorted.length === 0) return <div style={MUTED_BOX}>{emptyCopiesLabel(ctx.packedFilter)}</div>;
   return <IssueOrFlat items={sorted} byIssue={byIssue} issueStickyTop={stickyTop} ctx={ctx} />;
 }
@@ -533,6 +544,7 @@ function emptyCopiesLabel(filter: PackedFilter): string {
 function LocationView({
   items,
   isLoading,
+  retry,
   byIssue,
   sortKey,
   sortDir,
@@ -540,6 +552,8 @@ function LocationView({
 }: {
   items: SaleCopyItem[];
   isLoading: boolean;
+  /** Asks again, after a read that failed. */
+  retry: (() => void) | null;
   byIssue: boolean;
   sortKey: string;
   sortDir: string;
@@ -552,6 +566,13 @@ function LocationView({
   const groups = useMemo(() => groupByLocation(sorted, ctx.locations), [sorted, ctx.locations]);
 
   if (isLoading) return <div style={MUTED_BOX}>Loading copies…</div>;
+  if (retry && items.length === 0) {
+    return (
+      <LoadFailed onRetry={retry} style={{ ...MUTED_BOX, color: "var(--color-error)" }}>
+        The copies could not be loaded.
+      </LoadFailed>
+    );
+  }
   if (sorted.length === 0) return <div style={MUTED_BOX}>{emptyCopiesLabel(ctx.packedFilter)}</div>;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
@@ -958,6 +979,7 @@ export function SoldUnitsView({
         <LocationView
           items={flat.data ?? []}
           isLoading={!hydrated || flat.isLoading}
+          retry={flat.isError ? () => void flat.refetch() : null}
           byIssue={byIssue}
           sortKey={sortKey}
           sortDir={sortDir}
@@ -968,6 +990,7 @@ export function SoldUnitsView({
           <CopiesBody
             items={flat.data ?? []}
             isLoading={!hydrated || flat.isLoading}
+            retry={flat.isError ? () => void flat.refetch() : null}
             byIssue={byIssue}
             sortKey={sortKey}
             sortDir={sortDir}
@@ -1218,7 +1241,7 @@ function SoldUnitCard({
   const [headerRef, headerHeight] = useMeasuredHeight<HTMLDivElement>();
 
   // Copies load only when the card is expanded (packing view stays cheap for a large sale).
-  const { data: copies = [], isLoading } = useSaleLineCopies(ctx.collectionId, line.id, expanded);
+  const { data: copies = [], isLoading, isError, refetch } = useSaleLineCopies(ctx.collectionId, line.id, expanded);
 
   // *Choose set* (#697) is offered on every line, not only on a pending one: which copy went is the
   // seller's own fulfilment choice, and it stays correctable after the fact — a copy turns out to
@@ -1394,6 +1417,7 @@ function SoldUnitCard({
         <CopiesBody
           items={copies}
           isLoading={isLoading}
+          retry={isError ? () => void refetch() : null}
           byIssue={byIssue}
           sortKey={sortKey}
           sortDir={sortDir}

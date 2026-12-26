@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useCallback, useMemo, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
@@ -421,6 +422,7 @@ export function LotBuilderPanel({
   const {
     data: proposal,
     isLoading: proposalLoading,
+    isError: proposalFailed,
     isFetching: proposalFetching,
     refetch: refetchProposal,
   } = useLotProposal(collectionId, request);
@@ -1074,6 +1076,11 @@ export function LotBuilderPanel({
           )}
 
           {request.seed && proposalLoading && <Empty>Picking…</Empty>}
+          {proposalFailed && !proposal && (
+            <LoadFailed onRetry={() => void refetchProposal()} style={{ padding: "2rem" }}>
+              The lot could not be proposed.
+            </LoadFailed>
+          )}
 
           {proposal && (
             <div

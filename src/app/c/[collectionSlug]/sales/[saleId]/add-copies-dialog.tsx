@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useCallback, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -141,7 +142,7 @@ export function AddCopiesDialog({
   const [notOnOpenOffer, setNotOnOpenOffer] = useNotOnOpenOffer(collectionId);
   // The stamps' issue format (#2440), the picker's own and not remembered; narrowed on the server.
   const [issueFormatIds, setIssueFormatIds] = useState<string[]>([]);
-  const { data, isLoading } = useStockCopiesForSale(
+  const { data, isLoading, isError, refetch } = useStockCopiesForSale(
     collectionId,
     areaIds,
     { areaId, includeSubAreas },
@@ -272,6 +273,10 @@ export function AddCopiesDialog({
           <div style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
             {isLoading ? (
               <p style={HINT_STYLE}>Loading copies…</p>
+            ) : isError && visibleCopies.length === 0 ? (
+              <LoadFailed onRetry={() => void refetch()} style={{ ...HINT_STYLE, color: "var(--color-error)" }}>
+                The copies could not be loaded.
+              </LoadFailed>
             ) : visibleCopies.length === 0 ? (
               <p style={HINT_STYLE}>
                 {copies.length === 0 && issueFormatIds.length === 0 && !serverSearch.search

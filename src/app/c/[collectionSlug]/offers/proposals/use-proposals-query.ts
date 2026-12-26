@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadError } from "@/app/load-error";
 import { useInfiniteQuery, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { PrepareOffer } from "@/lib/offers/prepare";
 import type {
@@ -80,7 +81,7 @@ export function useProposalScreen(collectionId: string, proposalId: string) {
     queryKey: proposalKeys.screen(collectionId, proposalId),
     queryFn: async () => {
       const res = await fetch(`/api/collections/${collectionId}/proposals/${proposalId}`);
-      if (!res.ok) throw new Error("Failed to fetch the proposal");
+      if (!res.ok) throw new LoadError("Failed to fetch the proposal", res.status);
       return res.json();
     },
   });
