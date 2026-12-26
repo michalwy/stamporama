@@ -12,6 +12,7 @@ import { listFeedbackReports } from "@/lib/feedback";
 import { feedbackEnabled } from "@/lib/feedback-setting";
 import { accountClosing, type Closing } from "@/lib/shell/closing-rules";
 import { AdminPanel, type PanelClosing } from "./admin-panel";
+import { BrowserErrorMarker } from "../browser-error-marker";
 import { FeedbackSection } from "./feedback-section";
 import { JobTimingSection } from "./job-timing-section";
 import { getJobsNow, getJobTimingSummary } from "@/lib/admin-job-timing";
@@ -55,6 +56,7 @@ export default async function AdminPage() {
         flexDirection: "column",
       }}
     >
+      <BrowserErrorMarker />
       <header
         style={{
           display: "flex",

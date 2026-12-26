@@ -12,6 +12,7 @@ import { CardLink } from "../sign-in/external-sign-in-card";
 import SignOutButton from "./sign-out-button";
 import { CollectionsList } from "./collections-list";
 import { CreateCollectionForm } from "./create-collection-form";
+import { BrowserErrorMarker } from "../browser-error-marker";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 export const metadata = { title: "Collections" };
@@ -41,6 +42,7 @@ export default async function CollectionsPage() {
         flexDirection: "column",
       }}
     >
+      <BrowserErrorMarker />
       {/* Top bar */}
       <header
         style={{

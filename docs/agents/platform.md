@@ -121,6 +121,23 @@ touching. Code comments that cite `platform.md` for one of these topics mean the
   chosen by whoever runs the installation: it writes refused Allegro calls whole. The `migrate` step is not the
   server: Prisma prints a failed migration with the row it failed on.
 
+## Reports of errors
+
+ADR-0102 (#3674). Off unless the installation sets `STAMPORAMA_TELEMETRY=errors` and an address of its own.
+
+- **What `logError` is given as its last argument is also reported**, and so are an error of a request nobody caught
+  (`onRequestError` in `src/instrumentation.ts`) and one a library prints. Nothing calls a reporter by hand.
+- **A report holds less than a line of the log** (`errorFacts`): type, code, known words, places, and of the line's
+  text only its `[tag]`. No identifier, no name from the database, no value of a `LoggableError`. A new field of a
+  report is a decision of the owner's, not of a task.
+- **No address, token or key of any provider stands in this repository**, not as a default or an example either;
+  `tests/unit/telemetry.test.ts` holds that and that nothing is sent without the settings.
+- **A browser reports only on a page with `BrowserErrorMarker`**: the collection's layout, the collections list, the
+  administrator's panel. Never put it on a page opened from a share link, at sign-in or at registration. The browser
+  keeps the message (`src/app/browser-errors.ts`); `POST /api/browser-errors` takes known fields only and makes the
+  page's pattern of its address (`browser-error-rules.ts`).
+- Sending is never awaited, except for a moment by a worker that ends.
+
 ## Module boundaries
 
 `tests/unit/module-boundary.test.ts` (#3299, ADR-0092) reads the runtime import graph of `src/`

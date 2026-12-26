@@ -77,6 +77,11 @@ services:
       STAMPORAMA_TERMS_URL: ${STAMPORAMA_TERMS_URL:-}
       # In-app feedback (#3477), off as everywhere; `on` in the environment shows the other state.
       STAMPORAMA_FEEDBACK: ${STAMPORAMA_FEEDBACK:-}
+      # Reports of the app's own errors (#3674), sent nowhere unless the environment names an address.
+      STAMPORAMA_TELEMETRY: ${STAMPORAMA_TELEMETRY:-}
+      STAMPORAMA_TELEMETRY_URL: ${STAMPORAMA_TELEMETRY_URL:-}
+      STAMPORAMA_TELEMETRY_TOKEN: ${STAMPORAMA_TELEMETRY_TOKEN:-}
+      STAMPORAMA_TELEMETRY_UNIT: ${STAMPORAMA_TELEMETRY_UNIT:-}
       # Mail to the collector (#1372), off unless the developer's environment names a provider.
       STAMPORAMA_MAIL_PROVIDER: ${STAMPORAMA_MAIL_PROVIDER:-}
       STAMPORAMA_RESEND_API_KEY: ${STAMPORAMA_RESEND_API_KEY:-}

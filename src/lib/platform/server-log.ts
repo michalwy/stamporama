@@ -3,6 +3,7 @@
 // error is handed over as the last argument, never written into the text, and `error-text.ts` decides what of
 // it is said. A text names things by their identifiers, not by the names people gave them.
 
+import { reportError } from "./error-reporter";
 import { calledFrom, errorText, isError, logWord } from "./error-text";
 
 type Level = "log" | "warn" | "error";
@@ -27,7 +28,11 @@ export const logInfo = (text: string): void => write("log", text, []);
 export const logWarning = (text: string, ...caught: [error?: unknown]): void => write("warn", text, caught);
 
 /** What went wrong. */
-export const logError = (text: string, ...caught: [error?: unknown]): void => write("error", text, caught);
+export function logError(text: string, ...caught: [error?: unknown]): void {
+  write("error", text, caught);
+  // Of the text only its tag: the rest names things by their identifiers.
+  if (caught.length > 0) reportError(caught[0], { during: /^\[([\w-]+)\]/.exec(text)?.[1] ?? "app" });
+}
 
 /** What the libraries say that an administrator can act on or search for, up to where a value may follow. */
 const KNOWN_OUTPUT = [
@@ -85,6 +90,9 @@ export function takeOverConsole(): void {
     const writer: Write = (...said) => {
       // Next.js sets its texts off with empty lines.
       if (said.some((part) => part !== "")) own[level](libraryLine(said, writer));
+      const error = level === "error" ? said.find(isError) : undefined;
+      // In a moment: Next.js also hands over an error of a request with its route (`src/instrumentation.ts`), and that report says more.
+      if (error) setTimeout(() => reportError(error, { during: "library" }), 100).unref();
     };
     return writer;
   };

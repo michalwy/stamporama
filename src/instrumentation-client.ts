@@ -1,3 +1,4 @@
+import { reportBrowserErrors } from "@/app/browser-errors";
 import { keepWhatIsThere } from "@/app/keep-what-is-there";
 import { leaveStalePage, loadedUnlessStale } from "@/app/stale-page";
 
@@ -11,6 +12,9 @@ __webpack_require__.e = (chunkId) => loadedUnlessStale(loadChunk(chunkId));
 
 // Every action and every refresh of a page goes through the browser's own `fetch` (#3666).
 window.fetch = keepWhatIsThere(window.fetch.bind(window));
+
+// Before the page is drawn, so that an error of its first drawing is met too (#3674).
+reportBrowserErrors();
 
 /** Next.js calls this at the start of every navigation, before the router acts on it. On a page left
  * open across an update the navigation loads the new version (#3458). */

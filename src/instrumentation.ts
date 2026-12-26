@@ -1,3 +1,6 @@
+import type { Instrumentation } from "next";
+import { reportError, routePattern } from "./lib/platform/error-reporter";
+
 // Next.js server boot hook. The actual work lives in `instrumentation-node.ts` and is loaded
 // only in the Node.js runtime. The positive `=== "nodejs"` guard around the dynamic import lets
 // the bundler dead-code-eliminate it when compiling this entry for the Edge runtime, so no
@@ -27,7 +30,15 @@ export async function register(): Promise<void> {
       logError(`[policy] Stamporama cannot start: ${policyProblem}`);
       process.exit(1);
     }
+    // Only where the installation asks for it, and a wrong setting stops nothing (#3674).
+    const { startTelemetry } = await import("./lib/platform/telemetry");
+    startTelemetry("app");
     const { start } = await import("./instrumentation-node");
     await start();
   }
 }
+
+/** Next.js calls this with every error of a request that nobody caught. It prints the error as well. */
+export const onRequestError: Instrumentation.onRequestError = (error, _request, { routePath, routeType }) => {
+  reportError(error, { during: routeType, route: routePattern(routePath) });
+};

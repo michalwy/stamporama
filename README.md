@@ -83,6 +83,10 @@ with **Settings → Email → Send a test message** — see [Email](docs/user-gu
 the people who use your installation to send reports to *you*, set `STAMPORAMA_FEEDBACK=on` in `.env`;
 an administrator then reads them at `/admin` — see [Sending feedback](docs/user-guide/feedback.md).
 
+**Stamporama sends its authors nothing.** If you want to hear of errors without reading the log, the app can
+report its own to an error tracker of yours that takes what PostHog takes: `STAMPORAMA_TELEMETRY` and the three
+settings beside it, off by default. What a report holds stands beside them in `.env.prod.example`.
+
 **If other people use your installation**, or open the links you send them, you may have to tell them how
 you handle personal data. Stamporama has no such text of its own: put yours on a web page and set
 `STAMPORAMA_PRIVACY_POLICY_URL`, and `STAMPORAMA_TERMS_URL` for terms of use, in `.env`. The app then links
