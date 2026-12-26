@@ -740,6 +740,8 @@ async function createRangeStamps(
     /** The checklist of this issue the run joins in place of the first (#1520) — a range added
      *  from a checklist's branch on the Issues list. Ignored under a parent, as the default is. */
     checklistId?: string | null;
+    /** The run joins no checklist, and none is created for it (#3677). */
+    noChecklist?: boolean;
   }
 ): Promise<string[]> {
   const { collectionId, areaId, issueId, issuedYear, input, parent, size } = params;
@@ -776,7 +778,7 @@ async function createRangeStamps(
     data: stampIds.map((stampId, i) => ({ issueId, stampId, sortOrder: rangeBase + i })),
   });
 
-  if (!parent) {
+  if (!parent && !params.noChecklist) {
     const checklistId = params.checklistId
       ? await assertIssueChecklist(tx, issueId, params.checklistId)
       : await ensureIssueChecklist(tx, collectionId, issueId);
@@ -943,6 +945,8 @@ export async function addStampRangeToIssue(
     sizePresetId?: string | null;
     /** The checklist the run joins instead of the issue's first (#1520). */
     checklistId?: string | null;
+    /** Put the run on no checklist at all, creating none (#3677). */
+    noChecklist?: boolean;
   } = {}
 ): Promise<string[]> {
   const { collectionAreaId } = await resolveIssueArea(collectionId, issueId);
@@ -967,6 +971,7 @@ export async function addStampRangeToIssue(
       input,
       size,
       checklistId: options.checklistId,
+      noChecklist: options.noChecklist,
     })
   );
   await recomputeStampSortKeys(collectionId, stampIds);

@@ -2,7 +2,6 @@ import "server-only";
 import { collectionDb } from "../../db-handles";
 import { areaSubtreeIds } from "../../areas";
 import { normalizeMarketCode } from "../../market-anchoring";
-import { parseStampNoRef } from "../../quick-jump";
 import {
   DuplicatePriceObservationError,
   PriceObservationError,
@@ -17,7 +16,7 @@ import {
   type PriceObservationRaw,
   type PriceObservationView,
 } from "../../price-observations";
-import { resolveAxisValue, unresolvedStampReason } from "../catalog-prices";
+import { resolveAxisValue } from "../catalog-prices";
 import { invalidRequest, isApiError, notFound } from "../errors";
 import { listResponse, parseListWindow } from "../list";
 import { optionalString, requiredString, stringList } from "../params";
@@ -34,10 +33,9 @@ import {
 } from "../price-observations";
 import { resolveSeller } from "../purchase-reads";
 import { resolveVocabularyValue, type VocabularyEntry } from "../vocabulary";
-import { resolveCatalogStrings } from "./catalog";
 import { loadAxes, type Axes } from "./catalog-prices";
 import { loadSellerCandidates } from "./purchases";
-import { loadStampLabels, resolveStampRefs } from "./stamp-refs";
+import { loadStampLabels, resolveStampRefs, resolveStampRefsEach } from "./stamp-refs";
 import { readCollectionVocabulary } from "./vocabulary";
 import type { Operation, OperationContext, ParameterSpec, ParsedParams } from "../types";
 
@@ -172,53 +170,6 @@ async function loadObservation(context: OperationContext, observationId: string)
 
 // ── record_price_observations ────────────────────────────────────────────────
 
-/**
- * Every row's `stamp`, resolved once for the batch and answered per row: an id here, a short number
- * (`st 123`), or a catalogue number naming exactly one stamp. Anything else is the row's refusal.
- */
-async function resolveRowStamps(
-  context: OperationContext,
-  refs: readonly string[]
-): Promise<Map<string, { stampId: string } | { reason: string }>> {
-  const wanted = [...new Set(refs.map((ref) => ref.trim()))];
-  const out = new Map<string, { stampId: string } | { reason: string }>();
-
-  const shortRefs = wanted.filter((ref) => parseStampNoRef(ref) !== null);
-  const numbers = shortRefs.map((ref) => parseStampNoRef(ref)!);
-  const byNo =
-    numbers.length === 0
-      ? []
-      : await collectionDb(context.collectionId).stamp.findMany({
-          where: { collectionId: context.collectionId, stampNo: { in: numbers } },
-          select: { id: true, stampNo: true },
-        });
-  const idByNo = new Map(byNo.map((row) => [row.stampNo, row.id]));
-  shortRefs.forEach((ref, i) => {
-    const id = idByNo.get(numbers[i]);
-    out.set(ref, id ? { stampId: id } : { reason: `No stamp ${ref} is in this collection.` });
-  });
-
-  const rest = wanted.filter((ref) => !out.has(ref));
-  const byId = await collectionDb(context.collectionId).stamp.findMany({
-    where: { id: { in: rest }, collectionId: context.collectionId },
-    select: { id: true },
-  });
-  for (const row of byId) out.set(row.id, { stampId: row.id });
-
-  const catalogue = rest.filter((ref) => !out.has(ref));
-  const resolutions = await resolveCatalogStrings(context, catalogue);
-  catalogue.forEach((ref, i) => {
-    const resolution = resolutions[i];
-    out.set(
-      ref,
-      resolution.verdict === "resolved"
-        ? { stampId: resolution.stamps[0].stampId }
-        : { reason: unresolvedStampReason(resolution) }
-    );
-  });
-  return out;
-}
-
 /** One row as the domain's form takes it, or the reason it cannot be one. Ids only, never names. */
 function rowRaw(
   spec: ObservationSpec,
@@ -271,7 +222,7 @@ export async function recordPriceObservations(
   const parsed = entries.map((entry) => parseObservationSpec(entry));
   const specs = parsed.flatMap((p) => (p.ok ? [p.spec] : []));
   const [stamps, axes, vocabulary, candidates] = await Promise.all([
-    resolveRowStamps(context, specs.map((spec) => spec.stamp)),
+    resolveStampRefsEach(context, specs.map((spec) => spec.stamp)),
     loadAxes(context),
     readCollectionVocabulary(context),
     loadSellerCandidates(context),

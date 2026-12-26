@@ -10,6 +10,7 @@ import {
   type CatalogNumberSpec,
   type VariantNumberMode,
 } from "../../catalog-number";
+import { CHECKLIST_ORDER } from "../../checklists";
 import { getCollectionTranslationContext } from "../../contacts";
 import {
   findCatalogDuplicatesForCandidates,
@@ -703,23 +704,77 @@ async function loadIssue(context: OperationContext, issueId: string) {
   return issue;
 }
 
+/** What `add_issue_stamps`' `checklist` says to put the new stamps on no checklist (#3677). */
+const NO_CHECKLIST = "none";
+
+/**
+ * The checklist `add_issue_stamps` puts its stamps on (#3677): one of this issue's own, by id —
+ * standard or specialised — or `none`. Left out, the write's default, the issue's first standard one.
+ * Anything else, a checklist spanning issues included, is refused with the issue's own to choose from.
+ */
+async function resolveAddChecklist(
+  context: OperationContext,
+  issueId: string,
+  ref: string | null
+): Promise<{ checklistId?: string; noChecklist?: boolean }> {
+  if (ref === null) return {};
+  const wanted = ref.trim();
+  if (wanted.toLocaleLowerCase() === NO_CHECKLIST) return { noChecklist: true };
+  const own = await collectionDb(context.collectionId).checklist.findMany({
+    where: { collectionId: context.collectionId, issueId },
+    orderBy: [...CHECKLIST_ORDER],
+    select: { id: true, name: true },
+  });
+  if (own.some((checklist) => checklist.id === wanted)) return { checklistId: wanted };
+  const choices =
+    own.length === 0
+      ? "The issue has no checklist yet"
+      : `The issue's checklists are ${own.map((checklist) => `"${checklist.name}" (${checklist.id})`).join(", ")}`;
+  throw invalidRequest(
+    `"checklist" takes the id of one of this issue's own checklists or \`${NO_CHECKLIST}\`, and "${wanted}" is neither. ${choices}. No stamp was added.`,
+    [...own.map((checklist) => checklist.id), NO_CHECKLIST]
+  );
+}
+
+/** The checklist stamps just added to an issue joined, read back off the first of them. */
+async function joinedChecklist(
+  context: OperationContext,
+  stampId: string
+): Promise<{ checklistId: string; name: string } | null> {
+  const entry = await collectionDb(context.collectionId).checklistStamp.findFirst({
+    where: { stampId },
+    select: { checklist: { select: { id: true, name: true } } },
+  });
+  return entry ? { checklistId: entry.checklist.id, name: entry.checklist.name } : null;
+}
+
 export async function addIssueStampsFromParams(
   context: OperationContext,
   params: ParsedParams
-): Promise<{ issueId: string; path: string; createdStamps: AgentCreatedStamp[] }> {
+): Promise<{
+  issueId: string;
+  path: string;
+  checklist: { checklistId: string; name: string } | null;
+  createdStamps: AgentCreatedStamp[];
+}> {
   const issue = await loadIssue(context, requiredString(params, "issue_id"));
   const world = await loadCatalogueWorld(context);
   const specs = parseCatalogueSpecs(world, issue.collectionAreaId, stringList(params, "catalog_numbers"), "catalog_numbers");
   const input = generatedStamps(specs, "catalog_numbers");
   const presetRef = optionalString(params, "size_preset");
   const sizePresetId = presetRef !== null ? await resolveSizePreset(context, presetRef) : null;
+  const joins = await resolveAddChecklist(context, issue.id, optionalString(params, "checklist"));
 
   await refuseDuplicates(context, { areaId: issue.collectionAreaId, issueId: issue.id }, candidatesOf(input));
-  const stampIds = await addStampRangeToIssue(context.ownerId, context.collectionId, issue.id, input, { sizePresetId });
+  const stampIds = await addStampRangeToIssue(context.ownerId, context.collectionId, issue.id, input, {
+    sizePresetId,
+    ...joins,
+  });
   const header = await loadCollectionHeader(context);
   return {
     issueId: issue.id,
     path: collectionPath(header, `/issues/${issue.id}`),
+    checklist: await joinedChecklist(context, stampIds[0]),
     createdStamps: await createdStamps(context, stampIds),
   };
 }
@@ -728,7 +783,7 @@ export const addIssueStampsOperation: Operation = {
   name: "add_issue_stamps",
   method: "POST",
   path: "/issues/{issue_id}/stamps",
-  description: `Add stamps to an existing issue, one per catalogue number, the way the issue's Add range dialog does — a single number adds one stamp. Each catalogue's numbers are ${NUMBERS_SYNTAX} — so a dash always reads as a range here; a stamp whose own number is written like one (a se-tenant strip catalogued as \`1022B-1025B\`) is added under another of its numbers and given that one with \`update_stamp\`, which takes a number as written. New stamps go at the end of the issue's order and on its checklist, and take the issue's year. A catalogue number this collection already has is refused with the stamp that has it. The issue's declared range is not widened; correct it with \`update_issue\`.`,
+  description: `Add stamps to an existing issue, one per catalogue number, the way the issue's Add range dialog does — a single number adds one stamp. Each catalogue's numbers are ${NUMBERS_SYNTAX} — so a dash always reads as a range here; a stamp whose own number is written like one (a se-tenant strip catalogued as \`1022B-1025B\`) is added under another of its numbers and given that one with \`update_stamp\`, which takes a number as written. New stamps go at the end of the issue's order and on its first standard checklist — or on the one named in \`checklist\`, or on none — and take the issue's year. A catalogue number this collection already has is refused with the stamp that has it. The issue's declared range is not widened; correct it with \`update_issue\`.`,
   writes: true,
   parameters: [
     { name: "issue_id", in: "path", type: "string", required: true, description: "The issue's id, as `search_collection` or `get_stamp` reports it." },
@@ -737,10 +792,18 @@ export const addIssueStampsOperation: Operation = {
       true
     ),
     SIZE_PRESET_PARAMETER,
+    {
+      name: "checklist",
+      in: "body",
+      type: "string",
+      required: false,
+      description:
+        "The checklist the new stamps join: the id of one of this issue's own, standard or specialised, from `list_checklists` or `get_issue`, or `none` for no checklist. Left out, they join the issue's first standard checklist, created when it has none. A checklist spanning issues is refused; put stamps on one with `add_checklist_stamps`.",
+    },
   ],
   result: {
     kind: "object",
-    description: "`createdStamps` — each stamp created, with its id and catalogue numbers, in the order the numbers were given — and the issue's `path` in the app.",
+    description: "`createdStamps` — each stamp created, with its id and catalogue numbers, in the order the numbers were given — `checklist`, the one they joined, by `checklistId` and `name`, null with `none` — and the issue's `path` in the app.",
   },
   handler: async (context, params) => addIssueStampsFromParams(context, params),
 };

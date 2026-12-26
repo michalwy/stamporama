@@ -260,6 +260,53 @@ describe("catalogue prices through the agent API (#1540)", () => {
     });
   });
 
+  describe("a stamp named by its short number (#3676)", () => {
+    const shortOf = async (label: string) =>
+      `st ${(await prisma.stamp.findUniqueOrThrow({ where: { id: stampIds[label] }, select: { stampNo: true } })).stampNo}`;
+    /** A short number no stamp of the collection has. */
+    const freeShort = async () => {
+      const last = await prisma.stamp.aggregate({ where: { collectionId }, _max: { stampNo: true } });
+      return `st ${last._max.stampNo! + 1000}`;
+    };
+
+    it("is written, recognised as the same cell under another spelling, and cleared", async () => {
+      const before = await priceCount();
+      const short = await shortOf("310");
+      const written = await set([
+        `stamp=${short}; condition=Used; price=3`,
+        "stamp=Mi 310; condition=Used; price=4",
+        `stamp=${stampIds["310"]}; condition=Used; price=5`,
+      ]);
+      assert.deepEqual(written.cells.map((c) => c.outcome), ["written", "refused", "refused"]);
+      assert.equal(written.cells[0].stampId, stampIds["310"]);
+      assert.match(written.cells[1].reason ?? "", /same cell as entry 1/);
+      assert.match(written.cells[2].reason ?? "", /same cell as entry 1/);
+
+      const cleared = await clear([`stamp=${short}; condition=Used`, "stamp=Mi 310; condition=Used"]);
+      assert.deepEqual(cleared.cells.map((c) => [c.outcome, c.replaced]), [["cleared", "3.00"], ["refused", undefined]]);
+      assert.match(cleared.cells[1].reason ?? "", /same cell as entry 1/);
+      assert.equal(await priceCount(), before);
+    });
+
+    it("naming no stamp refuses its own cell as such, and the others go on", async () => {
+      const free = await freeShort();
+      const noStamp = new RegExp(`No stamp ${free} is in this collection`);
+      const written = await set([`stamp=${free}; condition=Used; price=3`, "stamp=Mi 310; condition=Used; price=3"]);
+      assert.deepEqual(written.cells.map((c) => c.outcome), ["refused", "written"]);
+      assert.match(written.cells[0].reason ?? "", noStamp);
+      const cleared = await clear([`stamp=${free}; condition=Used`, "stamp=Mi 310; condition=Used"]);
+      assert.deepEqual(cleared.cells.map((c) => c.outcome), ["refused", "cleared"]);
+      assert.match(cleared.cells[0].reason ?? "", noStamp);
+    });
+
+    it("is named by both tools' descriptions", () => {
+      for (const [name, parameter] of [["set_catalog_prices", "prices"], ["clear_catalog_prices", "cells"]]) {
+        const operation = OPERATIONS.find((op) => op.name === name);
+        assert.match(operation?.parameters.find((p) => p.name === parameter)?.description ?? "", /`st 123`/, name);
+      }
+    });
+  });
+
   describe("the read", () => {
     it("reads an issue's tree with the umbrella rolled up, and derived format figures marked", async () => {
       const rows = await read(`issue=${issueId}`);

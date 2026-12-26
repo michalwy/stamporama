@@ -54,7 +54,7 @@ import {
   loadCollectionHeader,
   type CollectionHeader,
 } from "./reads-shared";
-import { loadStampLabels, resolveStampRefs, resolveStampRefsEach, stampNoOf } from "./stamp-refs";
+import { loadStampLabels, resolveShortStampRefs, resolveStampRefs, resolveStampRefsEach, stampNoOf } from "./stamp-refs";
 import type { Operation, OperationContext, ParameterSpec, ParsedParams } from "../types";
 import {
   CHECKLIST_TYPE_MEANING,
@@ -515,7 +515,8 @@ export const addChecklistStampsOperation: Operation = {
 
 /**
  * The stamps `refs` name, leniently: an entry that names no single stamp is reported rather than
- * refusing the call, which is what makes a remove or an order idempotent over a stale list.
+ * refusing the call, which is what makes a remove or an order idempotent over a stale list. A short
+ * number (`st 123`) is read as one before anything else, as everywhere a stamp is named (#1574, #3676).
  */
 async function resolveLeniently(
   context: OperationContext,
@@ -526,21 +527,29 @@ async function resolveLeniently(
   if (wanted.length === 0) {
     throw invalidRequest(`"${parameter}" must name at least one stamp — ${STAMPS_PARAMETER_TAIL}`);
   }
+  const byShort = await resolveShortStampRefs(context, wanted);
+  const rest = wanted.filter((ref) => !byShort.has(ref));
   const byId = new Set(
     (
       await collectionDb(context.collectionId).stamp.findMany({
-        where: { id: { in: wanted }, collectionId: context.collectionId },
+        where: { id: { in: rest }, collectionId: context.collectionId },
         select: { id: true },
       })
     ).map((stamp) => stamp.id)
   );
-  const numbers = wanted.filter((ref) => !byId.has(ref));
+  const numbers = rest.filter((ref) => !byId.has(ref));
   const resolutions = new Map(
     (await resolveCatalogStrings(context, numbers)).map((resolution, i) => [numbers[i], resolution])
   );
   const stampIds: string[] = [];
   const unfound: AgentUnfoundStamp[] = [];
   for (const ref of wanted) {
+    const short = byShort.get(ref);
+    if (short) {
+      if ("stampId" in short) stampIds.push(short.stampId);
+      else unfound.push({ input: ref, reason: short.reason });
+      continue;
+    }
     if (byId.has(ref)) {
       stampIds.push(ref);
       continue;

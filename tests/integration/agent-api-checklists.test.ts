@@ -442,6 +442,46 @@ describe("checklists through the agent API (#1512)", () => {
     });
   });
 
+  describe("a stamp named by its short number (#3676)", () => {
+    const shortOf = async (label: string) =>
+      `st ${(await prisma.stamp.findUniqueOrThrow({ where: { id: stamp[label] }, select: { stampNo: true } })).stampNo}`;
+    const freeShort = async () => {
+      const last = await prisma.stamp.aggregate({ where: { collectionId }, _max: { stampNo: true } });
+      return `st ${last._max.stampNo! + 1000}`;
+    };
+    let checklistId: string;
+
+    before(async () => {
+      checklistId = (await ok<AgentChecklist>(token, "POST", "/checklists", { name: "By short number" })).checklistId;
+      await ok<Added>(token, "POST", `/checklists/${checklistId}/stamps`, { stamps: ["Mi 100", "Mi 101", "Mi 102"] });
+    });
+    after(async () => {
+      await prisma.checklist.delete({ where: { id: checklistId } });
+    });
+
+    it("is placed in an order, beside an id and a catalogue number", async () => {
+      const free = await freeShort();
+      const ordered = await ok<Ordered>(token, "POST", `/checklists/${checklistId}/order`, {
+        stamps: [await shortOf("Mi·PL 102"), free, stamp["Mi·PL 101"], "Mi 102", "Mi 100"],
+      });
+      assert.deepEqual([ordered.placed, ordered.keptAfter], [3, 0]);
+      assert.deepEqual(ordered.notFound.map((row) => row.input), [free]);
+      assert.match(ordered.notFound[0].reason, new RegExp(`No stamp ${free} is in this collection`));
+      assert.deepEqual(await readStamps(checklistId), ["Mi·PL 102", "Mi·PL 101", "Mi·PL 100"]);
+    });
+
+    it("is taken off, and one naming no stamp is reported as such", async () => {
+      const free = await freeShort();
+      const removed = await ok<Removed>(token, "POST", `/checklists/${checklistId}/stamps/remove`, {
+        stamps: [free, await shortOf("Mi·PL 101")],
+      });
+      assert.deepEqual(removed.removed.map((row) => row.catalogNumbers[0]), ["Mi·PL 101"]);
+      assert.deepEqual(removed.notFound.map((row) => row.input), [free]);
+      assert.match(removed.notFound[0].reason, new RegExp(`No stamp ${free} is in this collection`));
+      assert.deepEqual(await readStamps(checklistId), ["Mi·PL 102", "Mi·PL 100"]);
+    });
+  });
+
   describe("following the issue's order (#2208)", () => {
     it("puts an issue's checklist back in the issue's order, and answers one already following it as it is", async () => {
       const followed = await ok<Named>(token, "POST", `/checklists/${imperforateId}/order/follow-issue`);

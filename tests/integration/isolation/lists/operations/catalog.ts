@@ -34,6 +34,7 @@ export const catalogOperations: OperationList = {
     issue_id: id("issue"),
     catalog_numbers: [`${id("catalog_vendor")}: 500-502`],
     size_preset: id("stamp_size_preset"),
+    checklist: id("checklist.second"),
   }),
   add_stamp_variants: ({ id }) => ({
     stamp_id: id("stamp"),
