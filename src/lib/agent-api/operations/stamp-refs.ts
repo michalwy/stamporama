@@ -130,6 +130,34 @@ export async function resolveStampRefMap(
 export type StampRefAnswer = { stampId: string } | { reason: string; accepted?: string[] };
 
 /**
+ * The short numbers among `refs` (`st 123`), each answered on its own: the stamp it names, or that no
+ * stamp has it. A reference that is not a short number is left out of the answer, for the caller to
+ * read as an id or a catalogue number. The step every per-reference reading starts with (#3676).
+ */
+export async function resolveShortStampRefs(
+  context: OperationContext,
+  refs: readonly string[]
+): Promise<Map<string, { stampId: string } | { reason: string }>> {
+  const numbers = new Map<string, number>();
+  for (const ref of refs) {
+    const no = parseStampNoRef(ref);
+    if (no !== null) numbers.set(ref, no);
+  }
+  const { ids } = await stampIdsByNumber(context, [...numbers.values()]);
+  return new Map(
+    [...numbers].map(([ref, no]) => {
+      const id = ids.get(no);
+      return [
+        ref,
+        id
+          ? { stampId: id }
+          : { reason: `No stamp st ${no} is in this collection. Use \`search_collection\` to find the right stamp.` },
+      ];
+    })
+  );
+}
+
+/**
  * {@link resolveStampRefMap}, answered per reference rather than refusing the call: for a batch whose
  * items each name a stamp (#2173, #2174), a reference that names none refuses its own item and no
  * other. The same three spellings — an id, a short number, a catalogue number naming only it — and
@@ -140,14 +168,7 @@ export async function resolveStampRefsEach(
   refs: readonly string[]
 ): Promise<Map<string, StampRefAnswer>> {
   const wanted = [...new Set(refs.map((ref) => ref.trim()).filter((ref) => ref !== ""))];
-  const out = new Map<string, StampRefAnswer>();
-  const shortRefs = wanted.filter((ref) => parseStampNoRef(ref) !== null);
-  const { ids: byNo } = await stampIdsByNumber(context, shortRefs.map((ref) => parseStampNoRef(ref)!));
-  for (const ref of shortRefs) {
-    const no = parseStampNoRef(ref)!;
-    const id = byNo.get(no);
-    out.set(ref, id ? { stampId: id } : { reason: `No stamp st ${no} is in this collection. Use \`search_collection\` to find the right stamp.` });
-  }
+  const out = new Map<string, StampRefAnswer>(await resolveShortStampRefs(context, wanted));
   const rest = wanted.filter((ref) => !out.has(ref));
   const byId = await collectionDb(context.collectionId).stamp.findMany({
     where: { id: { in: rest }, collectionId: context.collectionId },

@@ -633,7 +633,9 @@ page, a dealer's list or Colnect, so that you do not type in what it could have.
   its own in a catalogue — the *Prefix* field beside each catalogue on the form — when a catalogue
   files the series under another prefix than the rest of the area;
 - **add stamps to an issue**, one per number, at the end of the issue's order and on its checklist,
-  as the *Add stamp range* dialog does;
+  as the *Add stamp range* dialog does. Where the issue has several checklists, you can say which one
+  they belong on — the block's, say, or the perforation varieties' — or that they belong on none;
+  otherwise they join the first standard one. The answer names the checklist they joined;
 - **add a run of variants under a stamp** — `a-f` under `240` makes `240a` to `240f` — with the kind
   of variant they are, exactly as the *Add variant range* dialog does. Like the dialog, it reads
   what it is given as **suffixes** unless it says **full numbers**: `x2, y3` under `88B` makes
@@ -906,14 +908,15 @@ exactly what the [variant price grid](variant-prices.md) does, cell by cell. It 
   it with `≈`; a price you recorded on it shows as recorded. A figure the grid shows greyed on a
   format tab — the single's price times the format's multiplier — is marked the same way. A **read
   only** token can do this too;
-- **record prices** in one edition, many cells in one go: a stamp, a condition, the price, and a
-  certificate and a format where the price is not for a plain single. They are stored as if you had
+- **record prices** in one edition, many cells in one go: a stamp — by its catalogue number or its
+  short number, `st 123` — a condition, the price, and a certificate and a format where the price is
+  not for a plain single. They are stored as if you had
   typed them into the grid — rounded to cents, in the edition's currency — and valuation uses them
   straight away. A price on a stamp with variants is that stamp's own, as unlocking the grid's row
   and typing one is. Where the catalogue prints **—** or **?** instead of a price, it records that
   too, as typing `-` or `?` into the grid does — and reads such cells back as *does not exist* or *not
   determinable* rather than as missing prices;
-- **clear prices**, as emptying a grid cell does. The cell then records nothing, which is not the
+- **clear prices**, naming the cells the same way, as emptying a grid cell does. The cell then records nothing, which is not the
   same as a price of nought — and not the same as **—** or **?** either;
 - **find the prices still missing** across an area (with every area under it), an issue, a checklist
   or a list of stamps — whether you have the stamps or not. By default it looks in each stamp's
@@ -954,7 +957,8 @@ for you: *a checklist of the watermark Y stamps of this issue*, *a checklist of 
 - **set the order** its stamps read in, the one an album page prints them in: the stamps it names
   come first, in the order named, and any it leaves out follow them as they were. On an issue's own
   checklist this gives it an [order of its own](collections.md#managing-an-issues-checklists), as
-  dragging its stamps does;
+  dragging its stamps does. Here, as everywhere on a checklist, a stamp can be named by its catalogue
+  number or its short number, `st 123`;
 - **put an issue's checklist back to following the issue's order** — *Follow the issue's order* on
   the screen. A checklist spanning issues has no issue to follow, and is refused;
 - **set the order of an issue's checklists** among themselves — putting *Imperforate (A)* before

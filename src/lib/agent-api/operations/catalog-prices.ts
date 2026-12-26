@@ -18,7 +18,6 @@ import {
   resolveAxisValue,
   resolveEdition,
   summarizeCells,
-  unresolvedStampReason,
   type AgentCatalogEdition,
   type AgentPriceCellAnswer,
   type AgentPriceWrite,
@@ -27,8 +26,7 @@ import {
 } from "../catalog-prices";
 import { resolveVocabularyValue, type VocabularyEntry } from "../vocabulary";
 import { catalogPriceMarkOf, type CatalogPriceMark } from "../../catalog-price-mark";
-import { resolveCatalogStrings } from "./catalog";
-import { loadStampLabels, resolveStampRefs } from "./stamp-refs";
+import { loadStampLabels, resolveStampRefs, resolveStampRefsEach } from "./stamp-refs";
 import type { Operation, OperationContext, ParameterSpec, ParsedParams } from "../types";
 
 // Catalogue prices through the agent API (#1540): the editions a price can be recorded in, an issue's
@@ -393,31 +391,6 @@ type Resolved =
     }
   | { readonly ok: false; readonly reason: string };
 
-/** Every cell's `stamp`, resolved once for the batch: an id here, or a number naming only one stamp. */
-async function resolveCellStamps(
-  context: OperationContext,
-  refs: readonly string[]
-): Promise<Map<string, { stampId: string } | { reason: string }>> {
-  const wanted = [...new Set(refs)];
-  const byId = await collectionDb(context.collectionId).stamp.findMany({
-    where: { id: { in: wanted }, collectionId: context.collectionId },
-    select: { id: true },
-  });
-  const ids = new Set(byId.map((stamp) => stamp.id));
-  const numbers = wanted.filter((ref) => !ids.has(ref));
-  const resolutions = await resolveCatalogStrings(context, numbers);
-  const out = new Map<string, { stampId: string } | { reason: string }>();
-  for (const id of ids) out.set(id, { stampId: id });
-  numbers.forEach((ref, i) => {
-    const resolution = resolutions[i];
-    out.set(
-      ref,
-      resolution.verdict === "resolved" ? { stampId: resolution.stamps[0].stampId } : { reason: unresolvedStampReason(resolution) }
-    );
-  });
-  return out;
-}
-
 /** Why a cell sent as `unsettled` is refused on a stamp that takes no unsettled price (#2873). */
 export const UNSETTLED_NEEDS_MAIN_TYPE =
   "Only an umbrella that can also be the main type takes an unsettled price, and this stamp is not one. Turn it on with `update_stamp`'s `can_be_main_type`, or send the cell without `unsettled`.";
@@ -483,7 +456,7 @@ async function writeCells(context: OperationContext, params: ParsedParams, mode:
 
   const parsed = entries.map((entry) => parseCellSpec(entry, mode));
   const specs = parsed.filter((p): p is { ok: true; cell: CellSpec } => p.ok).map((p) => p.cell);
-  const stamps = await resolveCellStamps(context, specs.map((cell) => cell.stamp.trim()));
+  const stamps = await resolveStampRefsEach(context, specs.map((cell) => cell.stamp));
 
   const resolved: Resolved[] = parsed.map((p) => {
     if (!p.ok) return { ok: false, reason: p.reason };
@@ -646,7 +619,7 @@ export const setCatalogPricesOperation: Operation = {
       type: "string[]",
       required: true,
       description:
-        "One cell per entry, at most 100, as `name=value` pairs separated by `;`: `stamp=Mi 309AP; condition=MNH; price=12.50`. `stamp` is an id or a catalogue number naming only that stamp; `condition` a name, abbreviation or id; `certificate` (default `none`) and `format` (default `single`) likewise — a price on cover or on piece is a condition of its own, such as one marked price column only; `price` a figure of zero or more, a comma or a point as the decimal mark — or `-` (the catalogue prints —: the stamp does not exist there) or `?` (the catalogue prints ?: its price cannot be determined).",
+        "One cell per entry, at most 100, as `name=value` pairs separated by `;`: `stamp=Mi 309AP; condition=MNH; price=12.50`. `stamp` is an id, a short number (`st 123`) or a catalogue number naming only that stamp; `condition` a name, abbreviation or id; `certificate` (default `none`) and `format` (default `single`) likewise — a price on cover or on piece is a condition of its own, such as one marked price column only; `price` a figure of zero or more, a comma or a point as the decimal mark — or `-` (the catalogue prints —: the stamp does not exist there) or `?` (the catalogue prints ?: its price cannot be determined).",
     },
   ],
   result: {
@@ -673,7 +646,7 @@ export const clearCatalogPricesOperation: Operation = {
       type: "string[]",
       required: true,
       description:
-        "One cell per entry, at most 100, as `name=value` pairs separated by `;`: `stamp=Mi 309AP; condition=MNH`, with `certificate` (default `none`) and `format` (default `single`) where needed. No `price`.",
+        "One cell per entry, at most 100, as `name=value` pairs separated by `;`: `stamp=Mi 309AP; condition=MNH` — `stamp` an id, a short number (`st 123`) or a catalogue number naming only that stamp — with `certificate` (default `none`) and `format` (default `single`) where needed. No `price`.",
     },
   ],
   result: {

@@ -389,6 +389,100 @@ describe("the catalogue writes (#1438)", () => {
     });
   });
 
+  describe("the checklist added stamps join (#3677)", () => {
+    type Joined = Created & { checklist: { checklistId: string; name: string } | null };
+    let issue: CreatedIssue;
+    let firstId: string;
+    let blockId: string;
+    let varietiesId: string;
+    let spanningId: string;
+
+    const add = (issueId: string, numbers: string, checklist?: string) =>
+      ok<Joined>(token, "POST", `/issues/${issueId}/stamps`, {
+        catalog_numbers: [`Mi: ${numbers}`],
+        ...(checklist === undefined ? {} : { checklist }),
+      });
+    const ids = (answer: Created) => answer.createdStamps.map((stamp) => stamp.stampId);
+    const checklistsOf = async (stampIds: string[]) =>
+      (await prisma.checklistStamp.findMany({ where: { stampId: { in: stampIds } }, select: { checklistId: true } })).map(
+        (row) => row.checklistId
+      );
+    const stampsOf = async (checklistId: string) =>
+      (await ok<{ items: { stampId: string }[] }>(token, "GET", `/checklists/${checklistId}/stamps`)).items.map((row) => row.stampId);
+    const newChecklist = async (body: Record<string, string>) =>
+      (await ok<{ checklistId: string }>(token, "POST", "/checklists", body)).checklistId;
+
+    before(async () => {
+      issue = await ok<CreatedIssue>(token, "POST", "/issues", {
+        area: "Poland",
+        year: 1935,
+        name: "Several sets",
+        catalog_numbers: ["Mi: 1600-1601"],
+      });
+      firstId = issue.checklists[0].checklistId;
+      blockId = await newChecklist({ name: "Block", issue_id: issue.issueId });
+      varietiesId = await newChecklist({ name: "Varieties", issue_id: issue.issueId, type: "specialised" });
+      spanningId = await newChecklist({ name: "Across issues" });
+    });
+
+    it("is the issue's first standard one when left out, and the answer names it", async () => {
+      const added = await add(issue.issueId, "1602");
+      assert.deepEqual(added.checklist, { checklistId: firstId, name: "Several sets" });
+      assert.deepEqual(await checklistsOf(ids(added)), [firstId]);
+    });
+
+    it("is the one named, and only that one, a specialised one included", async () => {
+      const onBlock = await add(issue.issueId, "1603-1604", blockId);
+      assert.deepEqual(onBlock.checklist, { checklistId: blockId, name: "Block" });
+      assert.deepEqual(await checklistsOf(ids(onBlock)), [blockId, blockId]);
+      const onVarieties = await add(issue.issueId, "1605", varietiesId);
+      assert.deepEqual(onVarieties.checklist, { checklistId: varietiesId, name: "Varieties" });
+      assert.deepEqual(await checklistsOf(ids(onVarieties)), [varietiesId]);
+    });
+
+    it("takes them at its end when it has an order of its own", async () => {
+      const [first, second] = await stampsOf(blockId);
+      await ok(token, "POST", `/checklists/${blockId}/order`, { stamps: [second, first] });
+      const added = await add(issue.issueId, "1606", blockId);
+      assert.deepEqual(await stampsOf(blockId), [second, first, ...ids(added)]);
+    });
+
+    it("is none when told so, and none is created for an issue without one", async () => {
+      const added = await add(issue.issueId, "1607", "none");
+      assert.equal(added.checklist, null);
+      assert.deepEqual(await checklistsOf(ids(added)), []);
+      const members = await prisma.issueMember.count({ where: { issueId: issue.issueId, stampId: { in: ids(added) } } });
+      assert.equal(members, 1, "the stamp is in the issue");
+
+      const bare = await ok<CreatedIssue>(token, "POST", "/issues", { area: "Poland", year: 1936, name: "Bare" });
+      const onBare = await add(bare.issueId, "1620", "none");
+      assert.equal(onBare.checklist, null);
+      assert.equal(await prisma.checklist.count({ where: { issueId: bare.issueId } }), 0);
+
+      const started = await add(bare.issueId, "1621");
+      assert.equal(started.checklist?.name, "Bare", "left out, the issue's set is started and named");
+      assert.deepEqual(await checklistsOf(ids(started)), [started.checklist!.checklistId]);
+    });
+
+    it("refuses another issue's checklist, one spanning issues and an unknown one, adding nothing", async () => {
+      const other = await ok<CreatedIssue>(token, "POST", "/issues", {
+        area: "Poland",
+        year: 1937,
+        name: "Another",
+        catalog_numbers: ["Mi: 1630"],
+      });
+      const before = await stampCount();
+      for (const checklist of [other.checklists[0].checklistId, spanningId, "nope"]) {
+        const err = await refused(token, "POST", `/issues/${issue.issueId}/stamps`, { catalog_numbers: ["Mi: 1608"], checklist });
+        assert.equal(err.status, 400);
+        assert.equal(err.error.code, "invalid_request");
+        assert.deepEqual(err.error.accepted, [firstId, blockId, varietiesId, "none"]);
+        assert.match(err.error.message, /"Block"/);
+      }
+      assert.equal(await stampCount(), before);
+    });
+  });
+
   describe("editing", () => {
     let issue: CreatedIssue;
     before(async () => {
