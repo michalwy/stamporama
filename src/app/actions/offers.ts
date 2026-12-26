@@ -906,11 +906,14 @@ export async function updateOfferPhotoConfigAction(
  */
 export async function generateOfferPhotosAction(
   collectionId: string,
-  offerId: string
+  offerId: string,
+  /** Made ahead of the offer's turn in a queue (#2832): nobody looks at the screen for these, so they go
+   *  behind the photos somebody does wait for (#3681). The turn asks again, which raises them. */
+  ahead = false
 ): Promise<OfferActionState> {
   const session = await getSession();
   try {
-    await enqueueOfferPhotoGeneration(session.user.id, collectionId, offerId, "interactive");
+    await enqueueOfferPhotoGeneration(session.user.id, collectionId, offerId, ahead ? "soon" : "interactive");
     // Best-effort nudge so rendering starts now rather than on the worker's next poll.
     kickOfferPhotoWorker();
     return { status: "success" };

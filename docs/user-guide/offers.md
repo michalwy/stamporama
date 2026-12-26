@@ -2604,7 +2604,7 @@ while no strategy is saved); **Mark ready**, **Check covers**, **Regenerate phot
   waiting for Save (it stays open on the platform), **Cancel queue** drops the offers not started yet,
   and a failure is written on its row while the queue carries on. Ticked offers that cannot be listed
   through the Assistant as they stand are left out, and a message says how many. While a form waits
-  for your Save, the listing photos of the next five offers are already being made, so the next form
+  for your Save, the listing photos of the next ten offers are already being made, so the next form
   usually opens right after you save. You can see how far ahead they are: a waiting row says
   *Queued to list · making its photos…* and then *Queued to list · photos ready*, and the line above
   the rows counts the offers next in line whose photos are done (*photos ready for the next 3,
@@ -2995,15 +2995,21 @@ a line above the rows follows the queue as a whole:
 - **Updates wait for you.** Each update opens the listing's edit form on Colnect, filled in, and the
   next one opens only once you have saved that one. If you decide not to save a form, **Stop waiting**
   moves the queue on without it.
-- **The next updates' photos are made ahead.** While you fill in and save one form, the listing
-  photos of the next five updates in the queue are generated where they are missing or out of date,
-  as **List on** does on the Listing screen, so the next form does not wait on its own photo run. An
-  offer whose sets sold elsewhere are removed first gets its photos at its turn, after the removal.
+- **The next updates are prepared ahead.** While you fill in and save one form, the next ten updates
+  in the queue are made ready one after another: the sets sold elsewhere come off each offer, and then
+  its listing photos are generated where they are missing or out of date, so the next form does not
+  wait for either. The row of an offer that has lost sets says so (*Queued · 2 sets sold elsewhere
+  removed*). Nothing changes on Colnect until you save that offer's form. If preparing an offer fails,
+  it is tried again at the offer's turn, and the row says what went wrong.
 - **Closes run by themselves**, a few seconds apart, so Colnect is never asked too quickly.
 - **A failure stops nothing else.** The failed offer stays on Needs action with the reason on its row,
   and the rest of the queue carries on. Run its action again from the row to retry.
-- **Cancel queue** drops the offers not started yet — they stay exactly as they were. The one running
-  finishes first, so a listing is never left closed on Colnect while still Active here.
+- **Cancel queue** drops the offers not started yet. The one running finishes first, so a listing is
+  never left closed on Colnect while still Active here. An offer already prepared keeps what was done:
+  its sets sold elsewhere stay removed, and it **stays on Needs action**, as *Changed since listed*,
+  until you update its listing on Colnect. If the sale that took a removed set is cancelled later, the
+  set does not come back by itself; add it to the offer again. The other offers stay exactly as they
+  were.
 
 Once the queue is done, the list refreshes and a message sums it up (*3 closed · 2 updated · 1
 failed*); **Dismiss** clears the results from the rows. Like every action on the selection bar, it

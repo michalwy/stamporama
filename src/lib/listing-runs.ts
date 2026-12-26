@@ -39,10 +39,11 @@ export function nextListingRun(runs: readonly ListingRun[]): ListingRun | null {
   return runs.find((r) => r.status === "queued") ?? null;
 }
 
-/** How many offers waiting in the queue get their listing photos made ahead (#2832): 2 at first, 5
- *  since the owner asked for a bigger margin on 2026-12-09 (#2930). The server's photo worker takes
- *  them one after another, so this is how far ahead it may run, not how many run at once. */
-export const LISTING_PHOTO_LOOKAHEAD = 5;
+/** How many offers waiting in the queue get their listing photos made ahead (#2832), and in the Offers
+ *  list's update queue their whole preparation (#3681): 2 at first, 5 since 2026-12-09 (#2930), 10 since
+ *  the owner asked for it on 2026-12-26. The server's photo worker takes them one after another, behind
+ *  the photos somebody waits for, so this is how far ahead it may run, not how many run at once. */
+export const LISTING_PHOTO_LOOKAHEAD = 10;
 
 /**
  * How many offers one request reads while the screen gathers the rest of the list (#3093). Each

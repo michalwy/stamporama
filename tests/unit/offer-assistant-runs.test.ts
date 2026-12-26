@@ -2,10 +2,11 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   assistantActsOn,
-  assistantRunsToPrefetch,
+  assistantRunsToPrepare,
   assistantRunLabel,
   assistantRunSummary,
   cancelQueued,
+  createAssistantPreparation,
   enqueueRuns,
   liveRun,
   nextRun,
@@ -128,6 +129,7 @@ describe("the Assistant queue (#1969)", () => {
   it("labels and summarises in the issue's words", () => {
     const [a] = enqueueRuns([], [run("a")]);
     assert.equal(assistantRunLabel(a), "Queued");
+    assert.equal(assistantRunLabel({ ...a, message: "1 set sold elsewhere removed" }), "Queued · 1 set sold elsewhere removed");
     assert.equal(assistantRunLabel({ ...a, status: "running" }), "Closing…");
     assert.equal(assistantRunLabel({ ...a, status: "done" }), "Closed");
     assert.equal(assistantRunLabel({ ...a, status: "failed", message: "no tab" }), "Failed: no tab");
@@ -173,32 +175,149 @@ describe("liveRun (#1969)", () => {
   });
 });
 
-describe("assistantRunsToPrefetch (#3080)", () => {
+describe("assistantRunsToPrepare (#3080, #3681)", () => {
   const updates = (ids: string[]) => enqueueRuns([], ids.map((id) => run(id, "update")));
+  const ids = (runs: AssistantRun[]) => runs.map((r) => r.offerId);
 
   it("asks nothing until a run is in progress", () => {
-    assert.deepEqual(assistantRunsToPrefetch(updates(["a", "b"]), new Set()), []);
+    assert.deepEqual(assistantRunsToPrepare(updates(["a", "b"])), []);
   });
 
-  it("takes the queued updates behind the running one, up to the lookahead", () => {
-    const q = patchRun(updates(["a", "b", "c", "d", "e", "f", "g"]), "a", { status: "running" });
-    assert.deepEqual(assistantRunsToPrefetch(q, new Set()), ["b", "c", "d", "e", "f"]);
-    assert.deepEqual(assistantRunsToPrefetch(q, new Set(), 2), ["b", "c"]);
-    assert.deepEqual(assistantRunsToPrefetch(q, new Set(["b", "c"]), 2), [], "asked once per offer");
+  it("takes the next ten queued updates behind the running one", () => {
+    const all = Array.from({ length: 13 }, (_, i) => `o${i}`);
+    const q = patchRun(updates(all), "o0", { status: "running" });
+    assert.deepEqual(ids(assistantRunsToPrepare(q)), all.slice(1, 11));
+    assert.deepEqual(ids(assistantRunsToPrepare(q, 2)), ["o1", "o2"]);
   });
 
-  it("leaves out closes and updates that remove sets sold elsewhere first", () => {
+  it("takes updates that remove sets sold elsewhere first, and leaves out closes", () => {
     let q = enqueueRuns(
       [],
       [run("a", "update"), run("b", "close"), { ...run("c", "update"), removeSetIds: ["s1"] }, run("d", "update")]
     );
     q = patchRun(q, "a", { status: "running" });
-    assert.deepEqual(assistantRunsToPrefetch(q, new Set()), ["d"]);
+    assert.deepEqual(ids(assistantRunsToPrepare(q)), ["c", "d"]);
   });
 
-  it("asks nothing for finished runs", () => {
+  it("asks nothing for finished or cancelled runs", () => {
     let q = patchRun(updates(["a", "b", "c"]), "a", { status: "done" });
     q = patchRun(q, "b", { status: "running" });
-    assert.deepEqual(assistantRunsToPrefetch(q, new Set()), ["c"]);
+    assert.deepEqual(ids(assistantRunsToPrepare(q)), ["c"]);
+    assert.deepEqual(assistantRunsToPrepare(cancelQueued(q)), []);
+  });
+});
+
+describe("createAssistantPreparation (#3681)", () => {
+  const update = (offerId: string, ...removeSetIds: string[]): AssistantRun => ({
+    ...run(offerId, "update"),
+    removeSetIds,
+    status: "queued",
+    message: null,
+  });
+  /** Everything already due has run: each step below ends by itself unless a test holds it. */
+  const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+  /** A preparation over recorded steps. `hold` keeps an offer's removal open until it is let go;
+   *  `refuse` answers it with an error, `lose` throws. */
+  function setUp(opts: { hold?: string; refuse?: string[]; lose?: string[] } = {}) {
+    const log: string[] = [];
+    let letGo = () => {};
+    const held = new Promise<void>((resolve) => (letGo = resolve));
+    const preparation = createAssistantPreparation({
+      removeSets: async (offerId, setIds) => {
+        log.push(`remove ${offerId}: ${setIds.join(",")}`);
+        if (opts.hold === offerId) await held;
+        if (opts.lose?.includes(offerId)) throw new Error("no answer");
+        return { status: opts.refuse?.includes(offerId) ? "error" : "success" };
+      },
+      makePhotos: async (offerId) => {
+        log.push(`photos ${offerId}`);
+      },
+      onRemoved: (offerId, count) => log.push(`removed ${offerId}: ${count}`),
+      onWorking: (working) => log.push(working ? "working" : "idle"),
+    });
+    return { preparation, log, letGo: () => letGo() };
+  }
+
+  it("removes first, then makes the photos, one offer after another, each once", async () => {
+    const { preparation, log } = setUp();
+    preparation.ahead([update("b", "s1", "s2"), update("c")]);
+    preparation.ahead([update("b", "s1", "s2"), update("c"), update("d", "s3")]);
+    await settled();
+    preparation.ahead([update("c"), update("d", "s3")]);
+    await settled();
+    assert.deepEqual(log, [
+      "working",
+      "remove b: s1,s2",
+      "removed b: 2",
+      "photos b",
+      "photos c",
+      "remove d: s3",
+      "removed d: 1",
+      "photos d",
+      "idle",
+    ]);
+  });
+
+  it("leaves a prepared offer's turn nothing to remove", async () => {
+    const { preparation } = setUp();
+    preparation.ahead([update("b", "s1")]);
+    await settled();
+    assert.deepEqual(await preparation.turn(update("b", "s1")), []);
+    assert.deepEqual(await preparation.turn(update("b", "s1", "s9")), ["s9"], "only what it has not removed");
+  });
+
+  it("makes a turn wait for the preparation under way, and removes nothing twice", async () => {
+    const { preparation, log, letGo } = setUp({ hold: "b" });
+    preparation.ahead([update("b", "s1"), update("c", "s2")]);
+    let toRemove: string[] | null = null;
+    const turn = preparation.turn(update("b", "s1")).then((ids) => (toRemove = ids));
+    await settled();
+    assert.equal(toRemove, null, "the turn waits");
+    letGo();
+    await turn;
+    assert.deepEqual(toRemove, []);
+    assert.equal(log.filter((l) => l.startsWith("remove b")).length, 1);
+    assert.ok(log.includes("photos b"), "its photos were asked for before the turn goes on");
+  });
+
+  it("leaves a preparation not started yet to the turn", async () => {
+    const { preparation, log, letGo } = setUp({ hold: "b" });
+    preparation.ahead([update("b", "s1"), update("c", "s2")]);
+    assert.deepEqual(await preparation.turn(update("c", "s2")), ["s2"], "without waiting for b");
+    letGo();
+    await settled();
+    assert.ok(!log.some((l) => l.startsWith("remove c")), "nobody else removes them meanwhile");
+  });
+
+  it("starts nothing more once the queue is stopped, and finishes the one under way", async () => {
+    const { preparation, log, letGo } = setUp({ hold: "b" });
+    preparation.ahead([update("b", "s1"), update("c", "s2"), update("d")]);
+    preparation.stop();
+    letGo();
+    await settled();
+    assert.deepEqual(log, ["working", "remove b: s1", "removed b: 1", "photos b", "idle"]);
+  });
+
+  it("prepares an offer queued again after a stop, without removing its sets again", async () => {
+    const { preparation, log } = setUp();
+    preparation.ahead([update("b", "s1")]);
+    await settled();
+    preparation.stop();
+    log.length = 0;
+    preparation.ahead([update("b", "s1"), update("c", "s2")]);
+    await settled();
+    assert.deepEqual(log, ["working", "photos b", "remove c: s2", "removed c: 1", "photos c", "idle"]);
+  });
+
+  it("leaves a failed preparation to the turn, and goes on with the next offer", async () => {
+    // `b` is refused, as when the sale that took its set was cancelled meanwhile; `c` gets no answer.
+    const { preparation, log } = setUp({ refuse: ["b"], lose: ["c"] });
+    preparation.ahead([update("b", "s1"), update("c", "s2"), update("d", "s3")]);
+    await settled();
+    assert.deepEqual(await preparation.turn(update("b", "s1")), ["s1"]);
+    assert.deepEqual(await preparation.turn(update("c", "s2")), ["s2"]);
+    assert.deepEqual(await preparation.turn(update("d", "s3")), []);
+    assert.ok(!log.includes("photos b") && !log.includes("photos c"), "no photos of sets still to go");
   });
 });

@@ -419,7 +419,7 @@
   "src/app/actions/offers.ts#deleteOfferAction": ["collectionId: string","offerId: string"],
   "src/app/actions/offers.ts#deleteOffersAction": ["collectionId: string","offerIds: Array<string>"],
   "src/app/actions/offers.ts#duplicateOfferAction": ["collectionId: string","sourceOfferId: string","formData: Form{bidIncrement, currency, endsAt, facebookGroupId, listingDate, listingType, name, platformId, platformName, price, startingPrice, url}"],
-  "src/app/actions/offers.ts#generateOfferPhotosAction": ["collectionId: string","offerId: string"],
+  "src/app/actions/offers.ts#generateOfferPhotosAction": ["collectionId: string","offerId: string","ahead?: boolean"],
   "src/app/actions/offers.ts#generateOffersAction": ["collectionId: string","query: string","shown: unknown","runId?: unknown"],
   "src/app/actions/offers.ts#generateOffersPhotosAction": ["collectionId: string","offerIds: Array<string>"],
   "src/app/actions/offers.ts#getColnectMergeGroupAction": ["collectionId: string","offerId: string"],
