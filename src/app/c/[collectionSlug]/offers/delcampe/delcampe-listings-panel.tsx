@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -121,7 +122,7 @@ export function DelcampeListingsPanel({
   const [error, setError] = useState<string | undefined>();
   const [outcome, setOutcome] = useState<DelcampeImportOutcome | undefined>();
 
-  const { data, isLoading } = useQuery<DelcampeWorklist>({
+  const { data, isLoading, isError, refetch } = useQuery<DelcampeWorklist>({
     queryKey: ["delcampe-worklist", collectionId],
     queryFn: async () => {
       const res = await fetch(`/api/collections/${collectionId}/delcampe/worklist`);
@@ -227,6 +228,9 @@ export function DelcampeListingsPanel({
       </section>
 
       {isLoading && <p style={{ color: MUTED, fontSize: "0.875rem" }}>Loading…</p>}
+      {isError && !data && (
+        <LoadFailed onRetry={() => void refetch()}>The Delcampe listings could not be loaded.</LoadFailed>
+      )}
 
       {data && (
         <>

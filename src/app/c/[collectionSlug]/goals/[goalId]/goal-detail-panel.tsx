@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useState, useTransition, type CSSProperties } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -110,7 +111,7 @@ interface GoalDetailPanelProps {
 
 export function GoalDetailPanel({ collectionId, collectionSlug, baseCurrency, areas, goalId }: GoalDetailPanelProps) {
   const router = useRouter();
-  const { data: goals } = useCollectingGoals(collectionId);
+  const { data: goals, isError: goalsFailed, refetch: refetchGoals } = useCollectingGoals(collectionId);
   const { data: presets } = useConditionPresets(collectionId);
   const { data: statuses } = useCollectionCertificateStatuses(collectionId);
   const { data: board } = useGoalBoard(collectionId);
@@ -122,7 +123,10 @@ export function GoalDetailPanel({ collectionId, collectionSlug, baseCurrency, ar
   const [isPending, startTransition] = useTransition();
 
   const goal = goals?.find((g) => g.id === goalId);
-  if (goals === undefined) return null;
+  if (goals === undefined) {
+    if (!goalsFailed) return null;
+    return <LoadFailed onRetry={() => void refetchGoals()}>The goal could not be loaded.</LoadFailed>;
+  }
   if (!goal) {
     return (
       <EmptyNote>

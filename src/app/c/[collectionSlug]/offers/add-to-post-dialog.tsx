@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useState } from "react";
 import { DialogShell, DialogBody, DialogActions } from "@/app/dialog-shell";
 import { FACEBOOK_POST_STAGE_LABEL, facebookPostLabel } from "@/lib/facebook-post-rules";
@@ -54,7 +55,7 @@ export function AddToPostDialog({
   onCancel: () => void;
   onSubmit: (postId: string) => void;
 }) {
-  const { data, isLoading, hasNextPage, fetchNextPage, isFetchingNextPage } = useFacebookPostsInfinite(
+  const { data, isLoading, isError, refetch, hasNextPage, fetchNextPage, isFetchingNextPage } = useFacebookPostsInfinite(
     collectionId,
     { groupIds, notUp: true }
   );
@@ -87,6 +88,10 @@ export function AddToPostDialog({
           </p>
           {isLoading ? (
             <p style={MUTED}>Loading…</p>
+          ) : isError && posts.length === 0 ? (
+            <LoadFailed onRetry={() => void refetch()} style={{ fontSize: "0.8125rem" }}>
+              The posts could not be loaded.
+            </LoadFailed>
           ) : posts.length === 0 ? (
             <p style={MUTED}>
               No post in {groupIds.length === 1 ? "this group" : "these groups"} can take lots — only a post not yet

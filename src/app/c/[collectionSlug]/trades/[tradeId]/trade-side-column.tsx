@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { Fragment, useMemo, useRef, useState } from "react";
 import type { CollectionAreaData } from "@/lib/areas";
 import type { LocationData } from "@/lib/locations";
@@ -222,6 +223,8 @@ export interface TradeSideState {
   pieces: number;
   unfiltered: number;
   isLoading: boolean;
+  isError: boolean;
+  refetch: () => unknown;
   hasNextPage: boolean;
   isFetchingNextPage: boolean;
   fetchNextPage: () => void;
@@ -262,7 +265,7 @@ export function useTradeSide(
     () => ({ sectionId, side, levels, filters }),
     [sectionId, side, levels, filters]
   );
-  const { data, isLoading, hasNextPage, isFetchingNextPage, fetchNextPage } = useTradeLines(
+  const { data, isLoading, isError, refetch, hasNextPage, isFetchingNextPage, fetchNextPage } = useTradeLines(
     collectionId,
     tradeId,
     query
@@ -301,6 +304,8 @@ export function useTradeSide(
     pieces: first?.pieces ?? 0,
     unfiltered: first?.unfiltered ?? 0,
     isLoading,
+    isError,
+    refetch,
     hasNextPage: !!hasNextPage,
     isFetchingNextPage,
     fetchNextPage,
@@ -565,6 +570,13 @@ export function TradeSideRows({
   const [headingRef, headingHeight] = useMeasuredHeight<HTMLDivElement>();
 
   if (state.isLoading) return <p style={EMPTY}>Loading…</p>;
+  if (state.isError && items.length === 0) {
+    return (
+      <LoadFailed onRetry={() => void state.refetch()} style={{ ...EMPTY, color: "var(--color-error)" }}>
+        The lines could not be loaded.
+      </LoadFailed>
+    );
+  }
   if (items.length === 0) {
     return (
       <p style={EMPTY}>

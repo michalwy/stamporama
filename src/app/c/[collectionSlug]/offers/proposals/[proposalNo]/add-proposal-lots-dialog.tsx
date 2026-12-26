@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useMemo, useState } from "react";
 import { DialogShell, DialogBody, DialogActions, PICKER_DIALOG_HEIGHT } from "@/app/dialog-shell";
 import { baseBtn } from "@/app/button-style";
@@ -66,7 +67,7 @@ export function AddProposalLotsDialog({
   /** Open *New lots…* in this dialog's place. */
   onNewLots: () => void;
 }) {
-  const { data: offers = [], isLoading } = useProposalLotCandidates(collectionId, proposalId);
+  const { data: offers = [], isLoading, isError, refetch } = useProposalLotCandidates(collectionId, proposalId);
   const [search, setSearch] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
   const [localError, setLocalError] = useState<string | undefined>();
@@ -105,6 +106,10 @@ export function AddProposalLotsDialog({
         <DialogBody>
           {isLoading ? (
             <p style={MUTED}>Loading…</p>
+          ) : isError && offers.length === 0 ? (
+            <LoadFailed onRetry={() => void refetch()} style={{ fontSize: "0.8125rem" }}>
+              The offers could not be loaded.
+            </LoadFailed>
           ) : offers.length === 0 ? (
             <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "0.75rem" }}>
               <p style={{ ...MUTED, margin: 0 }}>

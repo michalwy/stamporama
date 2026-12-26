@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
@@ -129,7 +130,7 @@ export function ActionItemsBell({
 
   useRefreshOnAnyInvalidation(collectionId);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, refetch } = useQuery({
     ...actionItemsQuery(collectionId),
     // A closing time is a deadline someone else set, so the badge has to move without being asked;
     // a five-minute beat is well inside the narrowest window this reports (a lot closing within the
@@ -236,6 +237,7 @@ export function ActionItemsBell({
             <PanelBody
               data={data}
               isLoading={isLoading}
+              onRetry={() => void refetch()}
               base={`/c/${collectionSlug}`}
               onNavigate={() => setOpen(false)}
             />
@@ -249,16 +251,26 @@ export function ActionItemsBell({
 function PanelBody({
   data,
   isLoading,
+  onRetry,
   base,
   onNavigate,
 }: {
+  /** Missing while it is read, and after a read that failed. */
   data: ActionItemsResult | undefined;
   isLoading: boolean;
+  onRetry: () => void;
   base: string;
   onNavigate: () => void;
 }) {
   if (isLoading && !data) return <PanelNote>Loading…</PanelNote>;
-  if (!data || data.groups.length === 0) {
+  if (!data) {
+    return (
+      <LoadFailed onRetry={onRetry} style={{ padding: "0.75rem", fontSize: "0.8125rem" }}>
+        What needs your attention could not be loaded.
+      </LoadFailed>
+    );
+  }
+  if (data.groups.length === 0) {
     return <PanelNote>Nothing needs your attention.</PanelNote>;
   }
   // One clock for the whole panel, taken at render: the rows say "in 3 hours", and two rows of one

@@ -1,5 +1,6 @@
 "use client";
 
+import { RecordNotShown } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -261,8 +262,13 @@ export function OfferDetailPanel({
   const router = useRouter();
   const searchParams = useSearchParams();
   const skippedParam = Number(searchParams.get("skipped")) || 0;
-  const { data: offer, isLoading } = useOfferDetail(collectionId, offerId);
-  const { data: copies = [], isLoading: copiesLoading } = useOfferCopies(collectionId, offerId, true);
+  const { data: offer, isLoading, error: loadError, refetch } = useOfferDetail(collectionId, offerId);
+  const {
+    data: copies = [],
+    isLoading: copiesLoading,
+    isError: copiesFailed,
+    refetch: refetchCopies,
+  } = useOfferCopies(collectionId, offerId, true);
   const { invalidateAll, showOfferPrice, settleOfferField } = useInvalidateOffers();
   // Confirmation toasts (#541) — used sparingly here. Most of this screen *is* the result: an edited
   // title redraws in place, a set added appears in the list below. What gets one is the act whose
@@ -411,7 +417,16 @@ export function OfferDetailPanel({
   if (isLoading || !offer) {
     return (
       <div style={{ padding: "2rem", color: "var(--color-text-muted)", fontSize: "0.9375rem" }}>
-        {isLoading ? "Loading offer…" : "Offer not found."}
+        {isLoading ? (
+          "Loading offer…"
+        ) : (
+          <RecordNotShown
+            error={loadError}
+            gone="This offer no longer exists."
+            failed="The offer could not be loaded."
+            onRetry={() => void refetch()}
+          />
+        )}
       </div>
     );
   }
@@ -1754,6 +1769,7 @@ export function OfferDetailPanel({
         }
         copies={copies}
         isLoading={copiesLoading}
+        retry={copiesFailed ? () => void refetchCopies() : null}
         editable={editable}
         areas={areas}
         locations={locations}

@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueries, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { DIALOG_FOOTER_ACTIONS, DIALOG_FOOTER_LEADING } from "@/app/dialog-footer-style";
@@ -114,16 +115,6 @@ export const STRATEGY_LABEL: React.CSSProperties = {
   gap: "0.5rem",
   fontSize: "0.8125rem",
   color: "var(--color-text-secondary)",
-};
-
-export const RETRY_LINK: React.CSSProperties = {
-  background: "none",
-  border: "none",
-  padding: 0,
-  color: "var(--color-accent)",
-  cursor: "pointer",
-  fontSize: "inherit",
-  textDecoration: "underline",
 };
 
 export const HEAD_CELL: React.CSSProperties = {
@@ -505,16 +496,12 @@ export function ApplyPricingDialog({
         </div>
 
         {failed ? (
-          <p role="alert" style={{ margin: "0.875rem 0 0", fontSize: "0.875rem", color: "var(--color-error)" }}>
-            The offers’ figures could not be read.{" "}
-            <button
-              type="button"
-              onClick={() => void queryClient.invalidateQueries({ queryKey: previewKey(collectionId) })}
-              style={RETRY_LINK}
-            >
-              Try again
-            </button>
-          </p>
+          <LoadFailed
+            onRetry={() => void queryClient.invalidateQueries({ queryKey: previewKey(collectionId) })}
+            style={{ margin: "0.875rem 0 0" }}
+          >
+            The offers’ figures could not be read.
+          </LoadFailed>
         ) : !ready ? (
           <p style={{ margin: "0.875rem 0 0", fontSize: "0.875rem", ...MUTED }}>
             Reading the figures of {asked.length} offer{asked.length === 1 ? "" : "s"}…

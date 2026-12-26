@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { lookalikeText } from "@/lib/perceptual-hash";
 import type { ScanningSetup } from "@/lib/scanning-profile";
 import { isSelectableTile } from "@/lib/scan-tile-selection";
@@ -960,6 +961,7 @@ export function TileIdentifyDialog({
               collectionId={collectionId}
               maps={vendorMaps}
               copies={candidates}
+              retry={copies.isError ? () => void copies.refetch() : null}
               roles={roles}
               fromAuction={fromAuction}
               disabled={pending}
@@ -1214,6 +1216,7 @@ function AssignList({
   collectionId,
   maps,
   copies,
+  retry,
   roles,
   fromAuction,
   disabled,
@@ -1228,6 +1231,8 @@ function AssignList({
   /** Already narrowed to copies holding none of `roles` — the dialog above owns the query, because
    * whether this list holds anything is what chose to show it. */
   copies: ItemListItem[];
+  /** Asks for the copies again, after a read that failed. */
+  retry: (() => void) | null;
   /** The slots this tile needs, for the sentence that explains who is missing and why. */
   roles: TilePhotoRole[];
   fromAuction: boolean;
@@ -1248,7 +1253,12 @@ function AssignList({
           tile, not about free slots in general. Said up front, because the alternative is
           concluding the list is broken and going looking for a bug. */}
       <Muted>{listScope(roles)}</Muted>
-      {copies.length === 0 && (
+      {retry && copies.length === 0 && (
+        <LoadFailed onRetry={retry} style={{ fontSize: "0.8125rem" }}>
+          The copies could not be loaded.
+        </LoadFailed>
+      )}
+      {!retry && copies.length === 0 && (
         <Muted>No copy on this order can take it. Identify the tile as a new copy instead.</Muted>
       )}
       <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>

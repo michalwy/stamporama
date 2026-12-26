@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import type { ItemVariantHistoryData } from "@/lib/holdings/copies";
 
 const MUTED: React.CSSProperties = {
@@ -18,14 +19,24 @@ function changedDate(value: ItemVariantHistoryData["changedAt"]): string {
 export function VariantHistoryList({
   entries,
   isLoading,
+  onRetry,
 }: {
+  /** Missing while they are read, and after a read that failed. */
   entries: ItemVariantHistoryData[] | undefined;
   isLoading: boolean;
+  onRetry: () => void;
 }) {
   if (isLoading) {
     return <p style={MUTED}>Loading history…</p>;
   }
-  if (!entries || entries.length === 0) {
+  if (!entries) {
+    return (
+      <LoadFailed onRetry={onRetry} style={{ fontSize: "0.8125rem" }}>
+        The history could not be loaded.
+      </LoadFailed>
+    );
+  }
+  if (entries.length === 0) {
     return <p style={MUTED}>No refinement history yet.</p>;
   }
 

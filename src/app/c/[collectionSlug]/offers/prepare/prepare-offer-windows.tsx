@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useState } from "react";
 import type { CollectionAreaData } from "@/lib/areas";
 import type { PrepareOffer } from "@/lib/offers/prepare";
@@ -53,7 +54,7 @@ export function PrepareItemsWindow({
   autoLinkAll: boolean;
   onClose: () => void;
 }) {
-  const { data: detail, isLoading } = useOfferDetail(collectionId, offer.id);
+  const { data: detail, isLoading, isError, refetch } = useOfferDetail(collectionId, offer.id);
   const { data: copies = [] } = useOfferCopies(collectionId, offer.id, true);
   // A row's ⋯ menu takes Escape for itself; while one is open the window must not close on it too.
   const [menuOpen, setMenuOpen] = useState(false);
@@ -87,7 +88,11 @@ export function PrepareItemsWindow({
             />
           </div>
         )}
-        {isLoading || !detail ? (
+        {isError && !detail ? (
+          <LoadFailed onRetry={() => void refetch()} style={{ fontSize: "0.8125rem" }}>
+            The offer&apos;s items could not be loaded.
+          </LoadFailed>
+        ) : isLoading || !detail ? (
           <span style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)" }}>Loading the offer&apos;s items…</span>
         ) : detail.platformItems.length === 0 ? (
           <span style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)" }}>

@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useState, useTransition } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -60,7 +61,7 @@ export function LinkSaleDialog({
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | undefined>();
 
-  const { data: candidates = [], isLoading } = useQuery<LinkableSale[]>({
+  const { data: candidates = [], isLoading, isError, refetch } = useQuery<LinkableSale[]>({
     queryKey: ["allegro-link-candidates", collectionId, order.orderId],
     queryFn: async () => {
       const res = await fetch(
@@ -98,6 +99,8 @@ export function LinkSaleDialog({
 
         {isLoading ? (
           <p style={{ color: MUTED, fontSize: "0.875rem" }}>Loading…</p>
+        ) : isError && candidates.length === 0 ? (
+          <LoadFailed onRetry={() => void refetch()}>The sales could not be loaded.</LoadFailed>
         ) : candidates.length === 0 ? (
           // Two reasons land here and the collector cannot tell them apart from the outside, so the
           // message names both rather than saying "none found".

@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { ListPresetsControl, useDetachListPreset } from "@/app/c/[collectionSlug]/shared/list-presets-control";
 import { COPIES_VIEW } from "@/app/c/[collectionSlug]/shared/list-view-specs";
 import { conditioned } from "@/lib/piece-condition";
@@ -774,7 +775,7 @@ export function InventoryListPanel({
     router.push(`/c/${collectionSlug}/inventory${qs ? `?${qs}` : ""}`);
   }
 
-  const { data, hasNextPage, isFetchingNextPage, fetchNextPage, isLoading } =
+  const { data, hasNextPage, isFetchingNextPage, fetchNextPage, isLoading, isError, refetch } =
     useInventoryItemsInfinite(collectionId, filters, flatList);
   const groupsQuery = useCopyGroupsInfinite(collectionId, filters, axes, groupDuplicates);
   const locationGroupsQuery = useLocationGroupsInfinite(
@@ -1230,6 +1231,13 @@ export function InventoryListPanel({
       : groupIssues
         ? issueGroupsQuery.isLoading
         : isLoading;
+  const listRead = groupDuplicates
+    ? groupsQuery
+    : locationGroupBy
+      ? locationGroupsQuery
+      : groupIssues
+        ? issueGroupsQuery
+        : { isError, refetch };
   const listEmpty = groupDuplicates
     ? allGroups.length === 0 && !multiStampGroup
     : locationGroupBy
@@ -1245,7 +1253,7 @@ export function InventoryListPanel({
   const { data: copyBehindFilters } = useCopyByNumber(
     collectionId,
     onlyItemNo,
-    !listLoading && listEmpty
+    !listLoading && !listRead.isError && listEmpty
   );
   // Until the lookup answers (or if it fails) the list says what it says for any search.
   const explainOnlyItemNo = onlyItemNo !== null && copyBehindFilters !== undefined;
@@ -2159,7 +2167,13 @@ export function InventoryListPanel({
             </div>
           )}
 
-          {!listLoading && listEmpty && explainOnlyItemNo && (
+          {listRead.isError && listEmpty && (
+            <LoadFailed onRetry={() => void listRead.refetch()} style={{ padding: "2rem", fontSize: "0.9375rem" }}>
+              The copies could not be loaded.
+            </LoadFailed>
+          )}
+
+          {!listLoading && !listRead.isError && listEmpty && explainOnlyItemNo && (
             <div style={{ padding: "2rem", color: "var(--color-text-muted)", fontSize: "0.9375rem" }}>
               {copyBehindFilters ? (
                 <>
@@ -2189,7 +2203,7 @@ export function InventoryListPanel({
             </div>
           )}
 
-          {!listLoading && listEmpty && !explainOnlyItemNo && (
+          {!listLoading && !listRead.isError && listEmpty && !explainOnlyItemNo && (
             <div style={{ padding: "2rem", color: "var(--color-text-muted)", fontSize: "0.9375rem" }}>
               {groupDuplicates
                 ? "No copies match these filters, so there is nothing to group as duplicates."

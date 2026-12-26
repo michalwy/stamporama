@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "@/app/icons";
@@ -61,7 +62,7 @@ export function StampSizePresetPicker({
   onOpenChange?: (open: boolean) => void;
   ariaLabel?: string;
 }) {
-  const { data: presets, isLoading } = useStampSizePresets(collectionId);
+  const { data: presets, isLoading, isError, refetch } = useStampSizePresets(collectionId);
   const { open, setOpen, pos, triggerRef, menuRef } = useFilterPopover<HTMLButtonElement>({
     disabled,
     onOpenChange,
@@ -170,6 +171,10 @@ export function StampSizePresetPicker({
             >
               {isLoading ? (
                 <EmptyLine>Loading…</EmptyLine>
+              ) : isError && list.length === 0 ? (
+                <LoadFailed onRetry={() => void refetch()} style={{ padding: "0.4rem 0.55rem", fontSize: "0.8125rem" }}>
+                  The presets could not be loaded.
+                </LoadFailed>
               ) : list.length === 0 ? (
                 <EmptyLine>
                   No presets yet. Save a size from a stamp&apos;s fields, or add one under Settings →

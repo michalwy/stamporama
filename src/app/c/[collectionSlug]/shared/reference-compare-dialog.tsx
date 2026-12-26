@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { DialogFooter, DialogSecondaryButton, DialogShell } from "@/app/dialog-shell";
@@ -198,7 +199,12 @@ export function ReferenceCompareDialog({
   onClose: () => void;
 }) {
   const issueIds = [...new Set(subjects.map((s) => s.issueId).filter((id): id is string => !!id))];
-  const { members: byIssue, isLoading } = useIssuesMembers(collectionId, issueIds);
+  const { members: byIssue, isLoading, retry } = useIssuesMembers(collectionId, issueIds);
+  const noReferenceText = isLoading
+    ? "Loading references…"
+    : retry
+      ? "The references could not be loaded."
+      : "No reference photo here — pick one on the right.";
   const rows: StampNodeData[] = [];
   const seenRows = new Set<string>();
   for (const { members } of byIssue) {
@@ -404,13 +410,13 @@ export function ReferenceCompareDialog({
                 />
               ) : (
                 <Empty>
-                  {isLoading ? "Loading references…" : "No reference photo here — pick one on the right."}
+                  {noReferenceText}
                 </Empty>
               )}
             </div>
           ) : !reference ? (
             <Empty>
-              {isLoading ? "Loading references…" : "No reference photo here — pick one on the right."}
+              {noReferenceText}
             </Empty>
           ) : (
             <OverlayStage
@@ -538,6 +544,7 @@ export function ReferenceCompareDialog({
           candidates={candidates}
           referenceId={referenceId}
           loading={isLoading}
+          retry={retry}
           noIssue={subjects.every((s) => !s.issueId)}
           onPick={setChosenReferenceId}
         />
@@ -1111,6 +1118,7 @@ function ReferenceList({
   candidates,
   referenceId,
   loading,
+  retry,
   noIssue,
   onPick,
 }: {
@@ -1118,6 +1126,8 @@ function ReferenceList({
   candidates: ReferenceCandidate<StampNodeData>[];
   referenceId: string | null;
   loading: boolean;
+  /** Asks again for the references whose read failed; null when none did. */
+  retry: (() => void) | null;
   noIssue: boolean;
   onPick: (photoId: string) => void;
 }) {
@@ -1134,7 +1144,8 @@ function ReferenceList({
     >
       <div style={SECTION_LABEL}>References</div>
       <div style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column", gap: "0.625rem" }}>
-        {candidates.length === 0 ? (
+        {retry && !loading && <LoadFailed onRetry={retry}>The references could not be loaded.</LoadFailed>}
+        {candidates.length === 0 && retry && !loading ? null : candidates.length === 0 ? (
           <p style={HINT}>
             {loading
               ? "Loading…"

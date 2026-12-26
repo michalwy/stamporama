@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { ListPresetsControl } from "@/app/c/[collectionSlug]/shared/list-presets-control";
 import { ISSUES_VIEW } from "@/app/c/[collectionSlug]/shared/list-view-specs";
 import { useCallback, useMemo, useState, useTransition } from "react";
@@ -376,6 +377,8 @@ export function IssuesListPanel({
     isFetchingNextPage,
     fetchNextPage,
     isLoading,
+    isError,
+    refetch,
   } = useIssuesInfinite(collectionId, filters);
 
   const allIssues = useMemo(
@@ -871,7 +874,13 @@ export function IssuesListPanel({
           </div>
         )}
 
-        {!isLoading && allIssues.length === 0 && (
+        {isError && allIssues.length === 0 && (
+          <LoadFailed onRetry={() => void refetch()} style={{ padding: "2rem", fontSize: "0.9375rem" }}>
+            The issues could not be loaded.
+          </LoadFailed>
+        )}
+
+        {!isLoading && !isError && allIssues.length === 0 && (
           <div
             style={{
               padding: "2rem",

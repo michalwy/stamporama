@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useState } from "react";
 import { DialogShell } from "@/app/dialog-shell";
 import Link from "next/link";
@@ -132,12 +133,17 @@ function PostingKit({
   collectionSlug: string;
   offerId: string;
 }) {
-  const { data: offer, isLoading, isError } = useOfferDetail(collectionId, offerId);
-  const { data: plan, isLoading: planLoading } = useOfferPhotoPlan(collectionId, offerId);
+  const { data: offer, isLoading, isError, refetch } = useOfferDetail(collectionId, offerId);
+  const { data: plan, isLoading: planLoading, isError: planFailed, refetch: refetchPlan } = useOfferPhotoPlan(collectionId, offerId);
   const [lightbox, setLightbox] = useState<number | null>(null);
 
-  if (isLoading || isError || !offer) {
-    return isLoading ? <Note>Loading the listing…</Note> : <Note tone="error">Could not load this offer.</Note>;
+  if (isLoading) return <Note>Loading the listing…</Note>;
+  if (isError || !offer) {
+    return (
+      <LoadFailed onRetry={() => void refetch()} style={{ padding: "0.75rem" }}>
+        The offer could not be loaded.
+      </LoadFailed>
+    );
   }
 
   const format = normalizeDescriptionFormat(offer.descriptionFormat);
@@ -243,7 +249,9 @@ function PostingKit({
           <span style={{ fontSize: "0.6875rem", color: "var(--color-text-muted)" }}>
             {planLoading
               ? "· loading…"
-              : images.length === 0
+              : planFailed && !plan
+                ? ""
+                : images.length === 0
                 ? "· none generated yet"
                 : `· ${uploadable.length} to upload${
                     images.length > uploadable.length
@@ -279,7 +287,12 @@ function PostingKit({
           </Tooltip>
         </div>
 
-        {images.length === 0 && !planLoading && (
+        {planFailed && !plan && (
+          <LoadFailed onRetry={() => void refetchPlan()} style={{ fontSize: "0.8125rem" }}>
+            The photos could not be loaded.
+          </LoadFailed>
+        )}
+        {plan && images.length === 0 && (
           <Note tone="warn">
             No images generated yet — generate them on the offer screen before posting.
           </Note>
@@ -536,7 +549,7 @@ function Note({
   tone,
 }: {
   children: React.ReactNode;
-  tone?: "warn" | "error";
+  tone?: "warn";
 }) {
   return (
     <p
@@ -545,11 +558,7 @@ function Note({
         padding: "0.5rem 0.75rem",
         fontSize: "0.8125rem",
         color:
-          tone === "error"
-            ? "var(--color-error)"
-            : tone === "warn"
-              ? "var(--color-warning)"
-              : "var(--color-text-muted)",
+          tone === "warn" ? "var(--color-warning)" : "var(--color-text-muted)",
       }}
     >
       {children}

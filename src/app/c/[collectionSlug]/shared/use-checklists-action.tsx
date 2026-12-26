@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -323,11 +324,16 @@ export function ChecklistsDialog({
   const [error, setError] = useState<string | undefined>();
 
   const queryKey = ["checklists", collectionId, issueId] as const;
-  const { data: checklists = [], isLoading } = useQuery<ChecklistData[]>({
+  const { data: checklists = [], isLoading, isError, refetch } = useQuery<ChecklistData[]>({
     queryKey,
     queryFn: () => getChecklistsForIssueAction(collectionId, issueId),
   });
-  const { data: members = [], isLoading: membersLoading } = useIssueMembers(
+  const {
+    data: members = [],
+    isLoading: membersLoading,
+    isError: membersFailed,
+    refetch: refetchMembers,
+  } = useIssueMembers(
     collectionId,
     issueId,
     true
@@ -716,6 +722,7 @@ export function ChecklistsDialog({
                 siblings={checklists}
                 members={members}
                 membersLoading={membersLoading}
+                retryMembers={membersFailed ? () => void refetchMembers() : null}
                 vendorMap={scope.vendorMap}
                 primaryVendorId={scope.primaryVendorId}
                 onCommitName={commitName}
@@ -725,6 +732,8 @@ export function ChecklistsDialog({
                 onStamps={changeStamps}
                 onFollowIssue={followIssue}
               />
+            ) : isError && checklists.length === 0 ? (
+              <LoadFailed onRetry={() => void refetch()}>The checklists could not be loaded.</LoadFailed>
             ) : (
               <p style={{ fontSize: "0.9375rem", color: "var(--color-text-muted)", margin: 0 }}>
                 No checklist yet — nothing in this issue is a goal to complete. A checklist is a list
@@ -796,6 +805,7 @@ function ChecklistPane({
   siblings,
   members,
   membersLoading,
+  retryMembers,
   vendorMap,
   primaryVendorId,
   onCommitName,
@@ -812,6 +822,8 @@ function ChecklistPane({
   siblings: readonly ChecklistData[];
   members: StampNodeData[];
   membersLoading: boolean;
+  /** Asks for the stamps again, after a read that failed. */
+  retryMembers: (() => void) | null;
   vendorMap: VendorMap;
   primaryVendorId: string | null;
   onCommitName: (name: string) => void;
@@ -945,6 +957,8 @@ function ChecklistPane({
 
       {membersLoading ? (
         <p style={{ fontSize: "0.875rem", color: "var(--color-text-muted)" }}>Loading stamps…</p>
+      ) : retryMembers && members.length === 0 ? (
+        <LoadFailed onRetry={retryMembers}>The issue&apos;s stamps could not be loaded.</LoadFailed>
       ) : members.length === 0 && order.length === 0 ? (
         <p style={{ fontSize: "0.9375rem", color: "var(--color-text-muted)" }}>
           This issue has no stamps yet.

@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { ListPresetsControl } from "@/app/c/[collectionSlug]/shared/list-presets-control";
 import { SALES_VIEW } from "@/app/c/[collectionSlug]/shared/list-view-specs";
 import { useCallback, useMemo, useState, useTransition } from "react";
@@ -178,7 +179,7 @@ export function SalesListPanel({ collectionId, collectionSlug, baseCurrency, tod
     updateParams({ search: value });
   });
 
-  const { data, hasNextPage, isFetchingNextPage, fetchNextPage, isLoading } = useSalesInfinite(
+  const { data, hasNextPage, isFetchingNextPage, fetchNextPage, isLoading, isError, refetch } = useSalesInfinite(
     collectionId,
     filters
   );
@@ -338,7 +339,13 @@ export function SalesListPanel({ collectionId, collectionSlug, baseCurrency, tod
           </div>
         )}
 
-        {!isLoading && rows.length === 0 && (
+        {isError && rows.length === 0 && (
+          <LoadFailed onRetry={() => void refetch()} style={{ padding: "2rem", fontSize: "0.9375rem" }}>
+            The sales could not be loaded.
+          </LoadFailed>
+        )}
+
+        {!isLoading && !isError && rows.length === 0 && (
           <div style={{ padding: "2rem", color: "var(--color-text-muted)", fontSize: "0.9375rem" }}>
             {search
               ? "No sales match your search."

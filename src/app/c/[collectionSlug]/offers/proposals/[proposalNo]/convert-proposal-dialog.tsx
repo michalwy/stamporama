@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useState } from "react";
 import Link from "next/link";
 import { DialogActions, DialogBody, DialogShell, DIALOG_MAX_HEIGHT, DIALOG_MAX_WIDTH } from "@/app/dialog-shell";
@@ -120,7 +121,7 @@ export function ConvertProposalDialog({
   onCancel: () => void;
   onSubmit: (input: ProposalSaleInput) => void;
 }) {
-  const { data: options, isLoading } = useProposalSaleOptions(collectionId, proposalId);
+  const { data: options, isLoading, isError, refetch } = useProposalSaleOptions(collectionId, proposalId);
   // The ticks the collector has made, each lot with the price typed for it — null until the first,
   // while the window shows the buyer's picks (#2601).
   const [changed, setChanged] = useState<Record<string, string> | null>(null);
@@ -203,7 +204,11 @@ export function ConvertProposalDialog({
     >
       <form style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }} onSubmit={submit}>
         <DialogBody>
-          {isLoading || !options ? (
+          {isError && !options ? (
+            <LoadFailed onRetry={() => void refetch()} style={{ fontSize: "0.8125rem" }}>
+              The lots could not be loaded.
+            </LoadFailed>
+          ) : isLoading || !options ? (
             <p style={MUTED}>Loading…</p>
           ) : (
             <div

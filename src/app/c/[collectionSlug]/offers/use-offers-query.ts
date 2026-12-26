@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadError } from "@/app/load-error";
 import type { ListingColnectFilter } from "@/lib/listing-colnect-filter";
 import {
   useInfiniteQuery,
@@ -297,7 +298,7 @@ export function usePrepareOffersInfinite(collectionId: string, filters: PrepareF
  *  caller that wants the same answer once through `queryClient.fetchQuery` (#2820). */
 export async function fetchOfferDetail(collectionId: string, offerId: string): Promise<OfferDetail> {
   const res = await fetch(`/api/collections/${collectionId}/offers/${offerId}`);
-  if (!res.ok) throw new Error("Failed to fetch offer");
+  if (!res.ok) throw new LoadError("Failed to fetch offer", res.status);
   return res.json();
 }
 
@@ -323,7 +324,7 @@ export function useFacebookPostScreen(collectionId: string, postId: string) {
     queryKey: offerKeys.facebookPost(collectionId, postId),
     queryFn: async () => {
       const res = await fetch(`/api/collections/${collectionId}/facebook-posts/${postId}`);
-      if (!res.ok) throw new Error("Failed to fetch the post");
+      if (!res.ok) throw new LoadError("Failed to fetch the post", res.status);
       return res.json();
     },
     refetchOnWindowFocus: true,

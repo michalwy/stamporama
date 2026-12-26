@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useMemo, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -141,6 +142,8 @@ export function SellCopiesDialog({
   const {
     data: salesPages,
     isLoading: loadingSales,
+    isError,
+    refetch,
     hasNextPage,
     fetchNextPage,
     isFetchingNextPage,
@@ -278,6 +281,10 @@ export function SellCopiesDialog({
         <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
           {loadingSales ? (
             <p style={{ fontSize: "0.8125rem", color: MUTED, margin: 0 }}>Loading sales…</p>
+          ) : isError && openSales.length === 0 ? (
+            <LoadFailed onRetry={() => void refetch()} style={{ fontSize: "0.8125rem" }}>
+              The sales could not be loaded.
+            </LoadFailed>
           ) : openSales.length === 0 ? (
             <p style={{ fontSize: "0.8125rem", color: MUTED, margin: 0 }}>No open sale.</p>
           ) : (

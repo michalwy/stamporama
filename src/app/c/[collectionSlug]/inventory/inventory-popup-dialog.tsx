@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useMemo, useState } from "react";
 import type { CollectionAreaData } from "@/lib/areas";
 import { DELIVERY_STATES, DELIVERY_STATE_META } from "@/lib/delivery-state";
@@ -112,7 +113,7 @@ export function InventoryPopupDialog({
     [target, conditionIds, formatIds, certificateStatusIds, deliveryStates, dispositions]
   );
 
-  const { data, hasNextPage, isFetchingNextPage, fetchNextPage, isLoading } =
+  const { data, hasNextPage, isFetchingNextPage, fetchNextPage, isLoading, isError, refetch } =
     useInventoryItemsInfinite(collectionId, filters);
   const { data: locations = [] } = useCollectionLocations(collectionId);
 
@@ -225,7 +226,13 @@ export function InventoryPopupDialog({
           </div>
         )}
 
-        {!isLoading && copies.length === 0 && (
+        {isError && copies.length === 0 && (
+          <LoadFailed onRetry={() => void refetch()} style={{ fontSize: "0.9375rem" }}>
+            The copies could not be loaded.
+          </LoadFailed>
+        )}
+
+        {!isLoading && !isError && copies.length === 0 && (
           <div style={{ color: "var(--color-text-muted)", fontSize: "0.9375rem" }}>
             {filtering
               ? "No copies match these filters."

@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { ListPresetsControl } from "@/app/c/[collectionSlug]/shared/list-presets-control";
 import { PROPOSALS_VIEW } from "@/app/c/[collectionSlug]/shared/list-view-specs";
 import { useMemo, useState } from "react";
@@ -57,7 +58,7 @@ export function ProposalsListPanel({ collectionId, collectionSlug }: { collectio
   const statusParam = searchParams.get("status") ?? "";
   const statuses = useMemo(() => statusParam.split(",").filter(isProposalStatus), [statusParam]);
   const [creating, setCreating] = useState(false);
-  const { data, hasNextPage, isFetchingNextPage, fetchNextPage, isLoading } = useProposalsInfinite(
+  const { data, hasNextPage, isFetchingNextPage, fetchNextPage, isLoading, isError, refetch } = useProposalsInfinite(
     collectionId,
     statuses
   );
@@ -124,7 +125,12 @@ export function ProposalsListPanel({ collectionId, collectionSlug }: { collectio
             Loading proposals…
           </div>
         )}
-        {!isLoading && rows.length === 0 && (
+        {isError && rows.length === 0 && (
+          <LoadFailed onRetry={() => void refetch()} style={{ padding: "2rem", fontSize: "0.9375rem" }}>
+            The proposals could not be loaded.
+          </LoadFailed>
+        )}
+        {!isLoading && !isError && rows.length === 0 && (
           <div style={{ padding: "2rem", color: "var(--color-text-muted)", fontSize: "0.9375rem" }}>
             {statuses.length > 0
               ? "No proposals match this filter."

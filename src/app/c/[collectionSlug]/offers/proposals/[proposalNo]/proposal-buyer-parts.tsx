@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
@@ -183,7 +184,7 @@ export function ProposalBuyerCard({
   photoless: number;
   onOpenDocument: () => void;
 }) {
-  const { data: message, isLoading } = useProposalMessage(screen.collectionId, screen.proposalId);
+  const { data: message, isLoading, isError, refetch } = useProposalMessage(screen.collectionId, screen.proposalId);
   const offered = new Set(screen.lots.filter((lot) => lot.state !== "withdrawn").map((lot) => lot.offerId));
   const photoCount = (photos ?? []).filter((lot) => offered.has(lot.offerId)).reduce((n, lot) => n + lot.images.length, 0);
   const settings = `/c/${collectionSlug}/settings?tab=direct`;
@@ -221,6 +222,10 @@ export function ProposalBuyerCard({
               </p>
             )}
           </>
+        ) : isError && !message ? (
+          <LoadFailed onRetry={() => void refetch()} style={{ fontSize: "0.8125rem" }}>
+            The message could not be loaded.
+          </LoadFailed>
         ) : (
           <p style={{ ...META, margin: 0 }}>
             No message: {screen.platform.name} has no proposal message template

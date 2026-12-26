@@ -1,5 +1,7 @@
 "use client";
 
+import { isGone } from "@/app/load-error";
+import { RecordNotShown } from "@/app/c/[collectionSlug]/shared/load-failed";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
@@ -112,7 +114,7 @@ export function ContactDetailPanel({ collectionId, collectionSlug, contactId }: 
   // address book (*what happened this year*), and it should still be asked on the next contact.
   const [storedPeriod, rememberPeriod] = usePersistedCollectionValue("contact-period", collectionId);
   const period = isContactPeriod(storedPeriod) ? storedPeriod : DEFAULT_CONTACT_PERIOD;
-  const { data, isLoading, isError } = useContactPage(collectionId, contactId, period, hydrated);
+  const { data, isLoading, error: loadError, refetch } = useContactPage(collectionId, contactId, period, hydrated);
 
   const [editing, setEditing] = useState(false);
   const [merging, setMerging] = useState(false);
@@ -123,7 +125,16 @@ export function ContactDetailPanel({ collectionId, collectionSlug, contactId }: 
   const { invalidate } = useInvalidateContacts();
   const { toast } = useToast();
 
-  if (isError) return <EmptyNote>The contact could not be loaded just now.</EmptyNote>;
+  if (loadError && (isGone(loadError) || !data)) {
+    return (
+      <RecordNotShown
+        error={loadError}
+        gone="This contact no longer exists."
+        failed="The contact could not be loaded."
+        onRetry={() => void refetch()}
+      />
+    );
+  }
   if (isLoading || !data) return <EmptyNote>Loading contact…</EmptyNote>;
 
   const { contact } = data;

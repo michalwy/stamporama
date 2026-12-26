@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useEffect, useRef, useState, useTransition, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import { facebookLotWithdrawMessage } from "@/lib/facebook-post-rules";
@@ -329,13 +330,18 @@ function BuyerOpenSales({
   disabled: boolean;
   onPick: (saleId: string) => void;
 }) {
-  const { data, isLoading } = useSalesInfinite(collectionId, {
+  const { data, isLoading, isError, refetch } = useSalesInfinite(collectionId, {
     platformId,
     buyerId,
     statuses: [...UNSENT_SALE_STATUSES],
   });
   const sales = (data?.pages.flatMap((page) => page.items) ?? []).filter((sale) => sale.currency === currency);
   if (isLoading) return <p style={NOTE}>Looking for the buyer&apos;s open sales…</p>;
+  if (isError && !data) {
+    return (
+      <LoadFailed onRetry={() => void refetch()}>The buyer&apos;s open sales could not be loaded.</LoadFailed>
+    );
+  }
   if (sales.length === 0) return <p style={NOTE}>The buyer has no sale still open here.</p>;
   return (
     <>

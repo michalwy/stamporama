@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import type { MarketVerdict } from "@/lib/colnect-market-rules";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -292,7 +293,7 @@ export function ListingPanel({
     [router, collectionSlug, searchParams, remember]
   );
 
-  const { data, hasNextPage, isFetchingNextPage, fetchNextPage, isLoading } = usePrepareOffersInfinite(
+  const { data, hasNextPage, isFetchingNextPage, fetchNextPage, isLoading, isError, refetch } = usePrepareOffersInfinite(
     collectionId,
     filters
   );
@@ -1691,7 +1692,13 @@ export function ListingPanel({
           <div ref={selectionBarSentinelRef} style={{ height: 0 }} aria-hidden />
           {isLoading && <Empty>Loading the offers {tabNoun}…</Empty>}
 
-          {!isLoading && rows.length === 0 && (
+          {isError && rows.length === 0 && (
+            <LoadFailed onRetry={() => void refetch()} style={{ padding: "2rem", fontSize: "0.9375rem" }}>
+              The offers could not be loaded.
+            </LoadFailed>
+          )}
+
+          {!isLoading && !isError && rows.length === 0 && (
             <Empty>
               {hasFilters
                 ? `No offer ${tabNoun} matches these filters.`

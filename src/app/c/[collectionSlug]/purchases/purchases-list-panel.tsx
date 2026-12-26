@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { ListPresetsControl, useDetachListPreset } from "@/app/c/[collectionSlug]/shared/list-presets-control";
 import { PURCHASES_VIEW } from "@/app/c/[collectionSlug]/shared/list-view-specs";
 import { useMemo, useState, useTransition } from "react";
@@ -112,7 +113,7 @@ export function PurchasesListPanel({
     [type, statuses, platforms, suppliers, toIdentify, sortBy, sortDir]
   );
 
-  const { data, hasNextPage, isFetchingNextPage, fetchNextPage, isLoading } =
+  const { data, hasNextPage, isFetchingNextPage, fetchNextPage, isLoading, isError, refetch } =
     usePurchasesInfinite(collectionId, filters);
 
   const rows = useMemo(() => data?.pages.flatMap((p) => p.items) ?? [], [data]);
@@ -388,7 +389,13 @@ export function PurchasesListPanel({
           </div>
         )}
 
-        {!isLoading && rows.length === 0 && (
+        {isError && rows.length === 0 && (
+          <LoadFailed onRetry={() => void refetch()} style={{ padding: "2rem", fontSize: "0.9375rem" }}>
+            The intake documents could not be loaded.
+          </LoadFailed>
+        )}
+
+        {!isLoading && !isError && rows.length === 0 && (
           <div style={{ padding: "2rem", color: "var(--color-text-muted)", fontSize: "0.9375rem" }}>
             {hasActiveFilters
               ? "No intake documents match this filter."

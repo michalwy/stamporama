@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import type { ScanningSetup } from "@/lib/scanning-profile";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -475,7 +476,7 @@ export function ScansCard({
     if (parseTileFilter(filterInUrl) === filter) return;
     filterUrlRef.current(filter);
   }, [filter, filterInUrl]);
-  const { data, isLoading } = useScans(collectionId, purchaseId, open);
+  const { data, isLoading, isError, refetch } = useScans(collectionId, purchaseId, open);
   const { invalidateScans } = useInvalidateScans();
   /** The owner as the server actions name it. Built once here so the batch-level writes cannot each
    * spell it differently. */
@@ -1776,6 +1777,11 @@ export function ScansCard({
       )}
 
       {isLoading && <Muted>Loading scans…</Muted>}
+      {isError && !data && (
+        <LoadFailed onRetry={() => void refetch()} style={{ fontSize: "0.8125rem" }}>
+          The scans could not be loaded.
+        </LoadFailed>
+      )}
 
       {/* Only scans on their way: they are in the panel until they are ready to cut (#2099). */}
       {!isLoading &&
@@ -1786,6 +1792,7 @@ export function ScansCard({
         )}
 
       {!isLoading &&
+        !(isError && !data) &&
         batches.length === 0 &&
         uploadCards.length === 0 &&
         queued.length === 0 &&

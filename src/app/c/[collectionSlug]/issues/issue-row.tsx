@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useMemo, useState } from "react";
 import { matchedStampsInIssue, type StampFilterQuery } from "@/lib/issue-stamp-match";
 import { useIssueMembers, useInvalidateIssues, issueKeys } from "./use-issues-query";
@@ -627,7 +628,7 @@ export function IssueRow({
   const [isExpanded, setIsExpanded] = useState(defaultExpanded ?? false);
   const [hovered, setHovered] = useState(false);
 
-  const { data: members, isLoading: membersLoading } = useIssueMembers(
+  const { data: members, isLoading: membersLoading, isError: membersFailed, refetch: refetchMembers } = useIssueMembers(
     collectionId,
     issue.id,
     isExpanded,
@@ -1122,6 +1123,10 @@ export function IssueRow({
             >
               Loading stamps...
             </div>
+          ) : membersFailed && stampTree.length === 0 ? (
+            <LoadFailed onRetry={() => void refetchMembers()} style={{ padding: "0.875rem 0 0.875rem 0.5rem" }}>
+              The stamps could not be loaded.
+            </LoadFailed>
           ) : stampTree.length === 0 ? (
             <div
               style={{

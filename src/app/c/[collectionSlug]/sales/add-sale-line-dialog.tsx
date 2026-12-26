@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -281,7 +282,7 @@ export function AddSaleLineDialog({
   // Every platform's offers, and the copies in them, read once (#2343): the Platform facet narrows
   // what is loaded rather than loading again, so its counts and the rows under it agree, the search
   // included.
-  const { data: offers = [], isLoading } = useSaleSellableOffers(collectionId, platformId);
+  const { data: offers = [], isLoading, isError, refetch } = useSaleSellableOffers(collectionId, platformId);
   const { data: copies = [] } = useSellableCopies(collectionId, undefined, true);
 
   const { primaryVendorByArea, vendorMapFor } = useAreaVendorMaps(areas, collectionId);
@@ -547,6 +548,10 @@ export function AddSaleLineDialog({
           <div style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
             {isLoading ? (
               <p style={HINT_STYLE}>Loading offers…</p>
+            ) : isError && visible.length === 0 ? (
+              <LoadFailed onRetry={() => void refetch()} style={{ ...HINT_STYLE, color: "var(--color-error)" }}>
+                The offers could not be loaded.
+              </LoadFailed>
             ) : visible.length === 0 ? (
               <p style={HINT_STYLE}>
                 {groups.length === 0

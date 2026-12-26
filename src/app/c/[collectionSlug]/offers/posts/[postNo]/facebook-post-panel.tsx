@@ -1,5 +1,7 @@
 "use client";
 
+import { isGone } from "@/app/load-error";
+import { RecordNotShown } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { Fragment, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -233,7 +235,7 @@ export function FacebookPostPanel({
   today: string;
 }) {
   const router = useRouter();
-  const { data: screen, isLoading, isError } = useFacebookPostScreen(collectionId, postId);
+  const { data: screen, isLoading, error: loadError, refetch } = useFacebookPostScreen(collectionId, postId);
   const { invalidateAll, settlePostLot, settlePostLotPrice, settlePostLotsSold } = useInvalidateOffers();
   // The lots as Prepare rows (#2031), asked only while the post is not up — which a lot sold before it
   // went up does not change (#2560).
@@ -300,16 +302,24 @@ export function FacebookPostPanel({
   const tickedLots = lotsInView.filter((l) => ticked.has(l.offerId) && !isTerminalState(l.state));
 
   if (isLoading) return <p style={MUTED}>Loading…</p>;
-  if (isError || !screen) {
+  // A refresh that failed leaves the post on screen; one that says it is gone does not.
+  if (isGone(loadError) || !screen) {
     // A post left with no lot is removed — deleted, or its offer joined another post (#2116) — and its
     // address goes with it.
     return (
-      <p style={MUTED}>
-        This post no longer exists — it was deleted, or its offer joined another post.{" "}
-        <Link href={`/c/${collectionSlug}/offers`} style={LINK}>
-          Back to offers
-        </Link>
-      </p>
+      <RecordNotShown
+        error={loadError}
+        gone={
+          <>
+            This post no longer exists — it was deleted, or its offer joined another post.{" "}
+            <Link href={`/c/${collectionSlug}/offers`} style={LINK}>
+              Back to offers
+            </Link>
+          </>
+        }
+        failed="The post could not be loaded."
+        onRetry={() => void refetch()}
+      />
     );
   }
 

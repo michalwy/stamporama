@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { StalePriceIcon } from "@/app/c/[collectionSlug]/shared/stale-price-icon";
 import { useTransition } from "react";
 import type {
@@ -266,25 +267,30 @@ export function TradeBalanceSummary({
   balance,
   realisation,
   isLoading,
+  onRetry,
   onRun,
 }: {
   collectionId: string;
   tradeId: string;
+  /** Missing while it is read, and after a read that failed. */
   balance: TradeBalanceRead | undefined;
   /** What has been recorded about the parcels (#642), and why the trade cannot be closed yet. From
    *  the header's read rather than this one: it is a fact about lines, not about figures, and the
    *  closing gate has to be met while the list is being read rather than by pressing the button. */
   realisation: TradeRealisationRead | undefined;
   isLoading: boolean;
+  /** Asks for the figures again. */
+  onRetry: () => void;
   onRun: (action: () => Promise<{ status: "success" } | { status: "error"; message: string }>) => void;
 }) {
   const [isRefreshing, startRefresh] = useTransition();
 
-  if (isLoading || !balance) {
+  if (isLoading) return <p style={{ ...NOTE, margin: "1rem 0 0" }}>Working out what both sides are worth…</p>;
+  if (!balance) {
     return (
-      <p style={{ ...NOTE, margin: "1rem 0 0" }}>
-        {isLoading ? "Working out what both sides are worth…" : "No figures for this trade yet."}
-      </p>
+      <LoadFailed onRetry={onRetry} style={{ margin: "1rem 0 0" }}>
+        The figures of this trade could not be loaded.
+      </LoadFailed>
     );
   }
 

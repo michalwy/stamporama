@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useMemo } from "react";
 import type { CollectionAreaData } from "@/lib/areas";
 import type { ItemListItem } from "@/lib/holdings/copy-list";
@@ -39,7 +40,7 @@ export function PrepareOfferCopies({
   /** The offer's copies in its own order. */
   itemIds: readonly string[];
 }) {
-  const { data: fetched, isLoading } = useOfferCopies(collectionId, offerId, true);
+  const { data: fetched, isLoading, refetch } = useOfferCopies(collectionId, offerId, true);
   const { data: locations = [] } = useCollectionLocations(collectionId);
   const { primaryVendorByArea, vendorMapFor } = useAreaVendorMaps(areas, collectionId);
   const copies = useMemo(() => {
@@ -53,7 +54,9 @@ export function PrepareOfferCopies({
         <div style={{ ...NOTE, paddingLeft: SELECT_STRIP.width }}>Loading copies…</div>
       ) : copies.length === 0 ? (
         // The toggle is only drawn on an offer holding copies, so nothing here is the read failing.
-        <div style={{ ...NOTE, paddingLeft: SELECT_STRIP.width }}>Couldn&apos;t load this offer&apos;s copies.</div>
+        <LoadFailed onRetry={() => void refetch()} style={{ ...NOTE, paddingLeft: SELECT_STRIP.width, color: "var(--color-error)" }}>
+          This offer&apos;s copies could not be loaded.
+        </LoadFailed>
       ) : (
         <div style={{ paddingLeft: SELECT_STRIP.width }}>
           {copies.map((copy, i) => (

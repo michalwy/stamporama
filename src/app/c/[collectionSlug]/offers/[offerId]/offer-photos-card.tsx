@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { Fragment, useEffect, useRef, useState, useTransition } from "react";
 import { useOfferPhotoPlan, useInvalidateOffers, type OfferPhotoPlanView } from "../use-offers-query";
 import { formatBytes } from "@/lib/format-bytes";
@@ -1030,7 +1031,13 @@ export function OfferPhotosCard({
     return (
       <div style={CARD}>
         {heading}
-        <p style={NOTE}>Loading…</p>
+        {isLoading ? (
+          <p style={NOTE}>Loading…</p>
+        ) : (
+          <LoadFailed onRetry={() => void refetch()} style={{ fontSize: "0.8125rem" }}>
+            The photos could not be loaded.
+          </LoadFailed>
+        )}
       </div>
     );
   }

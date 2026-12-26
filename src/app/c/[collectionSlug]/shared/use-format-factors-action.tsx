@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useState, useTransition } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -114,7 +115,7 @@ export function FormatFactorsDialog({
   const { data: conditions = [] } = usePriceConditions(collectionId);
 
   const queryKey = ["formatFactors", collectionId, scope.kind, scope.id] as const;
-  const { data: factors = [], isLoading } = useQuery<FormatFactorData[]>({
+  const { data: factors = [], isLoading, isError, refetch } = useQuery<FormatFactorData[]>({
     queryKey,
     queryFn: () => getFormatFactorsForScopeAction(collectionId, scope),
   });
@@ -186,6 +187,8 @@ export function FormatFactorsDialog({
 
           {isLoading ? (
             <p style={{ fontSize: "0.875rem", color: "var(--color-text-muted)" }}>Loading…</p>
+          ) : isError && factors.length === 0 ? (
+            <LoadFailed onRetry={() => void refetch()}>The multipliers could not be loaded.</LoadFailed>
           ) : factors.length === 0 ? (
             <p style={{ fontSize: "0.9375rem", color: "var(--color-text-muted)" }}>
               Nothing set here — formats fall back to whatever applies more broadly.
