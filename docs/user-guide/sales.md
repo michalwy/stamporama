@@ -1085,7 +1085,8 @@ All of it is black and white, so it prints as it looks on screen.
 
 The box can be turned off with the **Same-ref check** switch under **Show**, drawn while the sale has
 such a spot. It starts **on** and is remembered once, for every sale, like **Format summary**. It
-hides the box only: the marks on the lines stay.
+hides the box only: the marks on the lines stay, and so does the short line above the list that says
+what the **⚠** means. That line is there, on screen and in print, whenever a line is marked.
 
 ### Location codes and the legend
 

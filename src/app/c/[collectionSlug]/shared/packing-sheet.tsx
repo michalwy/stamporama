@@ -15,6 +15,7 @@ import { PrintGroup } from "@/app/c/[collectionSlug]/shared/print-group";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { formatItemNo } from "@/lib/item-number";
 import { formatEntityNo } from "@/lib/quick-jump";
+import { CrowdedSpotLegend } from "@/app/c/[collectionSlug]/shared/crowded-spot-legend";
 import { Icon, type IconName } from "@/app/icons";
 import { THUMB_OBJECT_FIT } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
 
@@ -555,6 +556,7 @@ export function PackingSheet({
 
       {formatSummary && byFormat && <FormatSummaryBox summary={formatSummary.summary} />}
       {notice != null && showNotice && notice.content}
+      {sameRefWarning && <CrowdedSpotLegend groups={list.groups} />}
 
       {!headings && (
         <FlatSheet
