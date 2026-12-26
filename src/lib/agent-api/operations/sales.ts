@@ -45,6 +45,7 @@ import {
 } from "../purchase-reads";
 import {
   AGENT_SALE_STATUSES,
+  buyerChoiceLink,
   buyer as buyerProjection,
   parseCopyRefs,
   parseSalePrice,
@@ -54,6 +55,8 @@ import {
 } from "../sale-reads";
 import { parseSaleRef } from "../conversation-log-reads";
 import { appBaseUrl } from "../../app-url";
+import { clientLinksOrigin } from "../../client-links-setting";
+import { readSaleShareLink } from "../../sale-share";
 import { COLNECT_PLATFORM_MODULE } from "../../platform-modules";
 import {
   OPEN_SALE_STATUSES,
@@ -69,7 +72,7 @@ import { freeExtraProposal, NO_BUDGET, type AgentFreeExtraProposal } from "../fr
 import { INCLUDE_SPECIALISED_PARAMETER, includeSpecialisedParam } from "./checklist-type-params";
 import { readCollectionVocabulary } from "./vocabulary";
 import { collectionPath, loadCollectionHeader } from "./reads-shared";
-import type { AgentBuyer, AgentSale, AgentSaleRow } from "../sale-reads";
+import type { AgentBuyer, AgentBuyerChoiceLink, AgentSale, AgentSaleRow } from "../sale-reads";
 import type { SellerCandidate } from "../purchase-reads";
 import type { ListResponse } from "../list";
 import type { Operation, OperationContext, ParameterSpec, ParsedParams } from "../types";
@@ -138,10 +141,10 @@ import type { Operation, OperationContext, ParameterSpec, ParsedParams } from ".
 async function assertSale(
   context: OperationContext,
   saleId: string
-): Promise<{ buyerId: string | null; currency: string; status: string }> {
+): Promise<{ buyerId: string | null; currency: string; status: string; saleNo: number }> {
   const sale = await collectionDb(context.collectionId).sale.findFirst({
     where: { id: saleId, collectionId: context.collectionId, collection: { ownerId: context.ownerId } },
-    select: { buyerId: true, currency: true, status: true },
+    select: { buyerId: true, currency: true, status: true, saleNo: true },
   });
   if (!sale) {
     throw notFound(
@@ -354,9 +357,47 @@ export const getSaleOperation: Operation = {
   result: {
     kind: "object",
     description:
-      "The sale. Each line is one sold set: `offerNo` is the offer it sold from — null, with `offerId` and `setId`, on a set of copies sold on no offer — `fromPlatform` the marketplace that offer is listed on where it is not the sale's own, `set` how the set reads, `price` what it sold for in the sale's `currency`, and `copies` the copies that left with it; `setChoicePending` says the line names one of the offer's interchangeable sets that nobody has chosen yet, and `freeExtra` marks the sale's free extras — copies given away at 0, all on one line. `gross` is the lines added up; `buyerHandling` and `commission` are in the sale's currency, `buyerPaidTotal` in `buyerPaidCurrency` — the sale's own unless the buyer paid in another, when `buyerHandling` is derived through the exchange rates and only approximate — `shippingCost` in `shippingCurrency`, and `net` in `baseCurrency`. `note` is the collector's own private remark, or null. `toReview` is present while what this API recorded waits for the collector's confirmation. Each line's `chosenByBuyerAt` says when the buyer picked that set through the copy-choice link. `followUp` is what the sale waits on: `buyerLink` — the buyer's copy-choice link, null when there is none, its `state` `open`, `locked` (by the collector), `confirmed` (the buyer marked the choice final) or `expired`, `choiceOpen` — whether the buyer can still pick, which a packed or sent sale also closes — with when it was made, expires and was last opened, and its language; the link itself is never given — `setChoicesPending`, `packing` (every copy ticked packed, and how many are not), `shipping` (the option the buyer chose, the service and carrier in force, the tracking number and its link), `buyerRating`, the rating the collector gave the buyer on the marketplace, and `ratingDue`, true while a paid Colnect sale with its transaction page waits for that rating. Nothing on this surface changes any of these.",
+      "The sale. Each line is one sold set: `offerNo` is the offer it sold from — null, with `offerId` and `setId`, on a set of copies sold on no offer — `fromPlatform` the marketplace that offer is listed on where it is not the sale's own, `set` how the set reads, `price` what it sold for in the sale's `currency`, and `copies` the copies that left with it; `setChoicePending` says the line names one of the offer's interchangeable sets that nobody has chosen yet, and `freeExtra` marks the sale's free extras — copies given away at 0, all on one line. `gross` is the lines added up; `buyerHandling` and `commission` are in the sale's currency, `buyerPaidTotal` in `buyerPaidCurrency` — the sale's own unless the buyer paid in another, when `buyerHandling` is derived through the exchange rates and only approximate — `shippingCost` in `shippingCurrency`, and `net` in `baseCurrency`. `note` is the collector's own private remark, or null. `toReview` is present while what this API recorded waits for the collector's confirmation. Each line's `chosenByBuyerAt` says when the buyer picked that set through the copy-choice link. `followUp` is what the sale waits on: `buyerLink` — the buyer's copy-choice link, null when there is none, its `state` `open`, `locked` (by the collector), `confirmed` (the buyer marked the choice final) or `expired`, `choiceOpen` — whether the buyer can still pick, which a packed or sent sale also closes — with when it was made, expires and was last opened, and its language; the link itself is not given here, only by `get_buyer_choice_link` when the collector asks for it — `setChoicesPending`, `packing` (every copy ticked packed, and how many are not), `shipping` (the option the buyer chose, the service and carrier in force, the tracking number and its link), `buyerRating`, the rating the collector gave the buyer on the marketplace, and `ratingDue`, true while a paid Colnect sale with its transaction page waits for that rating. Nothing on this surface changes any of these.",
   },
   handler: async (context, params) => readSale(context, params),
+};
+
+// ── get_buyer_choice_link ────────────────────────────────────────────────────
+
+/**
+ * The address of the sale's copy-choice link (#3678; the owner, 2026-12-26, narrowing #2982). A tool
+ * of its own rather than a field of `get_sale`, so the address appears only when it is asked for. It
+ * reads what the *Ask the buyer* dialog reads and changes nothing: not the link, and not when the
+ * buyer last opened it. A link sent to a client starts with the installation's address for client
+ * links where it has one (#3632), as the dialog's does.
+ */
+export async function readBuyerChoiceLink(
+  context: OperationContext,
+  params: ParsedParams,
+  now: Date = new Date()
+): Promise<AgentBuyerChoiceLink> {
+  const saleId = requiredString(params, "saleId");
+  const { status, saleNo } = await assertSale(context, saleId);
+  const share = await readSaleShareLink(context.ownerId, context.collectionId, saleId);
+  return buyerChoiceLink({ id: saleId, saleNo, status }, share, clientLinksOrigin() ?? appBaseUrl(), now);
+}
+
+export const getBuyerChoiceLinkOperation: Operation = {
+  name: "get_buyer_choice_link",
+  method: "GET",
+  path: "/sales/{saleId}/buyer-choice-link",
+  description:
+    "The address of the page where a sale's buyer chooses which copies they get. Call it only when the collector asks for the link, or for a message to the buyer that carries it — never on your own, and never to look at the page. The address is the buyer's key: whoever has it can choose copies in the buyer's place, so put it nowhere but the answer or the message asked for. It is given only while the buyer can still choose; making, changing, locking and withdrawing the link, and sending it, stay with the collector in Stamporama. `get_sale` says how the link stands without giving it.",
+  writes: false,
+  needsWriteScope:
+    "gives the address of the buyer's link, and whoever has that address can choose copies in the buyer's place",
+  parameters: [SALE_ID_PARAMETER],
+  result: {
+    kind: "object",
+    description:
+      "`url`, the full address to send to the buyer, with `saleId` and `saleNo`, `expiresAt` — when it stops taking a choice, null when it does not expire — and `language`, the one the page opens in, null for English. A link never made, locked, confirmed, expired or unreadable, and one whose sale is packed, sent or cancelled, is refused with the reason and what the collector can do.",
+  },
+  handler: async (context, params) => readBuyerChoiceLink(context, params),
 };
 
 // ── show_sales_to_handle ─────────────────────────────────────────────────────
@@ -1213,6 +1254,7 @@ export const cancelSaleOperation: Operation = {
 export const salesOperations: readonly Operation[] = [
   listSalesOperation,
   getSaleOperation,
+  getBuyerChoiceLinkOperation,
   // The sales views (#3240): the open sales and their next steps, and a proposal as a card.
   showSalesToHandleOperation,
   findOrCreateBuyerOperation,

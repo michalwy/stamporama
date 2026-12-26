@@ -20,7 +20,8 @@
 
 import { parseItemNoSearch } from "../item-number";
 import { SALE_RECORD_STATUSES, isSaleStatus } from "../sale-status";
-import { isSaleChoiceOpen, isSaleShareExpired } from "../sale-share-rules";
+import { canChooseSaleSet, isSaleChoiceOpen, isSaleShareExpired, SALE_SHARE_UNREADABLE_MESSAGE } from "../sale-share-rules";
+import type { ShareAddress } from "../share-address";
 import { invalidRequest } from "./errors";
 
 /** The fulfilment statuses, in lifecycle order, then `cancelled` (#2500) — `list_sales`'s closed
@@ -135,7 +136,8 @@ export interface AgentSale {
 /**
  * The buyer's copy-choice link as the agent reads it (#2982) — **its state, never its address**. The
  * address is the buyer's credential and handing it to an agent would be handing it the means to reach
- * the buyer, which this surface never does (#1949, #2303).
+ * the buyer, which this surface never does (#1949, #2303). The one place that gives it is
+ * {@link buyerChoiceLink}, asked for by itself (#3678).
  */
 export interface AgentSaleBuyerLink {
   /** `open` — the buyer can still choose; `locked` — the seller locked the choice (#2802);
@@ -215,6 +217,72 @@ export function buyerLinkState(
   if (share.choiceLockedAt) return "locked";
   if (isSaleShareExpired(share.expiresAt ? new Date(share.expiresAt) : null, now)) return "expired";
   return "open";
+}
+
+/** The buyer's copy-choice link as `get_buyer_choice_link` gives it (#3678): the address itself. */
+export interface AgentBuyerChoiceLink {
+  readonly saleId: string;
+  readonly saleNo: number;
+  readonly url: string;
+  /** When it stops taking a choice, or null for no expiry. */
+  readonly expiresAt: string | null;
+  /** The language the page opens in, or null, which opens in English. */
+  readonly language: string | null;
+}
+
+/** Why a sale's status alone takes no more choices, and what the collector can do in the app. */
+function saleClosedToChoice(status: string): string {
+  if (status === "packed") {
+    return "The sale is already packed, so the buyer can no longer choose copies. If they still should, the collector sets the sale back to *Paid* in Stamporama first.";
+  }
+  if (isSaleStatus(status)) {
+    return "The sale has already been sent, so the buyer can no longer choose copies, and there is nothing left to ask them.";
+  }
+  return "The sale is cancelled, so there are no copies left to choose.";
+}
+
+/** Why a link takes no more choices, and what the collector can do in the app. */
+const CLOSED_LINK: Record<Exclude<AgentSaleBuyerLink["state"], "open">, string> = {
+  confirmed:
+    "The buyer has confirmed their choice, so the link takes no more picks. To let them choose again, the collector presses *Open* in the sale's *Ask the buyer* dialog in Stamporama.",
+  locked:
+    "The collector has locked the choice, so the link takes no more picks. To let the buyer choose again, the collector presses *Open* in the sale's *Ask the buyer* dialog in Stamporama.",
+  expired:
+    "The link has expired, so it takes no more picks. To let the buyer choose, the collector sets a later expiry in the sale's *Ask the buyer* dialog in Stamporama; the address stays the same.",
+};
+
+/**
+ * The address of a sale's copy-choice link, for the collector who asked for it (#3678; the owner,
+ * 2026-12-26) — **only while the buyer can still choose on it**: the state is `open` and the sale's
+ * status leaves the question open (`isSaleChoiceOpen`). Everything else is refused with its own reason
+ * and the step the collector takes in the app, and no refusal carries the address.
+ *
+ * `origin` is what a link to a client starts with; without one the answer is the bare path, as every
+ * link of an installation that does not know its own address is.
+ */
+export function buyerChoiceLink(
+  sale: { id: string; saleNo: number; status: string },
+  share: (NonNullable<SaleFollowUpInput["share"]> & { address: ShareAddress }) | null,
+  origin: string | null,
+  now: Date
+): AgentBuyerChoiceLink {
+  const refuse = (reason: string) => invalidRequest(`${reason} No address was given.`);
+  if (!isSaleStatus(sale.status) || !canChooseSaleSet(sale.status)) throw refuse(saleClosedToChoice(sale.status));
+  if (!share) {
+    throw refuse(
+      "This sale has no copy-choice link. The collector makes one in the sale's *Ask the buyer* dialog in Stamporama."
+    );
+  }
+  const state = buyerLinkState(share, now);
+  if (state !== "open") throw refuse(CLOSED_LINK[state]);
+  if (!share.address.readable) throw refuse(SALE_SHARE_UNREADABLE_MESSAGE[share.address.reason]);
+  return {
+    saleId: sale.id,
+    saleNo: sale.saleNo,
+    url: `${origin ?? ""}/s/${share.address.token}`,
+    expiresAt: share.expiresAt,
+    language: share.language,
+  };
 }
 
 /** A sale's follow-up state (#2982). Fields named, so nothing else on the detail rides along. */

@@ -111,6 +111,13 @@ export interface Operation {
    */
   readonly readScopeSuffices?: true;
   /**
+   * Set on an operation that changes nothing and that a credential which may only **read** is refused
+   * all the same (#3678, the owner, 2026-12-26): what it answers with lets whoever holds it act. The
+   * text is the reason, put into the refusal after the operation's name. `writes` stays false, so a
+   * client still sees a tool that only reads.
+   */
+  readonly needsWriteScope?: string;
+  /**
    * Set on an operation that is about the **instance** and not about a collection — the
    * administrator's (#2720). `/api/mcp` gives such a tool no `collection` argument and calls it
    * without choosing one (#2728), so its handler must not read `context.collectionId`.

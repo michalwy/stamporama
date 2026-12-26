@@ -22,6 +22,7 @@ export const sellingOperations: OperationList = {
 
   list_sales: ({ id }) => ({ platform: id("platform.plain"), buyer: id("contact") }),
   get_sale: ({ id }) => ({ saleId: id("sale") }),
+  get_buyer_choice_link: ({ id }) => ({ saleId: id("sale") }),
   show_sales_to_handle: () => ({}),
   find_or_create_buyer: () => ({ name: TYPED }),
   sell_offer: ({ id }) => ({ offerId: id("offer.elsewhere"), price: "6.00", buyer: id("contact"), sold_at: "2026-06-05" }),

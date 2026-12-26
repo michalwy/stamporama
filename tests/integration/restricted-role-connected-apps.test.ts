@@ -5,6 +5,7 @@ import { runsAsTheRestrictedRole } from "./isolation/restricted-run";
 // says of itself.
 runsAsTheRestrictedRole("connected apps", [
   "agent-api-attention.test.ts",
+  "agent-api-buyer-choice-link.test.ts",
   "agent-api-auth.test.ts",
   "agent-api-issue-formats.test.ts",
   "agent-api-job-timing.test.ts",
