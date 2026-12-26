@@ -9,6 +9,7 @@ runsAsTheRestrictedRole("the shell", [
   "admin-sign-up.test.ts",
   "admin.test.ts",
   "area-prefix-resolution.test.ts",
+  "browser-errors.test.ts",
   "catalog-models.test.ts",
   "closing-and-restoring.test.ts",
   "collection-areas.test.ts",
