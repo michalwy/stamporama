@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { countAttachableAmong, listAttachableCopies, type AttachableCopiesQuery } from "@/lib/lots";
 import { readSearchParam } from "@/lib/text-input";
 import { readAttachQuery, readAttachStates } from "@/lib/attach-picker-filters";
+import { routeError } from "@/lib/platform/route-error";
 
 /** The picker's question as the query string asks it: the area rail, the state chips (`state`,
  * repeatable — none named is the held copies, #2121), and every other filter, the year, the search
@@ -37,8 +38,8 @@ export async function GET(
       offset: cursor && /^\d+$/.test(cursor) ? parseInt(cursor, 10) : 0,
     });
     return NextResponse.json(page);
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }
 
@@ -68,7 +69,7 @@ export async function POST(
       ids
     );
     return NextResponse.json({ matching });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

@@ -1,5 +1,6 @@
 import "server-only";
 import type { DbTransaction } from "../db";
+import { NotFoundError } from "./not-found";
 
 // The short per-entity numbers (#432) — an issue's, a purchase's, a sale's, an auction lot's, a
 // trade's, a Facebook post's, a proposal's — handed out from counters on the collection row. Moved
@@ -43,7 +44,7 @@ export async function allocateEntityNumber(
     `UPDATE "collection" SET "${column}" = "${column}" + 1 WHERE "id" = $1 RETURNING "${column}" AS next`,
     collectionId
   );
-  if (rows.length === 0) throw new Error("Collection not found.");
+  if (rows.length === 0) throw new NotFoundError("Collection not found.");
   // The statement returns the value *after* the bump, so the reserved number is the one below it.
   return rows[0].next - 1;
 }

@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { getPurchaseSortQueue } from "@/lib/sort-queue";
 import { parseDispositionFilter, parseLotStateFilter } from "@/lib/intake-filter-params";
+import { routeError } from "@/lib/platform/route-error";
 
 /** Sort mode's queue (#3024): the order's to-sort copies under the screen's *Kept for* and *Lot
  *  state* filters, with the card scans they lie on. */
@@ -26,7 +27,7 @@ export async function GET(
       lotState,
     });
     return NextResponse.json(queue);
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

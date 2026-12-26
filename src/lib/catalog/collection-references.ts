@@ -2,6 +2,7 @@ import "server-only";
 import type { DbTransaction } from "../db";
 import { collectionDb } from "../db-handles";
 import { STAMP_ATTRIBUTE_KINDS, type StampAttributeInput } from "../stamp-attribute-kinds";
+import { NotFoundError } from "../platform/not-found";
 
 // The rows a catalogue write points at — a catalogue's vendor, a condition, a colour — checked to be
 // in the collection the write is for. A foreign key only says that the row exists; which collection
@@ -93,7 +94,7 @@ export async function assertCollectionReferences(
   await collectionDb(collectionId).$transaction(async (tx) => {
     for (const { label, count, ids } of named) {
       if ((await count(tx, collectionId, ids)) !== ids.length) {
-        throw new Error(`${label} not found in this collection.`);
+        throw new NotFoundError(`${label} not found in this collection.`);
       }
     }
   });

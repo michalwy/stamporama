@@ -6,6 +6,7 @@ import { OfferActionBlockedError } from "./offers/errors";
 import { readOpenPostProposal } from "./post-proposal-lots";
 import { postProposalRefusal } from "./proposal-rules";
 import { createProposalFromPost } from "./proposals";
+import { NotFoundError } from "./platform/not-found";
 
 /**
  * *Make a proposal* on a post's phone screen (#2632): the desk's *Make a proposal…* (#2602,
@@ -26,7 +27,7 @@ export async function makePhonePostProposal(
     where: { id: postId, collectionId, collection: { ownerId } },
     select: { postNo: true, lots: { select: { state: true, facebookPostSnapshot: true } } },
   });
-  if (!post) throw new Error("Post not found.");
+  if (!post) throw new NotFoundError("Post not found.");
   if (!contact.contactId.trim() && !contact.contactName.trim()) throw new Error("Pick the contact the proposal is for.");
   const refusal = postProposalRefusal({
     postNo: post.postNo,

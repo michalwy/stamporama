@@ -17,6 +17,7 @@ import { assertNotInAnotherFacebookAuction, assertAddableCopies, assertNotCommit
 import { OfferActionBlockedError, transitionVerb } from "./errors";
 import { generateConfiguredTitle } from "./listing-texts";
 import { syncGeneratedTexts } from "./text-writes";
+import { NotFoundError } from "../platform/not-found";
 
 // An offer's sets, written: adding sets and copies, their order, a set's own fields, and removing a
 // set — one at a time, or every set whose copies have sold elsewhere. Split out of `offers.ts`
@@ -386,7 +387,7 @@ export async function removeOfferSetsSoldElsewhere(
     },
   });
   if (!offer || offer.collection.ownerId !== ownerId) {
-    throw new Error("Offer not found or access denied.");
+    throw new NotFoundError("Offer not found or access denied.");
   }
   const state = (isOfferState(offer.state) ? offer.state : "active") as OfferState;
   const sets = await readSoldElsewhereSets(collectionId, state, offer.sets);

@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { listFacebookPostsPaginated } from "@/lib/facebook-posts";
 import { isFacebookPostStage } from "@/lib/facebook-post-rules";
+import { routeError } from "@/lib/platform/route-error";
 
 // The list of a collection's multi-lot Facebook posts (#1850), newest first. `group` is a
 // comma-separated set of group ids and `stage` one stage; an unrecognised stage is dropped rather than
@@ -40,7 +41,7 @@ export async function GET(
       pageSize: 50,
     });
     return NextResponse.json(result);
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

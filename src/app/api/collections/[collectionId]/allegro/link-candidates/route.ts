@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { listSalesLinkableToAllegroOrder } from "@/lib/allegro-worklist";
+import { routeError } from "@/lib/platform/route-error";
 
 // Sales that could be one synced Allegro order (#479) — what the worklist's **Link to existing
 // sale** picker offers.
@@ -27,7 +28,7 @@ export async function GET(
   try {
     const items = await listSalesLinkableToAllegroOrder(session.user.id, collectionId, orderId);
     return NextResponse.json({ items });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

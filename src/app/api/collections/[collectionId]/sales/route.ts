@@ -6,6 +6,7 @@ import { isSaleRecordStatus } from "@/lib/sale-status";
 import { parseSearchFields, readListSearchParams, SEARCH_FIELDS_PARAM } from "@/lib/search-fields";
 import { CATALOG_SCOPE_PARAM, parseCatalogScope } from "@/lib/catalog-search-scope";
 import { SALE_SEARCH_FIELD_KEYS } from "@/lib/sale-search-fields";
+import { routeError } from "@/lib/platform/route-error";
 
 // Paginated sales list for the Sales screen (ADR-0012, #166). Filters by platform, buyer (#1708),
 // fulfillment status (#392), free text, whether a set is still to be chosen (#697), and whether the
@@ -57,7 +58,7 @@ export async function GET(
       pageSize: 50,
     });
     return NextResponse.json(result);
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

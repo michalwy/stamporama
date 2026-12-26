@@ -7,6 +7,7 @@ import {
   type TradeSide,
   type TradeStatus,
 } from "./trade-rules";
+import { NotFoundError } from "./platform/not-found";
 
 // **Who may touch a trade, and when** (#646; #638; #642). Four guards, in a module *below* every half
 // of the trade domain.
@@ -35,7 +36,7 @@ export async function assertTradeOwner(
     select: { status: true, collection: { select: { ownerId: true } } },
   });
   if (!trade || trade.collection.ownerId !== ownerId) {
-    throw new Error("Trade not found or access denied.");
+    throw new NotFoundError("Trade not found or access denied.");
   }
   return { status: isTradeStatus(trade.status) ? trade.status : "preparing" };
 }
@@ -55,7 +56,7 @@ export async function assertSectionOwner(
     },
   });
   if (!section || section.trade.collection.ownerId !== ownerId) {
-    throw new Error("Trade section not found or access denied.");
+    throw new NotFoundError("Trade section not found or access denied.");
   }
   return {
     tradeId: section.tradeId,
@@ -88,7 +89,7 @@ export async function assertLineOwner(
     },
   });
   if (!line || line.trade.collection.ownerId !== ownerId) {
-    throw new Error("Trade line not found or access denied.");
+    throw new NotFoundError("Trade line not found or access denied.");
   }
   return {
     tradeId: line.tradeId,

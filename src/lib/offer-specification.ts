@@ -14,6 +14,7 @@ import {
   type OfferSpecificationRow,
   type SpecificationSet,
 } from "./offer-specification-rules";
+import { NotFoundError } from "./platform/not-found";
 
 // An offer's **specification** for buyers (#1758) — the read. What it lists, in what order and why
 // is in `offer-specification-rules.ts`; this gathers the rows and names the offer.
@@ -211,7 +212,7 @@ export async function checkSpecificationLanguage(
   const code = normalizeLanguage(requested);
   if (!code) return null;
   const choices = await readSpecificationLanguages(ownerId, collectionId, offerId);
-  if (!choices) throw new Error("Offer not found or access denied.");
+  if (!choices) throw new NotFoundError("Offer not found or access denied.");
   if (!choices.languages.includes(code)) throw new SpecificationLanguageError();
   return code;
 }

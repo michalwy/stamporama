@@ -11,6 +11,7 @@ import {
   type CostedSupplyLine,
   type SuppliesCost,
 } from "./supply-stock";
+import { NotFoundError } from "./platform/not-found";
 
 // Packing supplies used on a sale (#1898, ADR-0068 §7) — the parcel's envelope and transport cards.
 //
@@ -155,7 +156,7 @@ async function assertSale(ownerId: string, collectionId: string, saleId: string)
     select: { status: true, collection: { select: { ownerId: true } } },
   });
   if (!sale || sale.collection.ownerId !== ownerId) {
-    throw new Error("Sale not found or access denied.");
+    throw new NotFoundError("Sale not found or access denied.");
   }
   // A cancelled sale's supplies went back to stock (#2500); it takes none again.
   if (isSaleCancelled(sale.status)) throw new Error("This sale is cancelled and cannot be changed.");
@@ -175,7 +176,7 @@ async function assertLine(
     },
   });
   if (!line || line.sale.collection.ownerId !== ownerId) {
-    throw new Error("Supply line not found or access denied.");
+    throw new NotFoundError("Supply line not found or access denied.");
   }
   return { supplyId: line.supplyId };
 }
@@ -185,7 +186,7 @@ async function assertSupplyInCollection(collectionId: string, supplyId: string):
     where: { id: supplyId, collectionId },
     select: { id: true },
   });
-  if (!supply) throw new Error("Packing supply not found in this collection.");
+  if (!supply) throw new NotFoundError("Packing supply not found in this collection.");
 }
 
 /** Units a line asked for that it does not hold. */

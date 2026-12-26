@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { listCopiesMoveTargets } from "@/lib/lots";
+import { routeError } from "@/lib/platform/route-error";
 
 /** The documents *Move copies to…* (#2123) chooses among: every other purchase and opening
  * balance of the collection, with its lots. Unpaginated — the dialog searches it client-side. */
@@ -18,7 +19,7 @@ export async function GET(
   try {
     const documents = await listCopiesMoveTargets(session.user.id, collectionId, purchaseId);
     return NextResponse.json({ documents });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { getFacebookPostLotsPrepare } from "@/lib/facebook-posts";
+import { routeError } from "@/lib/platform/route-error";
 
 // A post's lots as Prepare rows (#2031) — what its screen prices and readies them from while the post
 // is not up; `lots` is null once it is. `?lots=` (offer ids, comma-separated) answers for those lots
@@ -21,7 +22,7 @@ export async function GET(
   try {
     const lots = await getFacebookPostLotsPrepare(session.user.id, collectionId, postId, only);
     return NextResponse.json({ lots });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

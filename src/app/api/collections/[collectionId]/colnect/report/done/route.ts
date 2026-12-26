@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveCollectionOwner } from "@/lib/route-auth";
 import { markColnectApplied } from "@/lib/colnect-list-apply";
+import { ColnectReportValueError } from "@/lib/colnect-list-report";
+import { routeError } from "@/lib/platform/route-error";
 
 // "These differences have been carried out on Colnect" (#689), reported by the Assistant as the run
 // lands them.
@@ -52,7 +54,10 @@ export async function POST(
   try {
     const result = await markColnectApplied(ownerId, collectionId, lt, marks);
     return NextResponse.json(result);
-  } catch {
-    return NextResponse.json({ error: "Could not mark those rows." }, { status: 404 });
+  } catch (error) {
+    if (error instanceof ColnectReportValueError) {
+      return NextResponse.json({ error: error.message }, { status: 409 });
+    }
+    return routeError(error);
   }
 }

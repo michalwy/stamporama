@@ -8,6 +8,7 @@ import {
   translationsByLanguage,
   type TranslationValueMap,
 } from "./translations";
+import { NotFoundError } from "./platform/not-found";
 
 /** The subtype's translatable fields (#338). One column — a subtype has no abbreviation. */
 export const SUBTYPE_TRANSLATION_FIELDS = ["name"] as const;
@@ -19,7 +20,7 @@ async function assertSubtype(ownerId: string, collectionId: string, subtypeId: s
     where: { id: subtypeId, collectionId },
     select: { id: true },
   });
-  if (!subtype) throw new Error("Stamp subtype not found.");
+  if (!subtype) throw new NotFoundError("Stamp subtype not found.");
 }
 
 export interface StampSubtypeData {
@@ -268,7 +269,7 @@ export async function deleteStampSubtype(
     where: { id: subtypeId },
     select: { isDefault: true },
   });
-  if (!subtype) throw new Error("Stamp subtype not found.");
+  if (!subtype) throw new NotFoundError("Stamp subtype not found.");
   // The default must always exist; promote another subtype to default first.
   // (This also covers the last-remaining subtype, which is necessarily the default.)
   if (subtype.isDefault) throw new SubtypeIsDefaultError();

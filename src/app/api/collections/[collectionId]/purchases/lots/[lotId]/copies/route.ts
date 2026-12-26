@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { getLotIntakePage, type LotCopySort } from "@/lib/intake/intake-copies";
 import { parseDispositionFilter, parseLotCopyFilter } from "@/lib/intake-filter-params";
 import { parseTilePhotoRoles } from "@/lib/tile-photo-roles";
+import { routeError } from "@/lib/platform/route-error";
 
 const VALID_SORT = new Set<LotCopySort>(["added", "year", "catalog", "price", "name"]);
 const VALID_SORT_DIR = new Set(["asc", "desc"]);
@@ -60,7 +61,7 @@ export async function GET(
       pageSize: 50,
     });
     return NextResponse.json(result);
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

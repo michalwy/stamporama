@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { listComposableCopies } from "@/lib/offers/compose";
 import { readCopyPickerSearchParams } from "@/lib/copy-picker-search";
 import { ISSUE_FORMAT_FILTER_PARAM, parseIssueFormatIds } from "@/lib/issue-format-filter";
+import { routeError } from "@/lib/platform/route-error";
 
 // Copies eligible to go into an offer not made yet (#2291) — a post's *New lot…* picks them before the
 // offer exists: For sale, delivered and not sold, as for an offer's own set. `notOfferedOn` narrows them to
@@ -35,7 +36,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       issueFormatIds: parseIssueFormatIds(sp.get(ISSUE_FORMAT_FILTER_PARAM)),
     });
     return NextResponse.json({ items, truncated });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

@@ -7,6 +7,7 @@ import {
   translationsByLanguage,
   type TranslationValueMap,
 } from "./translations";
+import { NotFoundError } from "./platform/not-found";
 
 /** The certificate status's translatable fields (#294), in dialog render order. */
 export const CERTIFICATE_STATUS_TRANSLATION_FIELDS = ["name", "abbreviation"] as const;
@@ -16,7 +17,7 @@ async function assertStatusInCollection(collectionId: string, statusId: string):
     where: { id: statusId, collectionId },
     select: { id: true },
   });
-  if (!status) throw new Error("Certificate status not found.");
+  if (!status) throw new NotFoundError("Certificate status not found.");
 }
 
 export interface CertificateStatusData {

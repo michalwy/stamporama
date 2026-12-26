@@ -38,6 +38,7 @@ import {
 import { VARIANT_FLAG_SELECT, childIsVariant } from "./variant-classification";
 import { parsePhotoScaleInput, photoScaleColumns, type PhotoScaleColumns } from "./photo-scale";
 import { logError } from "./platform/server-log";
+import { NotFoundError } from "./platform/not-found";
 
 // Server-side photo domain for inventory copies (#112) and catalog stamps (#137, ADR-0011).
 // Collection-scoped throughout; owner checks live here, never in UI. Bytes are handled via the
@@ -161,7 +162,7 @@ export interface PhotoChangeSet {
   remove: string[];
 }
 
-export class PhotoAuthError extends Error {}
+export class PhotoAuthError extends NotFoundError {}
 export class PhotoValidationError extends Error {}
 
 /** Parse the photo dialog's pending change-set from a form's `photoChangeSet` JSON blob

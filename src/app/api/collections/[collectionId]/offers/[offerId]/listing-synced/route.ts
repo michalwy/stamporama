@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveCollectionOwner } from "@/lib/route-auth";
 import { markOfferListingSynced } from "@/lib/offers/update";
 import { OfferActionBlockedError } from "@/lib/offers/errors";
+import { routeError } from "@/lib/platform/route-error";
 
 // A live listing was updated in place by the Assistant (#462) and saved on its platform, and no
 // offer page was still following the answer (#2806). The offer page normally clears the "changed
@@ -29,6 +30,6 @@ export async function POST(
     if (e instanceof OfferActionBlockedError) {
       return NextResponse.json({ error: e.message, reason: e.reason }, { status: 409 });
     }
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+    return routeError(e);
   }
 }

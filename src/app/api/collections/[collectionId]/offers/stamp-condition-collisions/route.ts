@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { findStampConditionCollisions } from "@/lib/offers/collisions";
+import { routeError } from "@/lib/platform/route-error";
 
 // Live offers that already list the same **stamp in the same condition** as these copies (#513) —
 // the mistake Colnect refuses, caught before the copies go on. Non-blocking: a warning the copies
@@ -32,7 +33,7 @@ export async function GET(
       excludeOfferId,
     });
     return NextResponse.json({ collisions });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

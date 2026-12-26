@@ -18,6 +18,7 @@ import {
 import { readMailConfig, summarizeMailConfig, type MailConfigSummary } from "./mail/config";
 import { enqueueMail, isMailConfigured } from "./mail/messages";
 import { logError } from "./platform/server-log";
+import { NotFoundError } from "./platform/not-found";
 
 /**
  * The morning email of the watched auction lots ending that day (#1373): its settings, and the pass
@@ -53,7 +54,7 @@ export async function getAuctionReminderSettings(
       auctionReminderTimeZone: true,
     },
   });
-  if (!col) throw new Error("Collection not found or access denied.");
+  if (!col) throw new NotFoundError("Collection not found or access denied.");
   return {
     enabled: col.auctionReminderEnabled,
     hour: col.auctionReminderHour,

@@ -20,6 +20,7 @@ import {
   translationsByLanguage,
   type TranslationValueMap,
 } from "./translations";
+import { NotFoundError } from "./platform/not-found";
 
 /** The condition's translatable fields (#294), in the order the translations dialog renders them. */
 export const CONDITION_TRANSLATION_FIELDS = ["name", "abbreviation"] as const;
@@ -29,7 +30,7 @@ async function assertConditionInCollection(collectionId: string, conditionId: st
     where: { id: conditionId, collectionId },
     select: { id: true },
   });
-  if (!condition) throw new Error("Stamp condition not found.");
+  if (!condition) throw new NotFoundError("Stamp condition not found.");
 }
 
 export interface StampConditionData {
@@ -332,7 +333,7 @@ export async function saveConditionExpectations(
   if (rows.length === 0) return;
   const ids = [...new Set(rows.map((r) => r.id))];
   const found = await collectionDb(collectionId).stampCondition.count({ where: { id: { in: ids }, collectionId, ...COPY_CONDITION_WHERE } });
-  if (found !== ids.length) throw new Error("Stamp condition not found.");
+  if (found !== ids.length) throw new NotFoundError("Stamp condition not found.");
   await collectionDb(collectionId).$transaction(async (tx) => {
     for (const r of rows) {
       await tx.stampCondition.update({

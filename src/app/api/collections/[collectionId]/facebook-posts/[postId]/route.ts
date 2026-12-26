@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { getFacebookPostScreen } from "@/lib/facebook-posts";
+import { routeError } from "@/lib/platform/route-error";
+import { OfferPhotoGenerationError } from "@/lib/offer-photo-generation";
 
 // A multi-lot Facebook post as its own screen reads it (#1842): the kit, the lots in lot order and
 // each lot's sale. Owner-checked through the collection, and refused for a post of another collection.
@@ -21,7 +23,11 @@ export async function GET(
       return NextResponse.json({ error: "Not found" }, { status: 404 });
     }
     return NextResponse.json(screen);
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    // "Offer not found." in the words of the photo generator, as its archives answer it.
+    if (error instanceof OfferPhotoGenerationError) {
+      return NextResponse.json({ error: error.message }, { status: 404 });
+    }
+    return routeError(error);
   }
 }

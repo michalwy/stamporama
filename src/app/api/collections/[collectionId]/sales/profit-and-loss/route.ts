@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { getProfitAndLoss } from "@/lib/profit-and-loss";
 import { isPeriodGranularity, parseDateRange } from "@/lib/profit-and-loss-rules";
+import { routeError } from "@/lib/platform/route-error";
 
 // The profit and loss screen's totals, periods and platforms (#1305) over a range of dates. A
 // malformed date or period is dropped rather than refused, so a stale link shows more, not an error.
@@ -29,7 +30,7 @@ export async function GET(
         isPeriodGranularity(period) ? period : "month"
       )
     );
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

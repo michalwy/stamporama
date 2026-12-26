@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { getAuctionLotBidEvidence } from "@/lib/bid-recommendations";
+import { routeError } from "@/lib/platform/route-error";
 
 // Why a lot is worth what the recommendation says (#511; ADR-0029 §8) — one row per composition
 // line with what anchored it, the evidence behind that, and the ownership counts.
@@ -24,7 +25,7 @@ export async function GET(
   const { collectionId, lotId } = await params;
   try {
     return NextResponse.json(await getAuctionLotBidEvidence(session.user.id, collectionId, lotId));
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

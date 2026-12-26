@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { listProfitAndLossSales } from "@/lib/profit-and-loss";
 import { parseDateRange } from "@/lib/profit-and-loss-rules";
+import { routeError } from "@/lib/platform/route-error";
 
 // The profit and loss screen's by-sale list (#1305): every sale in the range with its own profit
 // figure, newest first, offset-paginated for the shared infinite scroll.
@@ -30,7 +31,7 @@ export async function GET(
         50
       )
     );
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

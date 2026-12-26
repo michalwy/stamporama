@@ -9,6 +9,7 @@ import { readTradeIntake } from "@/lib/trade-intake";
 import { readTradeActions } from "@/lib/trade-line-actions";
 import { readTradeCandidates } from "@/lib/trade-candidates";
 import { readTradeProposals } from "@/lib/trade-proposals";
+import { routeError } from "@/lib/platform/route-error";
 
 /** One trade with its sections (#637) — the trade screen's header read.
  *
@@ -97,7 +98,7 @@ export async function GET(
       proposals,
       actions,
     });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

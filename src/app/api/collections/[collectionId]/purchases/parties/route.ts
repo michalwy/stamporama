@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { listIntakeParties } from "@/lib/purchases";
+import { routeError } from "@/lib/platform/route-error";
 
 // The platforms and suppliers that appear on at least one intake document, for the Intake documents
 // list's two filters (#1392).
@@ -17,7 +18,7 @@ export async function GET(
   const { collectionId } = await params;
   try {
     return NextResponse.json(await listIntakeParties(session.user.id, collectionId));
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

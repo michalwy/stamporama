@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveCollectionOwner } from "@/lib/route-auth";
 import { overwriteColnectAttributes } from "@/lib/colnect";
 import { parseColnectAttributes } from "@/lib/colnect-attributes";
+import { routeError } from "@/lib/platform/route-error";
 
 // Resolve stamp-attribute disagreements with Colnect's values (#739): replace what one stamp states
 // with what the Colnect page prints. Session-or-token authorized like the rest of the matcher, since
@@ -41,7 +42,7 @@ export async function POST(
       attributes: parsed,
     });
     return NextResponse.json({ ok: true, attributes: written });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

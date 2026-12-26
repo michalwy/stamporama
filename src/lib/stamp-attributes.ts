@@ -15,6 +15,7 @@ import {
 } from "./stamp-attribute-kinds";
 import { normalizeColnectAttribute } from "./colnect-attributes";
 import { formatSizeMm, type StampSizeFields } from "./stamp-size";
+import { NotFoundError } from "./platform/not-found";
 
 // The four stamp-attribute dictionaries (#71/#72). Each is `StampSubtype`'s shape with the
 // behaviour stripped — no `actsAsVariant`, no `isDefault` — so one module serves all four and
@@ -130,7 +131,7 @@ export async function getStampAttributeValues(
       ...STAMP_SIZE_SELECT,
     },
   });
-  if (!stamp) throw new Error("Stamp not found.");
+  if (!stamp) throw new NotFoundError("Stamp not found.");
   const size = stampSizeFields(stamp);
   return {
     denomination: stamp.denomination,
@@ -324,7 +325,7 @@ async function assertAttribute(
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
   const row = await STORES[kind].find(collectionDb(collectionId), attributeId);
-  if (row?.collectionId !== collectionId) throw new Error("Stamp attribute not found.");
+  if (row?.collectionId !== collectionId) throw new NotFoundError("Stamp attribute not found.");
 }
 
 function toData(row: AttributeRow): StampAttributeData {

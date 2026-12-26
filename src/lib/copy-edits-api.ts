@@ -7,6 +7,7 @@ import { LIVE_OFFER_STATES } from "./offer-rules";
 import { NOT_TRADED_AWAY } from "./trade-exit";
 import { isPiece, isPieceKind } from "./piece-valuation";
 import type { CopyReviewField } from "./copy-review";
+import { NotFoundError } from "./platform/not-found";
 
 // A copy's own fields and its filing, as the agent API edits them (#2985).
 //
@@ -112,7 +113,7 @@ export async function editCopyByApi(
       apiReviewFields: true,
     },
   });
-  if (!item) throw new Error("Copy not found or access denied.");
+  if (!item) throw new NotFoundError("Copy not found or access denied.");
 
   const held = await collectionDb(collectionId).item.count({
     where: { id: itemId, disposedAt: null, saleLineItems: { none: {} }, ...NOT_TRADED_AWAY },

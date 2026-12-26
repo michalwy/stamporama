@@ -7,7 +7,7 @@ import {
   fillContactColnectUserIdTx,
   findOrCreateContactTx,
 } from "./contacts/contact-writes";
-import { addSaleLines, createSale, deleteSale } from "./sales/sale-core";
+import { addSaleLines, createSale, deleteSale, SaleActionBlockedError } from "./sales/sale-core";
 import { listSellableOffers } from "./sales/sale-line-pickers";
 import { getShippingOptions } from "./shipping-options";
 import { offerNumberLabel } from "./offer-set-rules";
@@ -28,6 +28,7 @@ import {
   type ColnectOrderProblem,
   normalizeColnectUserId,
 } from "./colnect-order-rules";
+import { NotFoundError } from "./platform/not-found";
 
 // Recording one Colnect **transaction** as a `Sale` (#698; ADR-0041) — the write half of the marks
 // the Assistant draws on Colnect's own transaction screens.
@@ -150,7 +151,7 @@ async function collectionOf(ownerId: string, collectionId: string): Promise<{ sl
     where: { id: collectionId, ownerId },
     select: { slug: true },
   });
-  if (!collection) throw new ColnectOrderError("Collection not found.");
+  if (!collection) throw new NotFoundError("Collection not found.");
   return collection;
 }
 
@@ -390,9 +391,9 @@ export async function importColnectOrder(
     // nothing, and leaving it behind would be an empty sale holding this transaction's id — which is
     // also what would make the next attempt answer "already recorded".
     await deleteSale(ownerId, collectionId, saleId).catch(() => {});
-    throw new ColnectOrderError(
-      err instanceof Error ? err.message : "The sold sets could not be recorded."
-    );
+    // Only a refusal is the collector's to read. Anything else is a fault, and the route logs it (#3686).
+    if (err instanceof SaleActionBlockedError) throw new ColnectOrderError(err.message);
+    throw err;
   }
 
   // Only where the contact has no legal name of its own: an empty field gains what Colnect printed,

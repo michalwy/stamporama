@@ -20,6 +20,7 @@ import {
   type KnownOAuthClient,
   type OAuthClientRegistration,
 } from "./oauth-rules";
+import { NotFoundError } from "./platform/not-found";
 
 // The rows behind the OAuth authorization server (#2715, ADR-0084): registered clients, one-time
 // codes, and grants. **Nothing here decides a rule** — what a registration must say, which redirect
@@ -510,7 +511,7 @@ export async function updateOAuthGrantAccess(
 ): Promise<void> {
   const db = personDb(userId);
   const grant = await db.oAuthGrant.findUnique({ where: { id: grantId }, select: { userId: true } });
-  if (!grant || grant.userId !== userId) throw new Error("Connected app not found or access denied.");
+  if (!grant || grant.userId !== userId) throw new NotFoundError("Connected app not found or access denied.");
   const access = await assertCollectionAccess(userId, choice);
   await db.$transaction(async (tx) => {
     await tx.oAuthGrant.update({ where: { id: grantId }, data: { allCollections: access.all } });

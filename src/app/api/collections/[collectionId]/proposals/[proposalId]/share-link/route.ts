@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { readProposalShareState } from "@/lib/proposal-handout";
+import { routeError } from "@/lib/platform/route-error";
 
 // The proposal's link for the buyer (#2288) as the collector's dialog reads it: the address, when it
 // was made and last opened — `link` is `null` when the proposal has none — what a buyer opening it sees
@@ -18,7 +19,7 @@ export async function GET(
   const { collectionId, proposalId } = await params;
   try {
     return NextResponse.json(await readProposalShareState(session.user.id, collectionId, proposalId));
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

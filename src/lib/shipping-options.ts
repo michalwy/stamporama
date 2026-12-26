@@ -2,6 +2,7 @@ import "server-only";
 import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { assertCarrierServiceInCollection } from "./carriers";
+import { NotFoundError } from "./platform/not-found";
 
 // Per-platform shipping options (#468, #1909, ADR-0069) — what a platform offers its buyers, at the
 // price **the buyer** pays, and the list a sale's shipping is picked from. What sending costs the
@@ -49,7 +50,7 @@ async function assertOptionOwner(
     where: { id: optionId, collectionId },
     select: { id: true },
   });
-  if (!option) throw new Error("Shipping option not found.");
+  if (!option) throw new NotFoundError("Shipping option not found.");
 }
 
 /** Check the platform exists in the collection — the same guard the sale/offer writers apply
@@ -59,7 +60,7 @@ async function assertPlatform(collectionId: string, platformId: string): Promise
     where: { id: platformId, collectionId },
     select: { id: true },
   });
-  if (!platform) throw new Error("Platform not found in this collection.");
+  if (!platform) throw new NotFoundError("Platform not found in this collection.");
 }
 
 const SERVICE_SELECT = {
@@ -87,7 +88,7 @@ export async function getShippingOptions(
     where: { id: platformId, collectionId },
     select: { id: true },
   });
-  if (!platform) throw new Error("Platform not found.");
+  if (!platform) throw new NotFoundError("Platform not found.");
   const rows = await collectionDb(collectionId).shippingOption.findMany({
     where: { platformId, collectionId },
     orderBy: { name: "asc" },
@@ -226,7 +227,7 @@ export async function resolveShippingOptionForPlatform(
     where: { id: optionId, collectionId, platformId },
     select: { id: true, name: true, serviceId: true, service: { select: { cost: true, currency: true } } },
   });
-  if (!option) throw new Error("Shipping option not found on this sale's platform.");
+  if (!option) throw new NotFoundError("Shipping option not found on this sale's platform.");
   return {
     id: option.id,
     name: option.name,

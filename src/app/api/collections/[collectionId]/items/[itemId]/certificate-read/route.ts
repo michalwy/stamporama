@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveCollectionOwner } from "@/lib/route-auth";
 import { readCertificate } from "@/lib/ai-suggestions/certificate-read";
 import { MAX_CERTIFICATE_BYTES } from "@/lib/ai-suggestions/certificate-read-rules";
+import { isNotFound } from "@/lib/platform/not-found";
+import { routeError } from "@/lib/platform/route-error";
 
 // **Read certificate** (#3270; ADR-0089 §14): the copy page sends a photo or a PDF of the copy's
 // certificate and waits for the proposal. A route rather than a server action because a scanned
@@ -32,7 +34,8 @@ export async function POST(
     });
     if (!result.ok) return NextResponse.json({ error: result.message }, { status: 409 });
     return NextResponse.json({ proposal: result.proposal });
-  } catch {
-    return NextResponse.json({ error: "Copy not found." }, { status: 404 });
+  } catch (error) {
+    if (isNotFound(error)) return NextResponse.json({ error: "Copy not found." }, { status: 404 });
+    return routeError(error);
   }
 }

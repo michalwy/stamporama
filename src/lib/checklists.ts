@@ -18,6 +18,7 @@ import {
   translationsByLanguage,
   type TranslationValueMap,
 } from "./translations";
+import { NotFoundError } from "./platform/not-found";
 
 // Checklists (#531; ADR-0031) — a named list of stamps that counts as one complete unit. The
 // storage and read paths; everything about *how complete* one is lives in `issue-completeness.ts`.
@@ -51,7 +52,7 @@ async function ownChecklist(
     where: { id: checklistId, collectionId },
     select: { issueId: true },
   });
-  if (!row) throw new Error("Checklist not found.");
+  if (!row) throw new NotFoundError("Checklist not found.");
   return row;
 }
 
@@ -514,7 +515,7 @@ export async function createChecklistIn(
       where: { id: input.issueId, collectionId },
       select: { id: true },
     });
-    if (!issue) throw new Error("Issue not found.");
+    if (!issue) throw new NotFoundError("Issue not found.");
   }
   const last = await tx.checklist.findFirst({
     where: { collectionId, issueId: input.issueId },
@@ -1007,7 +1008,7 @@ export async function ensureIssueChecklist(
     where: { id: issueId, collectionId },
     select: { name: true },
   });
-  if (!issue) throw new Error("Issue not found.");
+  if (!issue) throw new NotFoundError("Issue not found.");
   // Ahead of any specialised checklist the issue already has: the everyday set reads first.
   const first = await tx.checklist.findFirst({
     where: { collectionId, issueId },
@@ -1040,7 +1041,7 @@ export async function assertIssueChecklist(
     where: { id: checklistId, issueId },
     select: { id: true },
   });
-  if (!found) throw new Error("Checklist not found on this issue.");
+  if (!found) throw new NotFoundError("Checklist not found on this issue.");
   return found.id;
 }
 

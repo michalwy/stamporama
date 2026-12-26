@@ -19,6 +19,7 @@ import {
   type BidBandPercents,
   type BidRecommendation,
 } from "./bid-recommendation";
+import { NotFoundError } from "./platform/not-found";
 
 // **What a lot is worth bidding, read for a screen** (#511; ADR-0029 §3, §5, §8) — the domain half
 // of the pure `bid-recommendation.ts`, exactly as `market-values.ts` is of `market-value.ts` and
@@ -210,7 +211,7 @@ export async function getAuctionLotBidEvidence(
       },
     },
   });
-  if (!lot) throw new Error("Auction lot not found");
+  if (!lot) throw new NotFoundError("Auction lot not found");
 
   const [band, anchors] = await Promise.all([
     readBidBand(collectionId),

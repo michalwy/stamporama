@@ -35,6 +35,7 @@ import { normalizeListingType, type OfferListingType } from "./offer-rules";
 import { publishOffer } from "./offers/listing-actions";
 import { writeAllegroOfferColumns } from "./offers/marketplace-writes";
 import { ALLEGRO_PLATFORM_MODULE } from "./platform-modules";
+import { NotFoundError } from "./platform/not-found";
 
 // Publishing an offer to Allegro through the API (#477; ADR-0027) — the I/O half. Every judgement it
 // makes is in `allegro-publish-rules.ts`; this module fetches, sends, polls and writes.
@@ -276,12 +277,12 @@ export async function publishOfferToAllegro(
   signal?: AbortSignal
 ): Promise<AllegroPublishResult> {
   const plan = await getAllegroPublishPlan(ownerId, collectionId, offerId);
-  if (!plan) throw new Error("Offer not found");
+  if (!plan) throw new NotFoundError("Offer not found");
   if (plan.blockers.length > 0) throw new AllegroPublishBlockedError(plan.blockers);
 
   const kit = await getOfferListingKit(ownerId, collectionId, offerId);
   const offer = await readOffer(collectionId, offerId);
-  if (!kit || !offer) throw new Error("Offer not found");
+  if (!kit || !offer) throw new NotFoundError("Offer not found");
   const config = await readListingConfig(collectionId, offerId);
   const profile = config.profile;
   // Both were checked by the plan a moment ago; re-reading them here is what makes the assembly below
@@ -456,7 +457,7 @@ export async function activateAllegroDraft(
   signal?: AbortSignal
 ): Promise<AllegroPublishResult> {
   const offer = await readOffer(collectionId, offerId);
-  if (!offer) throw new Error("Offer not found");
+  if (!offer) throw new NotFoundError("Offer not found");
 
   const allegroOfferId = offer.allegroOfferId;
   const status = readPublishState(offer.allegroPublishStatus);

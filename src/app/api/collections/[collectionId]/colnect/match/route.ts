@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveCollectionCaller } from "@/lib/route-auth";
 import { matchColnectItems, type ColnectMatchItemInput } from "@/lib/colnect";
 import { parseColnectAttributes } from "@/lib/colnect-attributes";
+import { routeError } from "@/lib/platform/route-error";
 
 // Colnect catalog-number matcher (#250, part of #155). Accepts a batch of extracted Colnect items
 // and returns a per-item decision (auto / needs-confirm / skipped), writing unambiguous matches
@@ -104,7 +105,7 @@ export async function POST(
       attributes: parsed.attributes,
     });
     return NextResponse.json({ results });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

@@ -8,6 +8,7 @@ import {
   SpecificationLanguageError,
 } from "@/lib/offer-specification";
 import { specificationText } from "@/lib/offer-specification-rules";
+import { routeError } from "@/lib/platform/route-error";
 
 // An offer's specification as plain text (#1759), for the offer screen's *Copy specification as
 // text*. The same read as the printable page (#1758), so the two list the same copies in the same
@@ -36,7 +37,7 @@ export async function GET(
     if (e instanceof SpecificationLanguageError) {
       return NextResponse.json({ error: e.message }, { status: 400 });
     }
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+    return routeError(e);
   }
   const [spec, choices] = await Promise.all([
     readOfferSpecification(session.user.id, collectionId, offerId, language),

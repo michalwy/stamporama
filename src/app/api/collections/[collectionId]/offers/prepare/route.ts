@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { listPreparingOffers, type PrepareListState, type PrepareOfferFilters } from "@/lib/offers/prepare";
 import { readGatherPageSize } from "@/lib/listing-runs";
 import { readListingColnectFilter } from "@/lib/listing-colnect-filter";
+import { routeError } from "@/lib/platform/route-error";
 
 // The Listing screen's offers (#1894, #2811), a page at a time: what each holds, its price table's
 // figures and what still blocks Ready. `state` is the tab — `preparing` (the default), `ready`,
@@ -59,7 +60,7 @@ export async function GET(
       colnect: readListingColnectFilter(sp.get("colnect")),
     });
     return NextResponse.json(result);
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

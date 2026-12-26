@@ -22,6 +22,7 @@ import {
 import type { GiveRequirement } from "./trade-give-resolution-rules";
 import { addTradeReceiveLinesBulk } from "./trade-lines";
 import type { TradeSide } from "./trade-rules";
+import { ColnectListImportError } from "./colnect-list-snapshot";
 
 // **Importing a Colnect list into one side of a trade** (#645) — the half that needs the database.
 //
@@ -239,7 +240,7 @@ export async function previewColnectListImport(
   const { tradeId } = await assertSectionOwner(ownerId, collectionId, sectionId);
 
   const read = readColnectList(text);
-  if (!read.ok) throw new Error(read.message);
+  if (!read.ok) throw new ColnectListImportError(read.message);
   const { file } = read;
 
   const section = await collectionDb(collectionId).tradeSection.findUnique({

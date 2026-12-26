@@ -2,6 +2,7 @@ import "server-only";
 import { collectionDb } from "./db-handles";
 import { assertSectionOwner } from "./trade-access";
 import { isTradeSide, type TradeSide } from "./trade-rules";
+import { NotFoundError } from "./platform/not-found";
 
 // The Colnect lists a **part** of an exchange is about (#645; re-parented in #680).
 //
@@ -236,7 +237,7 @@ async function assertColnectListOwner(
     },
   });
   if (!row || row.section.trade.collection.ownerId !== ownerId) {
-    throw new Error("Colnect list not found or access denied.");
+    throw new NotFoundError("Colnect list not found or access denied.");
   }
   return { sectionId: row.sectionId };
 }

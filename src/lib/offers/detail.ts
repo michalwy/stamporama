@@ -69,6 +69,7 @@ import {
   readOfferPhotoBlockers,
 } from "./ready-blockers";
 import { OFFER_SETS_ORDER_BY, OFFER_SETS_SELECT, orderedItems } from "./set-rows";
+import { NotFoundError } from "../platform/not-found";
 
 // The offer's own screen, read (ADR-0013): the full detail read model with each set's copies,
 // values and costs, the stamps as the platform knows them (#423), the page header, and the offer's
@@ -1413,7 +1414,7 @@ export async function listOfferCopies(
     },
   });
   if (!offer || offer.collection.ownerId !== ownerId) {
-    throw new Error("Offer not found or access denied.");
+    throw new NotFoundError("Offer not found or access denied.");
   }
   const ids = [...new Set(offer.sets.flatMap((s) => s.items.map((i) => i.itemId)))];
   if (ids.length === 0) return [];

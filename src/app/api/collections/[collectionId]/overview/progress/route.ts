@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { getOverviewProgress } from "@/lib/overview";
 import { readIncludeSpecialised } from "@/lib/specialised-checklists-preference";
+import { routeError } from "@/lib/platform/route-error";
 
 // The Overview screen's Progress section (#651): coverage by collecting goal (#3156), checklist
 // completeness and growth. Its own route beside `overview/value` so each section loads — and shows
@@ -24,7 +25,7 @@ export async function GET(
         collectionId,
         await readIncludeSpecialised(collectionId)
       ));
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

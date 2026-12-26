@@ -7,6 +7,7 @@ import { parseSearchFields, readListSearchParams, SEARCH_FIELDS_PARAM } from "@/
 import { CATALOG_SCOPE_PARAM, parseCatalogScope } from "@/lib/catalog-search-scope";
 import { OFFER_SEARCH_FIELD_KEYS } from "@/lib/offer-search-fields";
 import { parseFacebookPostNo } from "@/lib/facebook-post-rules";
+import { routeError } from "@/lib/platform/route-error";
 
 // Aggregate figures for the offer list's summary bar (#317). Takes the same params as the list
 // route so the totals cover exactly the offers being shown, not the whole collection.
@@ -42,7 +43,7 @@ export async function GET(
       facebookPostNo: parseFacebookPostNo(sp.get("post")),
     });
     return NextResponse.json(summary);
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

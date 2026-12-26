@@ -5,6 +5,7 @@ import { previewOfferGeneration } from "@/lib/offer-generator";
 import { parseGeneratorRequest } from "@/lib/offer-generator-rules";
 import { readItemFilters } from "../../items/item-filters";
 import { readIncludeSpecialised, withCompletenessSwitch } from "@/lib/specialised-checklists-preference";
+import { routeError } from "@/lib/platform/route-error";
 
 // The preview of a bulk offer pass from the Copies list (#1287). Read-only; confirming it is the
 // `generateOffersAction` server action, which re-reads and re-plans (#717).
@@ -39,7 +40,7 @@ export async function GET(
         await readIncludeSpecialised(collectionId)
       )
     );
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

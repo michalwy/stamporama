@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { withCompletenessSwitch } from "@/lib/specialised-checklists-preference";
 import { countItems } from "@/lib/holdings/copy-list";
 import { readItemFilters } from "../item-filters";
+import { routeError } from "@/lib/platform/route-error";
 
 /**
  * How many copies match the current filters — the whole set, not one page (#845). Reads the filters
@@ -28,7 +29,7 @@ export async function GET(
       await withCompletenessSwitch(collectionId, readItemFilters(request.nextUrl.searchParams))
     );
     return NextResponse.json({ count });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

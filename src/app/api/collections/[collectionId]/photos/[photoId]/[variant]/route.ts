@@ -3,6 +3,8 @@ import { resolveCollectionOwner } from "@/lib/route-auth";
 import { getPhotoForServing } from "@/lib/photos";
 import { getStorage, toWebStream, variantKey } from "@/lib/storage";
 import type { PhotoVariant } from "@/lib/storage";
+import { routeError } from "@/lib/platform/route-error";
+import { missingFileAsNotFound } from "@/lib/storage/missing-file";
 
 const VALID_VARIANTS = new Set<PhotoVariant>(["full", "thumb"]);
 
@@ -108,8 +110,8 @@ export async function GET(
     let object;
     try {
       object = await storage.get(key, photo.mime, "delivery");
-    } catch {
-      return refuse("Not found", 404);
+    } catch (error) {
+      return routeError(missingFileAsNotFound(error), { headers: NOSNIFF });
     }
     return new Response(toWebStream(object.stream), {
       status: 200,
@@ -129,8 +131,8 @@ export async function GET(
       // thumbnail per list view, so populating the cache from here would evict the handful of large
       // objects it exists for and fill it with pictures nobody will ask the server about again.
       object = await storage.get(key, photo.mime, "delivery");
-    } catch {
-      return refuse("Not found", 404);
+    } catch (error) {
+      return routeError(missingFileAsNotFound(error), { headers: NOSNIFF });
     }
     const fileName = safeDownloadName(download, photoId, object.mime);
     return new Response(toWebStream(object.stream), {
@@ -150,8 +152,8 @@ export async function GET(
   let resolved;
   try {
     resolved = await storage.resolveUrl(key, photo.mime);
-  } catch {
-    return refuse("Not found", 404);
+  } catch (error) {
+    return routeError(missingFileAsNotFound(error), { headers: NOSNIFF });
   }
 
   if (resolved.kind === "redirect") {

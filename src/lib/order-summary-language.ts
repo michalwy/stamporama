@@ -3,6 +3,7 @@ import { collectionDb } from "./db-handles";
 import { buyerMaterialLanguage, normalizeLanguage } from "./languages";
 import { getCollectionLanguageChoices, setContactLanguage } from "./contacts";
 import { resolveTranslation } from "./translations";
+import { NotFoundError } from "./platform/not-found";
 
 // **The order summary in the buyer's language** (#2604) — the read and the choice. The pure half (the
 // sheet's own words, the areas' names) is in `order-summary-labels.ts` and `order-summary.ts`.
@@ -74,7 +75,7 @@ export async function setOrderSummaryLanguage(
     where: { id: saleId, collectionId, collection: { ownerId } },
     select: { collectionId: true, buyer: { select: { id: true, language: true } } },
   });
-  if (!sale) throw new Error("Sale not found or access denied.");
+  if (!sale) throw new NotFoundError("Sale not found or access denied.");
   if (!sale.buyer) throw new Error("This sale has no buyer to save the language on.");
   const code = normalizeLanguage(language);
   const choices = await getCollectionLanguageChoices(ownerId, sale.collectionId, [sale.buyer.language]);

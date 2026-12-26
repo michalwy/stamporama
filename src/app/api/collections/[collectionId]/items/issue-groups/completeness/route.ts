@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { listIssueGroupCompleteness } from "@/lib/holdings/copy-list-groups";
 import { readItemFilters } from "../../item-filters";
 import { readIncludeSpecialised } from "@/lib/specialised-checklists-preference";
+import { routeError } from "@/lib/platform/route-error";
 
 /**
  * Per-checklist, per-condition completeness for the issue groups on screen (#594).
@@ -35,7 +36,7 @@ export async function GET(
       await readIncludeSpecialised(collectionId)
     );
     return NextResponse.json(byIssue);
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

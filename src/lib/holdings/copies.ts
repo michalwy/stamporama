@@ -45,6 +45,7 @@ import {
   isoOfCertificateDate,
   type CopyCertificateDetails,
 } from "../certificate-details";
+import { NotFoundError } from "../platform/not-found";
 
 // Server-side CRUD for physical copies (`Item`), collection-scoped. See ADR-0007
 // and #98. One Item row per physical copy owned; `stampId` links to a stamp at any
@@ -57,7 +58,7 @@ export async function assertItemInCollection(collectionId: string, itemId: strin
     where: { id: itemId, collectionId },
     select: { id: true },
   });
-  if (!item) throw new Error("Item not found.");
+  if (!item) throw new NotFoundError("Item not found.");
 }
 
 /** Every referenced entity (stamp, condition, certificate status) must live in the
@@ -67,7 +68,7 @@ async function assertStampInCollection(collectionId: string, stampId: string): P
     where: { id: stampId, collectionId },
     select: { id: true },
   });
-  if (!stamp) throw new Error("Stamp not found in this collection.");
+  if (!stamp) throw new NotFoundError("Stamp not found in this collection.");
 }
 
 async function assertConditionInCollection(
@@ -79,7 +80,7 @@ async function assertConditionInCollection(
     where: { id: conditionId, collectionId, ...COPY_CONDITION_WHERE },
     select: { id: true },
   });
-  if (!condition) throw new Error("Condition not found in this collection.");
+  if (!condition) throw new NotFoundError("Condition not found in this collection.");
 }
 
 async function assertCertificateStatusInCollection(
@@ -90,7 +91,7 @@ async function assertCertificateStatusInCollection(
     where: { id: certificateStatusId, collectionId },
     select: { id: true },
   });
-  if (!cert) throw new Error("Certificate status not found in this collection.");
+  if (!cert) throw new NotFoundError("Certificate status not found in this collection.");
 }
 
 /** The certificate's details (#3270) as columns: only the keys given, each cleaned — text folded and
@@ -137,7 +138,7 @@ export async function getCopyCertificate(
       certificateVerdict: true,
     },
   });
-  if (!row) throw new Error("Item not found.");
+  if (!row) throw new NotFoundError("Item not found.");
   return {
     expert: row.certificateExpert,
     number: row.certificateNumber,
@@ -156,7 +157,7 @@ async function assertLocationAssignable(
     where: { id: locationId, collectionId },
     select: { assignable: true },
   });
-  if (!location) throw new Error("Location not found in this collection.");
+  if (!location) throw new NotFoundError("Location not found in this collection.");
   if (!location.assignable) {
     throw new Error("This location cannot hold copies. Pick an assignable location.");
   }
@@ -183,7 +184,7 @@ export async function allocateItemNumbers(
     WHERE "id" = ${collectionId}
     RETURNING "nextItemNo"
   `;
-  if (rows.length === 0) throw new Error("Collection not found.");
+  if (rows.length === 0) throw new NotFoundError("Collection not found.");
   // The statement returns the value *after* the bump, so the reserved range ends just below it.
   const end = rows[0].nextItemNo;
   const start = end - count;
@@ -219,7 +220,7 @@ export async function allocateOfferNumber(
     WHERE "id" = ${collectionId}
     RETURNING "nextOfferNo"
   `;
-  if (rows.length === 0) throw new Error("Collection not found.");
+  if (rows.length === 0) throw new NotFoundError("Collection not found.");
   // The statement returns the value *after* the bump, so the reserved number is the one below it.
   return rows[0].nextOfferNo - 1;
 }
@@ -402,7 +403,7 @@ async function assertLotOpenInCollection(
     where: { id: lotId, purchase: { collectionId } },
     select: { status: true },
   });
-  if (!lot) throw new Error("Lot not found in this collection.");
+  if (!lot) throw new NotFoundError("Lot not found in this collection.");
   if (lot.status !== "open") {
     throw new Error("This lot is closed. Reopen it before identifying more copies.");
   }
@@ -602,7 +603,7 @@ export async function updateItem(
     where: { id: itemId, collectionId },
     select: { stampId: true, deliveryState: true },
   });
-  if (!current) throw new Error("Item not found.");
+  if (!current) throw new NotFoundError("Item not found.");
 
   if (data.stampId !== undefined) {
     await assertStampInCollection(collectionId, data.stampId);
@@ -774,7 +775,7 @@ export async function setItemPlatformExclusion(
 ): Promise<number> {
   await assertCollectionOwner(ownerId, collectionId);
   const [platform] = await resolvePlatformIds(collectionId, [platformId]);
-  if (!platform) throw new Error("Platform not found in this collection.");
+  if (!platform) throw new NotFoundError("Platform not found in this collection.");
 
   const ids = [...new Set(itemIds.filter(Boolean))];
   if (ids.length === 0) return 0;
@@ -856,7 +857,7 @@ export async function disposeItem(
     where: { id: itemId, collectionId },
     select: { deliveryState: true, disposedAt: true },
   });
-  if (!current) throw new Error("Item not found.");
+  if (!current) throw new NotFoundError("Item not found.");
 
   if (!isDisposalReason(input.reason)) {
     throw new Error("Pick why this copy is no longer held.");
@@ -908,7 +909,7 @@ export async function restoreItem(
     where: { id: itemId, collectionId },
     select: { disposedAt: true },
   });
-  if (!current) throw new Error("Item not found.");
+  if (!current) throw new NotFoundError("Item not found.");
   if (current.disposedAt == null) {
     throw new Error("This copy is not marked as no longer held.");
   }
@@ -1035,7 +1036,7 @@ export async function getItemStamps(
   const { stampCount, entries, stamps, formats } = await collectionDb(collectionId).$transaction(async (tx) => {
     await assertCollectionOwner(ownerId, collectionId, tx);
     const copy = await tx.item.findFirst({ where: { id: itemId, collectionId }, select: { stampCount: true } });
-    if (!copy) throw new Error("Item not found.");
+    if (!copy) throw new NotFoundError("Item not found.");
     const entries = await readItemStamps(itemId, tx);
     const stampIds = [...new Set(entries.map((entry) => entry.stampId))];
     const formatIds = [
@@ -1125,7 +1126,7 @@ export async function resolveItemVariant(
       candidates: { select: { stampId: true } },
     },
   });
-  if (!current) throw new Error("Item not found.");
+  if (!current) throw new NotFoundError("Item not found.");
   await assertStampInCollection(collectionId, toStampId);
 
   // A copy with a candidate set (#1651) is settled to one of its candidates, or to a variant of one:

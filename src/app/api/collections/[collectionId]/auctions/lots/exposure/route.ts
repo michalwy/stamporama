@@ -8,6 +8,7 @@ import { LOT_SIGNALS, type LotSignal } from "@/lib/auction-lot";
 import { parseSearchFields, readListSearchParams, SEARCH_FIELDS_PARAM } from "@/lib/search-fields";
 import { AUCTION_LOT_SEARCH_FIELD_KEYS } from "@/lib/auction-lot-search-fields";
 import { tagFilterFromParams } from "@/lib/tag-filter";
+import { routeError } from "@/lib/platform/route-error";
 
 /** A derived-state filter (`bid-possible`, `outbid`, …), ignored when it says anything else. */
 function lotSignal(raw: string | null): LotSignal | undefined {
@@ -55,7 +56,7 @@ export async function GET(
       ...tagFilterFromParams(sp),
     });
     return NextResponse.json(exposure);
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

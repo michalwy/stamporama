@@ -11,6 +11,7 @@ import {
 } from "./purchase-allocation";
 import { supplyStock, supplyLineCost, formatUnitCost, type SuppliesCost } from "./supply-stock";
 import { settleSupplies } from "./supply-settlement";
+import { NotFoundError } from "./platform/not-found";
 
 // Packing supplies (#1897, ADR-0068) — envelopes, transport cards and the like: the dictionary, the
 // supply lines of purchase orders, and the stock those lines make up.
@@ -50,7 +51,7 @@ async function assertSupplyOwner(
     where: { id: supplyId, collectionId },
     select: { id: true },
   });
-  if (!supply) throw new Error("Packing supply not found.");
+  if (!supply) throw new NotFoundError("Packing supply not found.");
 }
 
 // ── The dictionary ────────────────────────────────────────────────────────────────────────────
@@ -214,7 +215,7 @@ async function assertPurchase(
     select: { collection: { select: { ownerId: true } } },
   });
   if (!purchase || purchase.collection.ownerId !== ownerId) {
-    throw new Error("Purchase not found or access denied.");
+    throw new NotFoundError("Purchase not found or access denied.");
   }
 }
 
@@ -225,7 +226,7 @@ async function assertLine(ownerId: string, collectionId: string, lineId: string)
     select: { purchase: { select: { collection: { select: { ownerId: true } } } } },
   });
   if (!line || line.purchase.collection.ownerId !== ownerId) {
-    throw new Error("Supply line not found or access denied.");
+    throw new NotFoundError("Supply line not found or access denied.");
   }
 }
 
@@ -235,7 +236,7 @@ async function assertSupplyInCollection(collectionId: string, supplyId: string):
     where: { id: supplyId, collectionId },
     select: { id: true },
   });
-  if (!supply) throw new Error("Packing supply not found in this collection.");
+  if (!supply) throw new NotFoundError("Packing supply not found in this collection.");
 }
 
 /** Add a supply line — a batch — to a purchase or an opening balance. Returns its id. */

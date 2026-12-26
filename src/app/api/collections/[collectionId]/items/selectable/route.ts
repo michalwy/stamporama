@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { withCompletenessSwitch } from "@/lib/specialised-checklists-preference";
 import { listSelectableItemIds } from "@/lib/holdings/copy-list";
 import { readItemFilters } from "../item-filters";
+import { routeError } from "@/lib/platform/route-error";
 
 /**
  * Every copy matching the Copies list's filters that its select-all would tick (#2538), as ids —
@@ -40,7 +41,7 @@ export async function GET(
       axes
     );
     return NextResponse.json({ ids });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

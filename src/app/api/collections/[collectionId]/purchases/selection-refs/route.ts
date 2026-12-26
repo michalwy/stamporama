@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { listLotBulkScopeRefs, readLotBulkScope } from "@/lib/lots";
+import { routeError } from "@/lib/platform/route-error";
 
 /**
  * Which of the intake screen's selected copies already sit in one location, by ref (#1535).
@@ -32,7 +33,7 @@ export async function GET(
     return NextResponse.json(
       await listLotBulkScopeRefs(session.user.id, collectionId, scope, locationId)
     );
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

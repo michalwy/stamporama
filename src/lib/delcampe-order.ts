@@ -3,7 +3,7 @@ import { collectionDb } from "./db-handles";
 import { DELCAMPE_PLATFORM_MODULE } from "./platform-modules";
 import { getModulePlatform } from "./module-platform";
 import { fillContactBlanksTx, findOrCreateContactTx } from "./contacts/contact-writes";
-import { addSaleLines, createSale, deleteSale } from "./sales/sale-core";
+import { addSaleLines, createSale, deleteSale, SaleActionBlockedError } from "./sales/sale-core";
 import { listSellableOffers } from "./sales/sale-line-pickers";
 import { offerNoFromPersonalReference } from "./delcampe-import-rules";
 import { offerNumberLabel } from "./offer-set-rules";
@@ -16,6 +16,7 @@ import {
   type DelcampeOrderInput,
   type DelcampeOrderProblem,
 } from "./delcampe-order-rules";
+import { NotFoundError } from "./platform/not-found";
 
 // Recording one Delcampe **order** as a `Sale` (#612; ADR-0038) — the write half of the marks the
 // Assistant draws on the seller's own My Sold Items screens.
@@ -79,7 +80,7 @@ async function collectionOf(ownerId: string, collectionId: string): Promise<{ sl
     where: { id: collectionId, ownerId },
     select: { slug: true },
   });
-  if (!collection) throw new DelcampeOrderError("Collection not found.");
+  if (!collection) throw new NotFoundError("Collection not found.");
   return collection;
 }
 
@@ -250,9 +251,9 @@ export async function importDelcampeOrder(
     // leaving it behind would be an empty sale nobody asked for holding this order's number — which
     // is also what would make the next attempt answer "already recorded".
     await deleteSale(ownerId, collectionId, saleId).catch(() => {});
-    throw new DelcampeOrderError(
-      err instanceof Error ? err.message : "The sold sets could not be recorded."
-    );
+    // Only a refusal is the collector's to read. Anything else is a fault, and the route logs it (#3686).
+    if (err instanceof SaleActionBlockedError) throw new DelcampeOrderError(err.message);
+    throw err;
   }
 
   // Only where the contact has no legal name of its own: an empty field gains what Delcampe printed,

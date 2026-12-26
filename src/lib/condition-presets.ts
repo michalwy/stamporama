@@ -10,6 +10,7 @@ import {
   type PresetRanking,
   type PresetTiersInput,
 } from "./condition-preset-rules";
+import { NotFoundError } from "./platform/not-found";
 
 // Condition priority presets (#3124; ADR-0087 §2, §3) — the storage of the collector's own rankings
 // of the collection's conditions. The rules a preset means are in `condition-preset-rules.ts`; this
@@ -25,7 +26,7 @@ async function assertPresetInCollection(collectionId: string, presetId: string):
     where: { id: presetId, collectionId },
     select: { id: true },
   });
-  if (!preset) throw new Error("Condition priority preset not found.");
+  if (!preset) throw new NotFoundError("Condition priority preset not found.");
 }
 
 /** Raised on `@@unique([collectionId, name])`. */

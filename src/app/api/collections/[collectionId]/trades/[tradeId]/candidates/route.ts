@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { readTradeLineCandidates } from "@/lib/trade-candidates";
+import { routeError } from "@/lib/platform/route-error";
 
 /** One give line's alternatives (#657) — the copies that answer it exactly, each drawn as the give
  * side already draws a copy, with the collector's own decision about it on this trade.
@@ -35,7 +36,7 @@ export async function GET(
       return NextResponse.json({ error: "Not found" }, { status: 404 });
     }
     return NextResponse.json(read);
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

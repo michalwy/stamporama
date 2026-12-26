@@ -9,6 +9,7 @@ import { readGoalFilterParams } from "@/lib/collecting-goal-mark-rules";
 import { tagFilterFromParams } from "@/lib/tag-filter";
 import { parseSearchFields, readListSearchParams, SEARCH_FIELDS_PARAM } from "@/lib/search-fields";
 import { STAMP_SEARCH_FIELD_KEYS } from "@/lib/stamp-search-fields";
+import { routeError } from "@/lib/platform/route-error";
 
 export async function GET(
   request: NextRequest,
@@ -53,7 +54,7 @@ export async function GET(
       gap: readGapFilter(sp.get(GAP_PARAM)),
     });
     return NextResponse.json({ years });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

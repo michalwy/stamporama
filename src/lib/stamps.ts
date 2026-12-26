@@ -57,6 +57,7 @@ import { parseStampNoSearch } from "./quick-jump";
 import type { StampSearchField } from "./stamp-search-fields";
 import type { Prisma } from "@/generated/prisma/client";
 import { catalogVendorSearched, catalogVendorWhere } from "./catalog-search-scope";
+import { NotFoundError } from "./platform/not-found";
 
 // A stamp's writes and the reads that need only the catalogue. The list read models — the Stamps
 // list's rows, facets and counts, a stamp's relatives, the quick catalogue-price dialog's context —
@@ -78,7 +79,7 @@ export async function assertStampInCollection(
     where: { id: stampId, collectionId },
     select: { id: true },
   });
-  if (!stamp) throw new Error("Stamp not found.");
+  if (!stamp) throw new NotFoundError("Stamp not found.");
 }
 
 /** {@link assertCollectionOwner} and {@link assertStampInCollection}, in one transaction. */
@@ -1053,7 +1054,7 @@ async function readBulkQuickCatalogPrices(
       },
     },
   });
-  if (stamps.length === 0) throw new Error("Stamp not found.");
+  if (stamps.length === 0) throw new NotFoundError("Stamp not found.");
 
   /** The stamp's primary (or only) area link — the one every other read resolves catalogs on. */
   const linkOf = (stampId: string) => {
@@ -1296,18 +1297,18 @@ export async function quickSetCatalogPrices(
       throw new Error("Enter at least one catalog value.");
     }
     const stamp = await tx.stamp.findFirst({ where: { id: stampId, collectionId }, select: { id: true } });
-    if (!stamp) throw new Error("Stamp not found.");
+    if (!stamp) throw new NotFoundError("Stamp not found.");
     const cond = await tx.stampCondition.findFirst({
       where: { id: conditionId, collectionId },
       select: { id: true },
     });
-    if (!cond) throw new Error("Condition not found in this collection.");
+    if (!cond) throw new NotFoundError("Condition not found in this collection.");
     if (certificateStatusId) {
       const cert = await tx.certificateStatus.findFirst({
         where: { id: certificateStatusId, collectionId },
         select: { id: true },
       });
-      if (!cert) throw new Error("Certificate status not found in this collection.");
+      if (!cert) throw new NotFoundError("Certificate status not found in this collection.");
     }
 
     for (const entry of entries) {
@@ -1321,7 +1322,7 @@ export async function quickSetCatalogPrices(
           catalogEditions: { select: { id: true }, orderBy: { year: "desc" }, take: 1 },
         },
       });
-      if (!catalog) throw new Error("Catalog not found in this collection.");
+      if (!catalog) throw new NotFoundError("Catalog not found in this collection.");
       const edition = catalog.catalogEditions[0];
       if (!edition) throw new Error("That catalog has no editions yet.");
       const value = priceCellWrite(entry.amount);

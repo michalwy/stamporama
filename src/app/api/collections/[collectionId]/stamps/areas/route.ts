@@ -10,6 +10,7 @@ import { readGoalFilterParams } from "@/lib/collecting-goal-mark-rules";
 import { tagFilterFromParams } from "@/lib/tag-filter";
 import { parseSearchFields, readListSearchParams, SEARCH_FIELDS_PARAM } from "@/lib/search-fields";
 import { STAMP_SEARCH_FIELD_KEYS } from "@/lib/stamp-search-fields";
+import { routeError } from "@/lib/platform/route-error";
 
 /** The area rail's counts (#843) — the mirror of `../years`: same filters, except that this one
  *  keeps `year` and drops the area selection, so each row says what selecting it would list. */
@@ -55,7 +56,7 @@ export async function GET(
       gap: readGapFilter(sp.get(GAP_PARAM)),
     });
     return NextResponse.json({ areas });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

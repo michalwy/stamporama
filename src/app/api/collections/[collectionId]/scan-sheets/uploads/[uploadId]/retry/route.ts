@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { ScanAuthError, ScanValidationError } from "@/lib/scan-sheets";
+import { ScanValidationError } from "@/lib/scan-sheets";
 import { retryScanUpload } from "@/lib/scan-uploads";
 import { kickScanUploadWorker } from "@/lib/scan-upload-worker";
+import { routeError } from "@/lib/platform/route-error";
 
 /**
  * Prepare a scan again after its preparation failed (#1567) — from the parts already on the server,
@@ -24,12 +25,9 @@ export async function POST(
     kickScanUploadWorker();
     return NextResponse.json(progress, { status: 202 });
   } catch (err) {
-    if (err instanceof ScanAuthError) {
-      return NextResponse.json({ error: "Not found" }, { status: 404 });
-    }
     if (err instanceof ScanValidationError) {
       return NextResponse.json({ error: err.message }, { status: 409 });
     }
-    return NextResponse.json({ error: "Failed to try the scan again." }, { status: 500 });
+    return routeError(err, { message: "Failed to try the scan again." });
   }
 }

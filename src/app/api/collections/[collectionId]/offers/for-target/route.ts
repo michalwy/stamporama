@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { listOffersForTarget, type OfferLookupTarget } from "@/lib/offers/list";
+import { routeError } from "@/lib/platform/route-error";
 
 // Every offer referencing a copy of one target — a copy, a stamp, an issue (#276, #349) or one of
 // its checklists (#1520) — across all platforms and all states, for the read-only "View offers"
@@ -41,7 +42,7 @@ export async function GET(
   try {
     const items = await listOffersForTarget(session.user.id, collectionId, target);
     return NextResponse.json({ items });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

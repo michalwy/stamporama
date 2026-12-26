@@ -26,6 +26,7 @@ import {
   type AlbumChapterView,
   type AlbumChaptersView,
 } from "./album-chapter-rules";
+import { NotFoundError } from "./platform/not-found";
 
 export type { AlbumChapterView, AlbumChaptersView };
 
@@ -117,7 +118,7 @@ export async function getAlbumChapters(
 /** The album, authorized, with its chapters as they stand. */
 async function ownedChapters(ownerId: string, collectionId: string, albumId: string) {
   const album = await getAlbum(ownerId, collectionId, albumId);
-  if (!album) throw new Error("Album not found.");
+  if (!album) throw new NotFoundError("Album not found.");
   return { album, chapters: await loadAlbumChapters(collectionId, albumId) };
 }
 

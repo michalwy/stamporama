@@ -10,6 +10,7 @@ import {
 import { isTagColor, type TagColor } from "./tag-colors";
 import { DEFAULT_ISSUE_FORMATS, type StampIssueFormatLabel } from "./stamp-issue-format-defaults";
 import { isColnectOrdinaryStamp, normalizeColnectAttribute } from "./colnect-attributes";
+import { NotFoundError } from "./platform/not-found";
 
 // The issue-format dictionary (#2439) — the form a stamp was issued in: souvenir sheet, miniature
 // sheet, tête-bêche, booklet pane. Same shape and lifecycle as `stamp-formats.ts` (seeded on
@@ -75,7 +76,7 @@ async function assertIssueFormat(
     where: { id: issueFormatId, collectionId },
     select: { id: true },
   });
-  if (!row) throw new Error("Issue format not found.");
+  if (!row) throw new NotFoundError("Issue format not found.");
 }
 
 /** An issue format a stamp of this collection can carry: this collection's. Null — an ordinary
@@ -89,7 +90,7 @@ export async function assertIssueFormatInCollection(
     where: { id: issueFormatId, collectionId },
     select: { id: true },
   });
-  if (!row) throw new Error("Issue format not found in this collection.");
+  if (!row) throw new NotFoundError("Issue format not found in this collection.");
 }
 
 /** Seeds the starting issue formats into a freshly created collection, inside its creation

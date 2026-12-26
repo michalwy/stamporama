@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { readProposalPhotos } from "@/lib/proposal-handout";
+import { routeError } from "@/lib/platform/route-error";
 
 // A proposal's lots' photos as its screen shows them (#2288): each lot's upload set, in lot order,
 // under the names the archive gives them. Reading them hands nothing out.
@@ -17,7 +18,7 @@ export async function GET(
   const { collectionId, proposalId } = await params;
   try {
     return NextResponse.json({ lots: await readProposalPhotos(session.user.id, collectionId, proposalId) });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

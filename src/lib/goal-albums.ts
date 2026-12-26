@@ -3,6 +3,7 @@ import { collectionDb } from "./db-handles";
 import { readGoalAlbumRows, type GoalAlbumRow } from "./album-goal";
 import { albumPlanOverview, planAlbum } from "./album-plan";
 import { goalFilterPositions } from "./collecting-goal-reads";
+import { NotFoundError } from "./platform/not-found";
 
 // The **Albums** card of a goal's page (#3263): the albums made from the goal, what each is waiting
 // for, and the goal's stamps that are in none of them.
@@ -23,8 +24,8 @@ async function assertGoalOwner(ownerId: string, collectionId: string, goalId: st
     where: { id: goalId, collectionId },
     select: { collection: { select: { ownerId: true } } },
   });
-  if (!goal) throw new Error("Collecting goal not found.");
-  if (goal.collection.ownerId !== ownerId) throw new Error("Collection not found or access denied.");
+  if (!goal) throw new NotFoundError("Collecting goal not found.");
+  if (goal.collection.ownerId !== ownerId) throw new NotFoundError("Collection not found or access denied.");
 }
 
 /** What the goal page's Albums card shows before any sheet is planned. */

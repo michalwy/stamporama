@@ -9,6 +9,7 @@ import {
 } from "@/lib/auction-rules";
 import { ALLEGRO_PLATFORM_MODULE } from "@/lib/platform-modules";
 import { aiActionsAvailable } from "@/lib/ai-suggestions/structured-call";
+import { routeError } from "@/lib/platform/route-error";
 
 // Capture a watched auction from the marketplace page it is listed on (#355, #742).
 //
@@ -105,6 +106,6 @@ export async function POST(
     if (e instanceof AuctionActionBlockedError) {
       return NextResponse.json({ error: e.message, reason: e.reason }, { status: 409 });
     }
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+    return routeError(e);
   }
 }

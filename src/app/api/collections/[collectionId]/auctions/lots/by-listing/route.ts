@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveCollectionOwner } from "@/lib/route-auth";
 import { findLotsForListings } from "@/lib/auctions";
+import { routeError } from "@/lib/platform/route-error";
 
 // "Which of these listings am I already tracking as auction lots?" (#575) — the buying-side twin of
 // `…/offers/by-listing` (#466), and the one question a marketplace page cannot answer about itself.
@@ -35,7 +36,7 @@ export async function GET(
   try {
     const matches = await findLotsForListings(ownerId, collectionId, platformOfferIds);
     return NextResponse.json({ matches });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

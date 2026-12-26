@@ -3,6 +3,7 @@ import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
 import { collectionDb } from "./db-handles";
 import { settleSupplies } from "./supply-settlement";
+import { NotFoundError } from "./platform/not-found";
 
 // Packing supplies taken out of stock **without a sale** (#1900, ADR-0068 §9) — transport cards the
 // collector keeps stamps in at home. Stock would otherwise drift above what is really on hand.
@@ -62,7 +63,7 @@ async function assertSupplyInCollection(collectionId: string, supplyId: string):
     where: { id: supplyId, collectionId },
     select: { id: true },
   });
-  if (!supply) throw new Error("Packing supply not found in this collection.");
+  if (!supply) throw new NotFoundError("Packing supply not found in this collection.");
 }
 
 /** The use this call is about, proved to be this collection's and the caller's. */
@@ -76,7 +77,7 @@ async function assertUse(
     select: { supplyId: true, collection: { select: { ownerId: true } } },
   });
   if (!use || use.collection.ownerId !== ownerId) {
-    throw new Error("Supply use not found or access denied.");
+    throw new NotFoundError("Supply use not found or access denied.");
   }
   return { supplyId: use.supplyId };
 }

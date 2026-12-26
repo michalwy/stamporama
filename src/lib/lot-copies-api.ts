@@ -7,6 +7,7 @@ import { hasPurchaseArrived } from "./purchase-status";
 import { CONFIRMED_API_REVIEW, nextApiReview } from "./auction-review";
 import type { CopyReviewField } from "./copy-review";
 import type { ArrivingCopy } from "./arriving-copy";
+import { NotFoundError } from "./platform/not-found";
 
 // The copies of a purchase lot, as the agent API writes them (#2551) — and the collector's *Confirm*
 // that takes its marker off.
@@ -63,7 +64,7 @@ interface LotGuard {
 }
 
 function refuseLot(lot: LotGuard): void {
-  if (lot.purchaseKind !== "purchase") throw new Error("Lot not found or access denied.");
+  if (lot.purchaseKind !== "purchase") throw new NotFoundError("Lot not found or access denied.");
   if (lot.fromTrade) throw new LotCopyRefusedError(TRADE_ORDER);
   if (lot.status !== "open") throw new LotCopyRefusedError(CLOSED_LOT);
 }
@@ -81,7 +82,7 @@ async function loadLotGuard(
       purchase: { select: { kind: true, status: true, tradeId: true } },
     },
   });
-  if (!lot) throw new Error("Lot not found or access denied.");
+  if (!lot) throw new NotFoundError("Lot not found or access denied.");
   return {
     purchaseId: lot.purchaseId,
     status: lot.status,
@@ -141,7 +142,7 @@ async function loadCopyGuard(ownerId: string, collectionId: string, itemId: stri
       apiReviewFields: true,
     },
   });
-  if (!item || !item.lotId) throw new Error("Copy not found or access denied.");
+  if (!item || !item.lotId) throw new NotFoundError("Copy not found or access denied.");
   const lot = await loadLotGuard(ownerId, collectionId, item.lotId);
   refuseLot(lot);
   if (item.deliveryState !== "ordered") throw new LotCopyRefusedError(NOT_ORDERED(item.deliveryState));

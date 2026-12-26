@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveCollectionOwner } from "@/lib/route-auth";
 import { ColnectOrderError, recordColnectBuyerRating } from "@/lib/colnect-order";
+import { routeError } from "@/lib/platform/route-error";
 
 // Record the rating the collector gave a Colnect transaction's buyer (#2788).
 //
@@ -43,6 +44,6 @@ export async function POST(
     if (e instanceof ColnectOrderError) {
       return NextResponse.json({ error: e.message }, { status: 409 });
     }
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+    return routeError(e);
   }
 }

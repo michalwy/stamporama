@@ -20,6 +20,7 @@ import { isUnknownVariantStamp, VARIANT_FLAG_SELECT } from "./variant-classifica
 import { onlySettledLots, type SettledConditionLot } from "./auction-line-condition";
 import { observationInput, readObservationRows, type ObservationRow } from "./price-observations";
 import type { PriceBasis } from "./price-observation";
+import { NotFoundError } from "./platform/not-found";
 
 // **What a stamp fetches, read out of the lots already recorded** (#456; ADR-0022 §7) — and out of
 // the exact price observations recorded from other people's auctions (#1633; ADR-0063), which are
@@ -170,7 +171,7 @@ async function assertOwnedStamp(ownerId: string, collectionId: string, stampId: 
     where: { id: stampId, collectionId, collection: { ownerId } },
     select: { id: true },
   });
-  if (!stamp) throw new Error("Stamp not found");
+  if (!stamp) throw new NotFoundError("Stamp not found");
 }
 
 const MARKET_LOT_SELECT = {
@@ -699,7 +700,7 @@ export async function getChecklistMarketValue(
     where: { id: checklistId, collectionId },
     select: { name: true },
   });
-  if (!checklist) throw new Error("Checklist not found.");
+  if (!checklist) throw new NotFoundError("Checklist not found.");
 
   const members = await collectionDb(collectionId).checklistStamp.findMany({
     where: { checklistId, ...COUNTING_CHECKLIST_MEMBER },

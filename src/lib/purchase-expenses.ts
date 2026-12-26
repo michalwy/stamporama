@@ -4,6 +4,7 @@ import { collectionDb } from "./db-handles";
 import { roundAmount } from "./decimal-input";
 import { isOpeningBalance } from "./purchase-kind";
 import type { PurchaseExpenseData } from "./purchases";
+import { NotFoundError } from "./platform/not-found";
 
 // A purchase's **non-inventory** lines (ADR-0009 §1) — a magnifier, a catalogue, a stockbook bought
 // in the same parcel: a label and a price, absorbing their share of the shipping so the stamps are
@@ -34,7 +35,7 @@ async function assertPurchase(
     select: { kind: true, collection: { select: { ownerId: true } } },
   });
   if (!purchase || purchase.collection.ownerId !== ownerId) {
-    throw new Error("Purchase not found or access denied.");
+    throw new NotFoundError("Purchase not found or access denied.");
   }
   if (isOpeningBalance(purchase)) {
     throw new Error("An opening balance has no expenses: nothing was paid for it.");
@@ -52,7 +53,7 @@ async function assertExpense(
     select: { purchase: { select: { collection: { select: { ownerId: true } } } } },
   });
   if (!expense || expense.purchase.collection.ownerId !== ownerId) {
-    throw new Error("Expense not found or access denied.");
+    throw new NotFoundError("Expense not found or access denied.");
   }
 }
 
@@ -83,7 +84,7 @@ export async function listPurchaseExpenses(
     select: { collection: { select: { ownerId: true } } },
   });
   if (!purchase || purchase.collection.ownerId !== ownerId) {
-    throw new Error("Purchase not found or access denied.");
+    throw new NotFoundError("Purchase not found or access denied.");
   }
   const rows = await collectionDb(collectionId).purchaseExpense.findMany({
     where: { purchaseId },

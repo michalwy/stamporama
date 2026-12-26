@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { getStampMarketValues } from "@/lib/market-values";
+import { routeError } from "@/lib/platform/route-error";
 
 // What the market paid for a stamp, per `condition × certificate × format` key that has evidence
 // (#456; ADR-0022 §7). Computed on demand from the closed lots already recorded — nothing is
@@ -30,7 +31,7 @@ export async function GET(
   try {
     const byStamp = await getStampMarketValues(session.user.id, collectionId, stampIds);
     return NextResponse.json({ values: Object.fromEntries(byStamp) });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

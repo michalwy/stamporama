@@ -9,6 +9,7 @@ import {
   type TranslationValueMap,
   syncEntityTranslations,
 } from "./translations";
+import { NotFoundError } from "./platform/not-found";
 
 // Writing **one** translated field of **one** entity, outside that entity's own form (#299/#300).
 //
@@ -367,7 +368,7 @@ export async function saveEntityTranslation(
     select: { ownerId: true, defaultLanguage: true },
   });
   if (!collection || collection.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
+    throw new NotFoundError("Collection not found or access denied.");
   }
   if (language === normalizeLanguage(collection.defaultLanguage)) {
     throw new Error("That is the collection's default language — edit the entity's own text.");
@@ -375,7 +376,7 @@ export async function saveEntityTranslation(
   await collectionDb(collectionId).$transaction(async (tx) => {
     const entity = await loadEntity(tx, write.entityType, write.entityId, language);
     if (!entity || entity.collectionId !== collectionId) {
-      throw new Error("Entity not found or access denied.");
+      throw new NotFoundError("Entity not found or access denied.");
     }
     // Every field of the language, so the all-blank-deletes rule sees the whole row: the target
     // field as typed, its siblings as stored.

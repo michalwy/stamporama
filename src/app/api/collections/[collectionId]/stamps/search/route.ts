@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { searchStampsForPicker } from "@/lib/stamps";
 import { readSearchParam } from "@/lib/text-input";
 import { CATALOG_SCOPE_PARAM, parseCatalogScope } from "@/lib/catalog-search-scope";
+import { routeError } from "@/lib/platform/route-error";
 
 export async function GET(
   request: NextRequest,
@@ -22,7 +23,7 @@ export async function GET(
   try {
     const items = await searchStampsForPicker(session.user.id, collectionId, query, { catalogScope });
     return NextResponse.json({ items });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

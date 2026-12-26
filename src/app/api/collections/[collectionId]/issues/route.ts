@@ -5,6 +5,7 @@ import { listIssuesPaginated } from "@/lib/shell/issue-reads";
 import { type IssueSortBy } from "@/lib/issues";
 import { readIssueListScopeParams } from "@/lib/issue-list-params";
 import { readIncludeSpecialised } from "@/lib/specialised-checklists-preference";
+import { routeError } from "@/lib/platform/route-error";
 
 const VALID_SORT_BY = new Set<IssueSortBy>(["year", "name", "catalogNumber"]);
 const VALID_SORT_DIR = new Set(["asc", "desc"]);
@@ -43,7 +44,7 @@ export async function GET(
       includeSpecialised: await readIncludeSpecialised(collectionId),
     });
     return NextResponse.json(result);
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

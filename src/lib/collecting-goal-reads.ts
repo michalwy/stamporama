@@ -67,6 +67,7 @@ import { buildDescendantMap, getCollectionBaseCurrency, safeRateMap } from "./pr
 import { closeMootReplacements } from "./replacements";
 import { getBulkQuickCatalogPriceContext } from "./stamps";
 import { childIsVariant, VARIANT_FLAG_SELECT } from "./variant-classification";
+import { NotFoundError } from "./platform/not-found";
 
 // What the collecting goals say about stamps and copies (#3124; ADR-0087 §5–§8) — the reads. Nothing
 // here is stored: every answer is worked out from the goals as they stand, the checklists as they
@@ -1110,7 +1111,7 @@ function goalHoldsCopy(goal: LoadedGoal, answers: GoalAnswers, stampId: string, 
 
 async function loadOwnedGoal(ownerId: string, collectionId: string, goalId: string): Promise<LoadedGoal> {
   const [goal] = await loadGoalsOf(ownerId, collectionId, { goalIds: [goalId], includePaused: true });
-  if (!goal) throw new Error("Collecting goal not found.");
+  if (!goal) throw new NotFoundError("Collecting goal not found.");
   return goal;
 }
 

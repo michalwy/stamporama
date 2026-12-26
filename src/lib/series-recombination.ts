@@ -50,6 +50,7 @@ import {
   type SeriesCriteria,
   type SeriesPicks,
 } from "./series-recombination-rules";
+import { NotFoundError } from "./platform/not-found";
 
 // The server half of the series-recombination screen (#1210; #754's design). Every rule the collector
 // could describe — what counts as offered singly, what complete means, how many offers would change —
@@ -216,7 +217,7 @@ async function readRecombinationPool(
     where: { id: platformId, collectionId },
     select: { name: true },
   });
-  if (!platform) throw new Error("Platform not found.");
+  if (!platform) throw new NotFoundError("Platform not found.");
 
   const [availableRows, platformSets] = await Promise.all([
     buildItemFilterWhere(collectionId, {
@@ -422,7 +423,7 @@ export async function composeSeriesOffer(
     where: { id: input.checklistId, collectionId },
     select: { stamps: { where: COUNTING_CHECKLIST_MEMBER, select: { stampId: true }, orderBy: { sortOrder: "asc" } } },
   });
-  if (!checklist) throw new Error("Series not found.");
+  if (!checklist) throw new NotFoundError("Series not found.");
 
   // Exactly the card's copies (#1265): another combination's copy never fills a slot here, even one
   // the same checklist would take under different settings.

@@ -32,6 +32,7 @@ import { settleSupplies } from "./supply-settlement";
 import { normalizePurchaseNote } from "./purchase-note";
 import type { PhonePurchaseInput } from "./phone-purchase-rules";
 import { logError } from "./platform/server-log";
+import { NotFoundError } from "./platform/not-found";
 
 // Server-side domain logic for purchase records (ADR-0009, #120). A `Purchase` is one
 // acquisition event: an optional supplier (`Contact`), a date, a single transaction
@@ -65,7 +66,7 @@ async function assertPurchaseOwner(
     },
   });
   if (!purchase || purchase.collection.ownerId !== ownerId) {
-    throw new Error("Purchase not found or access denied.");
+    throw new NotFoundError("Purchase not found or access denied.");
   }
   return {
     baseCurrency: purchase.collection.baseCurrency,
@@ -957,7 +958,7 @@ export async function getLotReturn(
     },
   });
   if (!lot || lot.purchase.collection.ownerId !== ownerId) {
-    throw new Error("Lot not found or access denied.");
+    throw new NotFoundError("Lot not found or access denied.");
   }
   const { baseCurrency } = lot.purchase.collection;
   return returnOverCopies(collectionId, baseCurrency, { lotId }, returnBasisOf(lot.purchase.kind));

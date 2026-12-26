@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { getDashboardSection } from "@/lib/dashboard";
 import { isDashboardSectionId } from "@/lib/dashboard-rules";
+import { routeError } from "@/lib/platform/route-error";
 
 // One section of the operational Dashboard (#1808). One route per section, so each section loads —
 // and shows its skeleton — on its own, the Overview's pattern (#649); the section is a path segment
@@ -23,7 +24,7 @@ export async function GET(
 
   try {
     return NextResponse.json(await getDashboardSection(session.user.id, collectionId, section));
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

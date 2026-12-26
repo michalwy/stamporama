@@ -4,6 +4,8 @@ import { auth } from "@/lib/auth";
 import { getSheetForServing } from "@/lib/scan-sheets";
 import { getStorage, sheetVariantKey, toWebStream } from "@/lib/storage";
 import type { SheetVariant } from "@/lib/storage";
+import { routeError } from "@/lib/platform/route-error";
+import { missingFileAsNotFound } from "@/lib/storage/missing-file";
 
 const VALID_VARIANTS = new Set<SheetVariant>(["original", "view"]);
 
@@ -61,8 +63,8 @@ export async function GET(
   let resolved;
   try {
     resolved = await storage.resolveUrl(key, sheet.mime);
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(missingFileAsNotFound(error));
   }
 
   if (resolved.kind === "redirect") {

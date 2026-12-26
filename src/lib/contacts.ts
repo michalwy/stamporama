@@ -11,6 +11,7 @@ import { normalizeMarketCode } from "./market-anchoring";
 import { mergedContactDetails } from "./contact-merge-rules";
 import { conversationAttachmentRefs, deleteConversationAttachmentBytes } from "./conversation-attachments";
 import { findOrCreateContactTx } from "./contacts/contact-writes";
+import { NotFoundError } from "./platform/not-found";
 
 // Server-side domain logic for the per-collection Contact address book (ADR-0008,
 // #107). A Contact is a person or firm the collector deals with — sellers, buyers, exchange
@@ -33,7 +34,7 @@ async function assertContactOwner(
     select: { collection: { select: { ownerId: true } } },
   });
   if (!contact || contact.collection.ownerId !== ownerId) {
-    throw new Error("Contact not found or access denied.");
+    throw new NotFoundError("Contact not found or access denied.");
   }
 }
 

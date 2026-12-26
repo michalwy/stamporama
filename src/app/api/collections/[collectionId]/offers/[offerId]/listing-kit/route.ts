@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveCollectionOwner } from "@/lib/route-auth";
 import { getOfferListingKit } from "@/lib/listing-kit";
+import { routeError } from "@/lib/platform/route-error";
+import { OfferPhotoGenerationError } from "@/lib/offer-photo-generation";
 
 // The offer's listing kit (#405, part of #155): everything one offer wants filled into a marketplace
 // sale form, in a single read-only call — catalog item-IDs, graded conditions, quantity, price, the
@@ -30,8 +32,12 @@ export async function GET(
   let kit;
   try {
     kit = await getOfferListingKit(ownerId, collectionId, offerId, mode);
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    // "Offer not found." in the words of the photo generator, as its archives answer it.
+    if (error instanceof OfferPhotoGenerationError) {
+      return NextResponse.json({ error: error.message }, { status: 404 });
+    }
+    return routeError(error);
   }
   if (!kit) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });

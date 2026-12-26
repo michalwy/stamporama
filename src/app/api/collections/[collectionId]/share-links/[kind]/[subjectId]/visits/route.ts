@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { readShareLinkHistory } from "@/lib/share-link-visits";
 import { isShareLinkKind } from "@/lib/share-link-visit-rules";
+import { routeError } from "@/lib/platform/route-error";
 
 // A share link's visit history (#2557) as the link's dialog reads it: every link the post, offer,
 // proposal, sale or trade has had that still has something to show, each with its visits newest
@@ -20,7 +21,7 @@ export async function GET(
   if (!isShareLinkKind(kind)) return NextResponse.json({ error: "Not found" }, { status: 404 });
   try {
     return NextResponse.json(await readShareLinkHistory(session.user.id, collectionId, kind, subjectId));
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

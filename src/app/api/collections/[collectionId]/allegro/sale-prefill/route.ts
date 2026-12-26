@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { getAllegroOrderSalePrefill, AllegroSaleError } from "@/lib/allegro-sale";
+import { routeError } from "@/lib/platform/route-error";
 
 // What a `Sale` created from one synced Allegro order would be (#463) — everything the worklist's
 // **Record sale from order** flow opens on.
@@ -36,6 +37,6 @@ export async function GET(
     if (err instanceof AllegroSaleError) {
       return NextResponse.json({ error: err.message }, { status: 404 });
     }
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+    return routeError(err);
   }
 }

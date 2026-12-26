@@ -27,6 +27,7 @@ import {
 import type { MarketObservationInput } from "./market-value";
 import { resultMarket, type AnchoringResolver, type MarketCode } from "./market-anchoring";
 import { getCollectionHomeMarket, loadAnchoring } from "./market-anchorings";
+import { NotFoundError } from "./platform/not-found";
 
 // **Realised prices from other people's auctions** (#1633; ADR-0063) — recorded, corrected, deleted
 // and read back. The rules about what an observation *means* are in the pure `price-observation.ts`;
@@ -302,7 +303,7 @@ async function assertOwnedStamp(ownerId: string, collectionId: string, stampId: 
       where: { id: stampId, collectionId },
       select: { id: true },
     });
-    if (!stamp) throw new Error("Stamp not found");
+    if (!stamp) throw new NotFoundError("Stamp not found");
   });
 }
 
@@ -321,7 +322,7 @@ export async function getStampPriceObservations(
       where: { id: stampId, collectionId },
       select: { ...VARIANT_FLAG_SELECT, variants: { select: VARIANT_FLAG_SELECT } },
     });
-    if (!stamp) throw new Error("Stamp not found");
+    if (!stamp) throw new NotFoundError("Stamp not found");
     return {
       stamp,
       rows: await tx.priceObservation.findMany({

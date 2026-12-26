@@ -6,6 +6,7 @@ import { isOfferState } from "@/lib/offer-rules";
 import { parseSearchFields, readListSearchParams, SEARCH_FIELDS_PARAM } from "@/lib/search-fields";
 import { CATALOG_SCOPE_PARAM, parseCatalogScope } from "@/lib/catalog-search-scope";
 import { OFFER_SEARCH_FIELD_KEYS } from "@/lib/offer-search-fields";
+import { routeError } from "@/lib/platform/route-error";
 
 // Faceted counts for the offer list's filter controls (#332). Takes the same params as the list
 // route: each count ignores its own dimension and respects the rest.
@@ -38,7 +39,7 @@ export async function GET(
       includeClosed: sp.get("includeClosed") === "1",
     });
     return NextResponse.json(counts);
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

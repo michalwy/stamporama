@@ -2,6 +2,7 @@ import "server-only";
 import type { DbTransaction } from "./db";
 import { personDb, unlessClosed } from "./db-handles";
 import { currentRequest } from "./platform/request-scope";
+import { NotFoundError } from "./platform/not-found";
 
 // **Whose a collection is** (#3564): the one place that answers it. Every function that takes a
 // collection's id from outside still asks, and a page made of forty such functions asks forty times;
@@ -66,6 +67,6 @@ export async function assertCollectionOwner(
   tx?: DbTransaction
 ): Promise<OwnedCollection> {
   const owned = await ownedCollection(ownerId, collectionId, tx);
-  if (!owned) throw new Error("Collection not found or access denied.");
+  if (!owned) throw new NotFoundError("Collection not found or access denied.");
   return owned;
 }

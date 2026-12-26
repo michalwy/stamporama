@@ -5,6 +5,7 @@ import { listTradesPaginated, type TradeSortBy } from "@/lib/trades";
 import { isTradeShippingStage, isTradeStatus } from "@/lib/trade-rules";
 import { parseEntityNoSearch } from "@/lib/quick-jump";
 import { readSearchParam } from "@/lib/text-input";
+import { routeError } from "@/lib/platform/route-error";
 
 const VALID_SORT_BY = new Set<TradeSortBy>(["createdAt", "tradeNo"]);
 const VALID_SORT_DIR = new Set(["asc", "desc"]);
@@ -59,7 +60,7 @@ export async function GET(
       pageSize: 50,
     });
     return NextResponse.json(result);
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

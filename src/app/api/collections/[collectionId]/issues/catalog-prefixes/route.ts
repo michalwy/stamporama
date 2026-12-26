@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { getIssueCatalogPrefixes } from "@/lib/issue-prefix";
+import { routeError } from "@/lib/platform/route-error";
 
 /**
  * Every per-issue catalog prefix override in the collection (#377), unpaginated. Every list screen
@@ -23,7 +24,7 @@ export async function GET(
   try {
     const prefixes = await getIssueCatalogPrefixes(session.user.id, collectionId);
     return NextResponse.json({ prefixes });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

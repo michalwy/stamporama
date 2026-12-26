@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { getPurchaseReturn } from "@/lib/purchases";
+import { routeError } from "@/lib/platform/route-error";
 
 /** What this order cost and what selling its copies has brought back so far (#559). The
  * `collectionId` in the path is the route's scope; ownership is asserted against the purchase
@@ -18,7 +19,7 @@ export async function GET(
   const { collectionId, purchaseId } = await params;
   try {
     return NextResponse.json(await getPurchaseReturn(session.user.id, collectionId, purchaseId));
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

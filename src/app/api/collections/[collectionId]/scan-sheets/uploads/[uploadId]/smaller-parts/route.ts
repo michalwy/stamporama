@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { ScanAuthError } from "@/lib/scan-sheets";
 import { sendInSmallerParts } from "@/lib/scan-uploads";
+import { routeError } from "@/lib/platform/route-error";
 
 /**
  * Send this upload in smaller parts (#3592): its first one did not get past a proxy. Answers how the
@@ -21,9 +21,6 @@ export async function POST(
   try {
     return NextResponse.json(await sendInSmallerParts(session.user.id, collectionId, uploadId));
   } catch (err) {
-    if (err instanceof ScanAuthError) {
-      return NextResponse.json({ error: "Not found" }, { status: 404 });
-    }
-    return NextResponse.json({ error: "Failed to change how the scan is sent." }, { status: 500 });
+    return routeError(err, { message: "Failed to change how the scan is sent." });
   }
 }

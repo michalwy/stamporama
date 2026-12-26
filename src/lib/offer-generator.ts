@@ -56,6 +56,7 @@ import {
   type PlanFingerprint,
   type SkipReason,
 } from "./offer-generator-rules";
+import { NotFoundError } from "./platform/not-found";
 
 // The server half of generating offers in bulk from the Copies list (#1287). Every rule the collector
 // could describe — what a complete set is, what identical means, which existing offer receives sets —
@@ -117,7 +118,7 @@ async function readGeneratorState(
     where: { id: input.platformId, collectionId },
     select: { name: true, platformModule: true },
   });
-  if (!platform) throw new Error("Platform not found.");
+  if (!platform) throw new NotFoundError("Platform not found.");
 
   // What was asked for: the ticked copies as they are, or exactly what the list's filters show.
   const asked =

@@ -94,6 +94,7 @@ import {
   isOfferState,
   normalizeListingType,
 } from "./offer-rules";
+import { NotFoundError } from "./platform/not-found";
 
 // A post in one Facebook group (#1544; ADR-0061 §2, §3) — several lots, or one offer posted alone.
 //
@@ -117,7 +118,7 @@ async function assertPostOwner(
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
   const found = await collectionDb(collectionId).facebookPost.count({ where: { id: postId, collectionId } });
-  if (found === 0) throw new Error("Post not found.");
+  if (found === 0) throw new NotFoundError("Post not found.");
 }
 
 /** The post an offer is a lot of, or null, and the collection to act for: the offers module is told
@@ -130,7 +131,7 @@ async function readOfferPlace(
     where: { id: offerId, collectionId },
     select: { facebookPostId: true },
   });
-  if (!offer) throw new Error("Offer not found or access denied.");
+  if (!offer) throw new NotFoundError("Offer not found or access denied.");
   return offer;
 }
 
@@ -208,7 +209,7 @@ export async function writeFacebookPost(
     where: { id: { in: ids }, collectionId },
     select: POST_CANDIDATE_SELECT,
   });
-  if (rows.length !== ids.length) throw new Error("Offer not found or access denied.");
+  if (rows.length !== ids.length) throw new NotFoundError("Offer not found or access denied.");
   const byId = new Map(rows.map((r) => [r.id, postCandidate(r)]));
   const lots = ids.map((id) => byId.get(id)!);
   const groupId = lots.find((l) => l.facebookGroupId !== null)?.facebookGroupId ?? null;
@@ -275,7 +276,7 @@ export async function addFacebookLots(
       },
     },
   });
-  if (!post) throw new Error("Post not found.");
+  if (!post) throw new NotFoundError("Post not found.");
   await assertCollectionOwner(ownerId, post.collectionId);
   if (hasFacebookPostGoneUp(post.lots)) {
     throw new OfferActionBlockedError(
@@ -289,7 +290,7 @@ export async function addFacebookLots(
     where: { id: { in: ids }, collectionId: post.collectionId },
     select: POST_CANDIDATE_SELECT,
   });
-  if (rows.length !== ids.length) throw new Error("Offer not found or access denied.");
+  if (rows.length !== ids.length) throw new NotFoundError("Offer not found or access denied.");
   const byId = new Map(rows.map((r) => [r.id, postCandidate(r)]));
   const target = {
     postId,
@@ -361,7 +362,7 @@ export async function createEmptyFacebookPost(
     where: { id: values.groupId, platform: { collectionId } },
     select: { archivedAt: true, name: true },
   });
-  if (!group) throw new Error("Group not found.");
+  if (!group) throw new NotFoundError("Group not found.");
   if (group.archivedAt) {
     throw new OfferActionBlockedError("facebook-group", `${group.name} is archived — a new post goes into a group in use.`);
   }
@@ -403,7 +404,7 @@ export async function createFacebookLot(
     where: { id: postId, collectionId },
     select: { collectionId: true, postNo: true, groupId: true, group: { select: { platformId: true } } },
   });
-  if (!post) throw new Error("Post not found.");
+  if (!post) throw new NotFoundError("Post not found.");
   await assertCollectionOwner(ownerId, post.collectionId);
   let lotNo = 0;
   const offerId = await createOffer(
@@ -495,7 +496,7 @@ export async function listFacebookLotCandidates(
       lots: { select: { listingType: true, state: true, facebookPostSnapshot: true } },
     },
   });
-  if (!post) throw new Error("Post not found.");
+  if (!post) throw new NotFoundError("Post not found.");
   await assertCollectionOwner(ownerId, post.collectionId);
   if (hasFacebookPostGoneUp(post.lots)) return [];
   const mixes = await facebookGroupMixesTypes(collectionId, post.groupId);
@@ -547,7 +548,7 @@ export async function getFacebookPostLotsPrepare(
       lots: { select: { id: true, state: true, facebookPostSnapshot: true }, orderBy: { facebookLotNo: "asc" } },
     },
   });
-  if (!post) throw new Error("Post not found.");
+  if (!post) throw new NotFoundError("Post not found.");
   await assertCollectionOwner(ownerId, post.collectionId);
   if (hasFacebookPostGoneUp(post.lots)) return null;
   const rows = await readPrepareOffers(
@@ -1117,7 +1118,7 @@ export async function removeFacebookLot(
     where: { id: offerId, collectionId },
     select: { collectionId: true, facebookGroupId: true, facebookPostId: true },
   });
-  if (!offer) throw new Error("Offer not found or access denied.");
+  if (!offer) throw new NotFoundError("Offer not found or access denied.");
   await assertCollectionOwner(ownerId, offer.collectionId);
   if (!offer.facebookPostId) return;
   const lots = await collectionDb(collectionId).offer.findMany({
@@ -1672,7 +1673,7 @@ export async function withdrawOfferOrPost(
     where: { id: offerId, collectionId },
     select: { collectionId: true, state: true, facebookPostId: true },
   });
-  if (!offer) throw new Error("Offer not found or access denied.");
+  if (!offer) throw new NotFoundError("Offer not found or access denied.");
   if (!offer.facebookPostId) {
     await setOfferState(ownerId, collectionId, offerId, "withdrawn");
     return [offerId];

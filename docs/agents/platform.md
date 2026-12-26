@@ -138,6 +138,23 @@ ADR-0102 (#3674). Off unless the installation sets `STAMPORAMA_TELEMETRY=errors`
   page's pattern of its address (`browser-error-rules.ts`).
 - Sending is never awaited, except for a moment by a worker that ends.
 
+## What a route answers to an error
+
+A route of `src/app/api` that caught an error it does not know returns `routeError(error)`
+(`src/lib/platform/route-error.ts`, #3686). Lint refuses a `catch` there that answers 404 whatever was thrown, or
+500 without a line in the log.
+
+- **Not there is a `NotFoundError`** (`src/lib/platform/not-found.ts`), or an error class that extends it: a
+  record that does not exist, one of another collection, a collection that is not the caller's. The answer is
+  `404 {"error":"Not found"}` for all three, so that nobody learns which it was. Lint refuses a plain `Error` that
+  says "not found", because a route would answer it as a fault.
+- **Everything else is a fault**: one line in the log, a report where they are switched on, and `500` with a fixed
+  sentence. Prisma's own `P2025` is one too: a function says itself that a record is not there.
+- **A refusal is neither.** It has a class of its own, and the route answers it with its sentence before it calls
+  `routeError`.
+- A file goes through `missingFileAsNotFound` (`src/lib/storage/missing-file.ts`) first: one that is missing is
+  not there, and a storage that failed is a fault.
+
 ## Module boundaries
 
 `tests/unit/module-boundary.test.ts` (#3299, ADR-0092) reads the runtime import graph of `src/`

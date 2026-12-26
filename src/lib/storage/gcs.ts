@@ -10,6 +10,7 @@ import type {
   StorageUsage,
   ResolveResult,
 } from "./types";
+import { NotFoundError } from "../platform/not-found";
 
 // GCS storage binding (#138, ADR-0011). The second binding ADR-0011 planned for, purely
 // additive: the same backend-agnostic keys used on the filesystem become GCS object names
@@ -174,7 +175,7 @@ export class GcsStorage implements Storage {
     // warns early if the signing key is missing, since serving depends on signed URLs.
     const [exists] = await this.bucket().exists();
     if (!exists) {
-      throw new Error(
+      throw new NotFoundError(
         `bucket "${requiredBucketName()}" not found or not accessible with the provided credentials`
       );
     }

@@ -3,6 +3,8 @@ import { resolveCollectionOwner } from "@/lib/route-auth";
 import { getAlbumPictureForServing } from "@/lib/album-pictures";
 import { albumDrawingSvg } from "@/lib/album-ornament-svg";
 import { getStorage, toWebStream } from "@/lib/storage";
+import { routeError } from "@/lib/platform/route-error";
+import { missingFileAsNotFound } from "@/lib/storage/missing-file";
 
 // **Serving a library picture** (#1429) — for the page editor's canvas and the picture list.
 //
@@ -44,8 +46,8 @@ export async function GET(
   let object;
   try {
     object = await getStorage(raster.backend).get(raster.key, raster.mime, "delivery");
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(missingFileAsNotFound(error));
   }
   return new Response(toWebStream(object.stream), {
     status: 200,

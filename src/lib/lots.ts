@@ -88,6 +88,7 @@ import { catalogMatchKey } from "./catalog-number";
 import { flattenMemberTree } from "./issue-member-order";
 import { closedLotsMessage, summarizeCopiesMove } from "./copies-move";
 import { setMoveSourceTx, type MoveSource } from "./location-moves";
+import { NotFoundError } from "./platform/not-found";
 
 // Server-side domain logic for the lot intake + open/close lifecycle (ADR-0009 §3/§5,
 // #121). A `PurchaseLot` is a priced inventory line that resolves into `Item`s over
@@ -116,7 +117,7 @@ async function assertLotOwner(
     },
   });
   if (!lot || lot.purchase.collection.ownerId !== ownerId) {
-    throw new Error("Lot not found or access denied.");
+    throw new NotFoundError("Lot not found or access denied.");
   }
   return {
     purchaseId: lot.purchaseId,
@@ -135,7 +136,7 @@ async function assertPurchaseOwner(
     select: { kind: true, collection: { select: { ownerId: true } } },
   });
   if (!purchase || purchase.collection.ownerId !== ownerId) {
-    throw new Error("Purchase not found or access denied.");
+    throw new NotFoundError("Purchase not found or access denied.");
   }
   return { kind: purchase.kind };
 }
@@ -747,7 +748,7 @@ export async function removeLotItem(
       where: { id: itemId, collectionId },
       select: { id: true },
     });
-    if (!item) throw new Error("Copy not found.");
+    if (!item) throw new NotFoundError("Copy not found.");
     return deleteLotCopyTx(tx, itemId);
   });
   // Its photo files go once the delete went through (#3337); a refused delete keeps them.
@@ -1580,7 +1581,7 @@ export async function intakeStamps(
       where: { id: conditionId, collectionId, ...COPY_CONDITION_WHERE },
       select: { id: true },
     });
-    if (!condition) throw new Error("Condition not found in this collection.");
+    if (!condition) throw new NotFoundError("Condition not found in this collection.");
   }
 
   const certificateStatusId = input.certificateStatusId?.trim() || null;
@@ -1589,7 +1590,7 @@ export async function intakeStamps(
       where: { id: certificateStatusId, collectionId },
       select: { id: true },
     });
-    if (!cert) throw new Error("Certificate status not found in this collection.");
+    if (!cert) throw new NotFoundError("Certificate status not found in this collection.");
   }
 
   // The format, when one was named (#573). Null is *single* and needs no row, exactly as a null
@@ -1600,7 +1601,7 @@ export async function intakeStamps(
       where: { id: formatId, collectionId },
       select: { id: true },
     });
-    if (!format) throw new Error("Format not found in this collection.");
+    if (!format) throw new NotFoundError("Format not found in this collection.");
   }
 
   // Storage location is optional at intake; when set it must be an assignable node of this
@@ -1611,7 +1612,7 @@ export async function intakeStamps(
       where: { id: locationId, collectionId },
       select: { assignable: true },
     });
-    if (!location) throw new Error("Location not found in this collection.");
+    if (!location) throw new NotFoundError("Location not found in this collection.");
     if (!location.assignable) {
       throw new Error("This location cannot hold copies. Pick an assignable location.");
     }
@@ -1628,7 +1629,7 @@ export async function intakeStamps(
         stamps: { where: COUNTING_CHECKLIST_MEMBER, select: { stampId: true }, orderBy: [...CHECKLIST_STAMP_ORDER] },
       },
     });
-    if (!checklist) throw new Error("Checklist not found in this collection.");
+    if (!checklist) throw new NotFoundError("Checklist not found in this collection.");
     stampIds = checklist.stamps.map((cs) => cs.stampId);
     if (stampIds.length === 0) {
       throw new Error(`"${checklist.name}" has no stamps on it yet.`);
@@ -1638,7 +1639,7 @@ export async function intakeStamps(
       where: { id: input.stampId, collectionId },
       select: { id: true },
     });
-    if (!stamp) throw new Error("Stamp not found in this collection.");
+    if (!stamp) throw new NotFoundError("Stamp not found in this collection.");
     // Several copies of the one stamp (#596), which is what a card holding a run of one definitive
     // asks for. The list is the stamp repeated rather than a count carried separately, so
     // everything below — the number range, the `createMany`, the copies handed back — keeps
@@ -1835,7 +1836,7 @@ export async function closeLot(
         where: { id: lotId },
         select: { status: true, price: true },
       });
-      if (!lot) throw new Error("Lot not found or access denied.");
+      if (!lot) throw new NotFoundError("Lot not found or access denied.");
       if (lot.status !== "open") {
         throw new Error("This lot was already closed. Refresh and try again.");
       }
@@ -1938,7 +1939,7 @@ async function assertLocationAssignable(collectionId: string, locationId: string
     where: { id: locationId, collectionId },
     select: { assignable: true },
   });
-  if (!location) throw new Error("Location not found in this collection.");
+  if (!location) throw new NotFoundError("Location not found in this collection.");
   if (!location.assignable) {
     throw new Error("This location cannot hold copies. Pick an assignable location.");
   }
@@ -1991,21 +1992,21 @@ async function assertVariantDictionaries(
       where: { id: changes.conditionId, collectionId, ...COPY_CONDITION_WHERE },
       select: { id: true },
     });
-    if (!condition) throw new Error("Condition not found in this collection.");
+    if (!condition) throw new NotFoundError("Condition not found in this collection.");
   }
   if (changes.certificateStatusId) {
     const cert = await collectionDb(collectionId).certificateStatus.findFirst({
       where: { id: changes.certificateStatusId, collectionId },
       select: { id: true },
     });
-    if (!cert) throw new Error("Certificate status not found in this collection.");
+    if (!cert) throw new NotFoundError("Certificate status not found in this collection.");
   }
   if (changes.formatId) {
     const format = await collectionDb(collectionId).stampFormat.findFirst({
       where: { id: changes.formatId, collectionId },
       select: { id: true },
     });
-    if (!format) throw new Error("Format not found in this collection.");
+    if (!format) throw new NotFoundError("Format not found in this collection.");
   }
 }
 
@@ -2087,7 +2088,7 @@ export async function bulkUpdateLotItems(
     select: { lotId: true, collection: { select: { ownerId: true } } },
   });
   if (rows.length !== ids.length || rows.some((r) => r.collection.ownerId !== ownerId)) {
-    throw new Error("One or more copies were not found or access denied.");
+    throw new NotFoundError("One or more copies were not found or access denied.");
   }
 
   if (changes.locationId) await assertLocationAssignable(collectionId, changes.locationId);

@@ -16,6 +16,7 @@ import {
   type DraftReply,
   type MessageTranslation,
 } from "./buyer-message-rules";
+import { NotFoundError } from "../platform/not-found";
 
 // Translating a buyer's message and drafting a reply (#3269; ADR-0089 §10; the owner, 2026-12-15:
 // buyer message text may go to Anthropic, without names or addresses). Only the words of the log's
@@ -32,7 +33,7 @@ async function buyerEntry(ownerId: string, collectionId: string, entryId: string
     where: { id: entryId, collectionId, collection: { ownerId } },
     select: { ...ENTRY_WORDS, collection: { select: { defaultLanguage: true } } },
   });
-  if (!entry) throw new Error("Entry not found or access denied.");
+  if (!entry) throw new NotFoundError("Entry not found or access denied.");
   if (entry.direction !== "from_buyer") throw new Error("Only a message from the buyer can be translated or answered.");
   return entry;
 }

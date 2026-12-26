@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { readOfferCoverWalk } from "@/lib/offer-photo-generation";
+import { readOfferCoverWalk, OfferPhotoGenerationError } from "@/lib/offer-photo-generation";
+import { routeError } from "@/lib/platform/route-error";
 
 // The copy photos an offer's images are made from, with their covers (#1665) — what the cover walk
 // goes through. A route handler like the photo plan beside it, read by the same card.
@@ -17,7 +18,11 @@ export async function GET(
   const { collectionId, offerId } = await params;
   try {
     return NextResponse.json(await readOfferCoverWalk(session.user.id, collectionId, offerId));
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    // "Offer not found." in the words of the photo generator, as its archives answer it.
+    if (error instanceof OfferPhotoGenerationError) {
+      return NextResponse.json({ error: error.message }, { status: 404 });
+    }
+    return routeError(error);
   }
 }

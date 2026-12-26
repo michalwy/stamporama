@@ -4,6 +4,7 @@ import type { DbTransaction } from "./db";
 import { collectionDb } from "./db-handles";
 import { assertCollectionReferences } from "./catalog/collection-references";
 import { resolveFormatFactor, type FormatFactorRow } from "./format-factor";
+import { NotFoundError } from "./platform/not-found";
 
 // Storage and read paths for the format multipliers. The *resolution* rule is pure and lives in
 // `format-factor.ts`; this module only fetches rows and asserts ownership.
@@ -13,7 +14,7 @@ async function assertFactorInCollection(collectionId: string, factorId: string):
     where: { id: factorId, collectionId },
     select: { id: true },
   });
-  if (!row) throw new Error("Format multiplier not found.");
+  if (!row) throw new NotFoundError("Format multiplier not found.");
 }
 
 export interface FormatFactorData {

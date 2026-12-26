@@ -5,6 +5,7 @@ import {
   importColnectListSnapshot,
   previewColnectListFile,
 } from "@/lib/colnect-list-snapshot";
+import { routeError } from "@/lib/platform/route-error";
 
 // **Loading a Colnect export into a list's snapshot** (#685), from the Colnect screen (#686).
 //
@@ -85,6 +86,6 @@ export async function POST(
     }
     // Everything else this can throw is about the collection rather than the file — it is gone, or
     // it is not this collector's.
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+    return routeError(err);
   }
 }

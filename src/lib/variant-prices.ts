@@ -25,6 +25,7 @@ import { roundAmount } from "./decimal-input";
 import { catalogPriceMarkOf, type CatalogPriceMark } from "./catalog-price-mark";
 import { withIssueAncestorsAndVariants } from "./checklist-branches";
 import { assertStampInCollection, quickSetCatalogPrices, type QuickCatalogPriceEntry } from "./stamps";
+import { NotFoundError } from "./platform/not-found";
 
 // The variant price grid (#618): a grid over a **tree**, because that is the shape of the source.
 //
@@ -540,7 +541,7 @@ export async function getVariantSubtrees(
   if (rootIds.length === 0) return {};
   await assertCollectionOwner(ownerId, collectionId);
   const roots = await collectionDb(collectionId).stamp.count({ where: { id: { in: rootIds }, collectionId } });
-  if (roots !== rootIds.length) throw new Error("Stamp not found.");
+  if (roots !== rootIds.length) throw new NotFoundError("Stamp not found.");
 
   const descendants = await buildDescendantMap(collectionId, new Set(rootIds));
   const subtreeOf = new Map(
@@ -594,7 +595,7 @@ async function resolveScope(
       where: { id: scope.issueId, collectionId },
       select: { collectionAreaId: true, name: true, year: true },
     });
-    if (!issue) throw new Error("Issue not found.");
+    if (!issue) throw new NotFoundError("Issue not found.");
     const members = await collectionDb(collectionId).issueMember.findMany({
       where: { issueId: scope.issueId },
       select: {
@@ -611,7 +612,7 @@ async function resolveScope(
           select: { name: true, stamps: { select: { stampId: true } } },
         })
       : null;
-    if (scope.checklistId && !checklist) throw new Error("Checklist not found.");
+    if (scope.checklistId && !checklist) throw new NotFoundError("Checklist not found.");
     // A listed umbrella comes with its variants (#2674): its value is rolled up from them, and
     // without them the grid has no cell that could price it.
     const inScope = checklist
@@ -762,33 +763,33 @@ async function checkPriceWrite(
     where: { id: write.stampId, collectionId },
     select: { id: true },
   });
-  if (!stamp) throw new Error("Stamp not found.");
+  if (!stamp) throw new NotFoundError("Stamp not found.");
 
   const edition = await tx.catalogEdition.findFirst({
     where: { id: write.catalogEditionId, catalogName: { vendor: { collectionId } } },
     select: { id: true, catalogName: { select: { currency: true } } },
   });
-  if (!edition) throw new Error("Catalog edition not found in this collection.");
+  if (!edition) throw new NotFoundError("Catalog edition not found in this collection.");
 
   const condition = await tx.stampCondition.findFirst({
     where: { id: write.conditionId, collectionId },
     select: { id: true },
   });
-  if (!condition) throw new Error("Condition not found in this collection.");
+  if (!condition) throw new NotFoundError("Condition not found in this collection.");
 
   if (write.certificateStatusId) {
     const cert = await tx.certificateStatus.findFirst({
       where: { id: write.certificateStatusId, collectionId },
       select: { id: true },
     });
-    if (!cert) throw new Error("Certificate status not found in this collection.");
+    if (!cert) throw new NotFoundError("Certificate status not found in this collection.");
   }
   if (write.formatId) {
     const format = await tx.stampFormat.findFirst({
       where: { id: write.formatId, collectionId },
       select: { id: true },
     });
-    if (!format) throw new Error("Format not found in this collection.");
+    if (!format) throw new NotFoundError("Format not found in this collection.");
   }
   if (
     typeof write.amount === "number" &&

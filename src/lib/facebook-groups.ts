@@ -17,6 +17,7 @@ import {
   type FacebookPostingSettings,
   type FacebookStartingPriceMode,
 } from "./facebook-group-rules";
+import { NotFoundError } from "./platform/not-found";
 
 // The Facebook groups a collection auctions in (#1543; ADR-0061).
 //
@@ -68,7 +69,7 @@ async function assertGroupOwner(
     where: { id: groupId, collectionId },
     select: { collectionId: true, name: true },
   });
-  if (!group) throw new Error("Group not found.");
+  if (!group) throw new NotFoundError("Group not found.");
   await assertCollectionOwner(ownerId, group.collectionId);
   return group;
 }

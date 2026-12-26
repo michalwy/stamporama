@@ -14,6 +14,7 @@ import {
   isAllegroListingDuration,
   isAllegroInvoiceType,
 } from "./allegro-listing-profile-vocabulary";
+import { NotFoundError } from "./platform/not-found";
 
 // Allegro listing profiles (#486; ADR-0025) — the seller-side settings every published listing needs
 // and no offer has any notion of: delivery, after-sales services, location, invoicing.
@@ -75,7 +76,7 @@ async function assertProfileOwner(
     where: { id: profileId, collectionId },
     select: { collectionId: true, platformId: true },
   });
-  if (!profile) throw new Error("Listing profile not found.");
+  if (!profile) throw new NotFoundError("Listing profile not found.");
   await assertCollectionOwner(ownerId, profile.collectionId);
   return profile;
 }

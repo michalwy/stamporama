@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { getLotIntakeSummary } from "@/lib/intake/intake-copies";
 import { parseDispositionFilter, parseLotCopyFilter } from "@/lib/intake-filter-params";
 import { parseIntakeGroupAxes } from "@/lib/intake-groups";
+import { routeError } from "@/lib/platform/route-error";
 
 /** Whole-lot aggregates for the paginated intake view (#172): header counts, the live
  * cost-estimate denominator, the derived label, and the group headings (#1189).
@@ -31,7 +32,7 @@ export async function GET(
       groupBy: parseIntakeGroupAxes(sp.get("groupBy")),
     });
     return NextResponse.json(summary);
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

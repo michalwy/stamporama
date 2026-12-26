@@ -1,6 +1,7 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma, type Db, type DbTransaction } from "./db";
+import { NotFoundError } from "./platform/not-found";
 
 /** The same client with every table, which is this module's to use: each of its transactions says for whom. */
 const client = prisma as unknown as Db;
@@ -49,7 +50,7 @@ export const CLOSED_TOO = Symbol("closed too");
 type ClosedToo = typeof CLOSED_TOO;
 
 /** Acting for a closed collection, or a deleted person. It says what is said of one that is not there. */
-export class ClosedError extends Error {
+export class ClosedError extends NotFoundError {
   constructor() {
     super("Collection not found or access denied.");
     this.name = "ClosedError";

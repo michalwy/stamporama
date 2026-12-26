@@ -4,6 +4,7 @@ import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { buildLocationPath } from "./location-path";
 import { refSchemeShapeProblem } from "./ref-scheme";
+import { NotFoundError } from "./platform/not-found";
 
 // The collection's stockbook ref numbering schemes (#2928) — `ref-card-templates.ts`'s shape, with
 // one difference that runs through the module: a scheme is **referenced**, not read once and
@@ -16,7 +17,7 @@ async function assertSchemeInCollection(collectionId: string, schemeId: string):
     where: { id: schemeId, collectionId },
     select: { id: true },
   });
-  if (!scheme) throw new Error("Ref scheme not found.");
+  if (!scheme) throw new NotFoundError("Ref scheme not found.");
 }
 
 /** Raised on `@@unique([collectionId, name])`: a location picks a scheme by name, so two of one name

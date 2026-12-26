@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { tileAiReads } from "@/lib/scan-sheets";
 import { parseFollowedTileIds } from "@/lib/ai-suggestions/follow-reads";
+import { routeError } from "@/lib/platform/route-error";
 
 /**
  * The shortlist and AI read of a few tiles of an order (#3191) — `?tiles=a,b`. What the tile dialog
@@ -22,7 +23,7 @@ export async function GET(
   const tileIds = parseFollowedTileIds(request.nextUrl.searchParams.get("tiles"));
   try {
     return NextResponse.json(await tileAiReads(session.user.id, { collectionId, purchaseId }, tileIds));
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

@@ -14,6 +14,7 @@ import {
 } from "./realization-ratios";
 import type { RatioBucketLevel } from "./realization-ratio";
 import { isUnknownVariantStamp, VARIANT_FLAG_SELECT } from "./variant-classification";
+import { NotFoundError } from "./platform/not-found";
 
 // **What a stamp with no recorded result of its own is likely worth** (#602; ADR-0022 §6 as
 // revised) — catalogue value × the learned realization ratio (#520; ADR-0029 §2).
@@ -341,7 +342,7 @@ export async function getStampEstimatedValue(
     where: { id: stampId, collectionId, collection: { ownerId } },
     select: { id: true },
   });
-  if (!stamp) throw new Error("Stamp not found");
+  if (!stamp) throw new NotFoundError("Stamp not found");
 
   const { baseCurrency, byStamp } = await estimateStamps(collectionId, [stampId]);
   const estimate = byStamp.get(stampId);
@@ -375,7 +376,7 @@ export async function getChecklistEstimatedValue(
     where: { id: checklistId, collectionId },
     select: { name: true },
   });
-  if (!checklist) throw new Error("Checklist not found.");
+  if (!checklist) throw new NotFoundError("Checklist not found.");
 
   const members = await collectionDb(collectionId).checklistStamp.findMany({
     where: { checklistId, ...COUNTING_CHECKLIST_MEMBER },

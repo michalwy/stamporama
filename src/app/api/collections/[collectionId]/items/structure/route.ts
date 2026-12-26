@@ -8,6 +8,7 @@ import {
 } from "@/lib/collection-structure-rules";
 import { readItemFilters } from "../item-filters";
 import { readIncludeSpecialised } from "@/lib/specialised-checklists-preference";
+import { routeError } from "@/lib/platform/route-error";
 
 /**
  * The collection structure screen (#1401): the screen's own address — the Copies list's filter names
@@ -47,7 +48,7 @@ export async function GET(
       (query) => ({ ...readItemFilters(query), completeIncludesSpecialised: includeSpecialised })
     );
     return NextResponse.json(structure);
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

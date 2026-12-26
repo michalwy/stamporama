@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { listHeldCopyPictures } from "@/lib/stamp-holdings";
+import { routeError } from "@/lib/platform/route-error";
 
 // The copies the collection holds of one stamp, with their photos (#1207) — read by the intake
 // step's comparison, opened from #562's *you hold* line, so the incoming piece can be looked at
@@ -29,7 +30,7 @@ export async function GET(
   try {
     const copies = await listHeldCopyPictures(session.user.id, collectionId, stampId, exclude);
     return NextResponse.json({ copies });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

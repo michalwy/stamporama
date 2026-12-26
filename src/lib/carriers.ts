@@ -2,6 +2,7 @@ import "server-only";
 import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import type { SupplyQuantity } from "./service-supplies";
+import { NotFoundError } from "./platform/not-found";
 
 // Carriers (#491) and their rate lists (#1909, ADR-0069) — who actually moves the parcel, where its
 // consignments are tracked, and what each of its services costs the collector.
@@ -55,7 +56,7 @@ async function assertCarrierOwner(
     where: { id: carrierId, collectionId },
     select: { id: true },
   });
-  if (!carrier) throw new Error("Carrier not found.");
+  if (!carrier) throw new NotFoundError("Carrier not found.");
 }
 
 async function assertServiceOwner(
@@ -68,7 +69,7 @@ async function assertServiceOwner(
     where: { id: serviceId, collectionId },
     select: { id: true },
   });
-  if (!service) throw new Error("Carrier service not found.");
+  if (!service) throw new NotFoundError("Carrier service not found.");
 }
 
 export async function getCarriers(ownerId: string, collectionId: string): Promise<CarrierData[]> {
@@ -181,7 +182,7 @@ export async function assertCarrierInCollection(
     where: { id: carrierId, collectionId },
     select: { id: true },
   });
-  if (!carrier) throw new Error("Carrier not found in this collection.");
+  if (!carrier) throw new NotFoundError("Carrier not found in this collection.");
 }
 
 // ── Services ─────────────────────────────────────────────────────────────────────────────────
@@ -308,5 +309,5 @@ export async function assertCarrierServiceInCollection(
     where: { id: serviceId, collectionId },
     select: { id: true },
   });
-  if (!service) throw new Error("Carrier service not found in this collection.");
+  if (!service) throw new NotFoundError("Carrier service not found in this collection.");
 }

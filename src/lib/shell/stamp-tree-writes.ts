@@ -23,6 +23,7 @@ import {
   assertStampOwner,
   syncStampTranslations,
 } from "../stamps";
+import { NotFoundError } from "../platform/not-found";
 
 /**
  * Clear the way for a stamp to be deleted: remove the copies that are copies *of* it, then refuse if
@@ -208,7 +209,7 @@ export async function updateStampWithCatalog(
               where: { id: sid, collectionId },
               select: { id: true },
             });
-            if (!sub) throw new Error("Subtype not found in this collection.");
+            if (!sub) throw new NotFoundError("Subtype not found in this collection.");
           } else {
             const def = await tx.stampSubtype.findFirst({
               where: { collectionId, isDefault: true },

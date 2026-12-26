@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { ScanAuthError, ScanValidationError, type SheetSide } from "@/lib/scan-sheets";
+import { ScanValidationError, type SheetSide } from "@/lib/scan-sheets";
 import { openScanUpload } from "@/lib/scan-uploads";
+import { routeError } from "@/lib/platform/route-error";
 
 /**
  * Open a chunked card-scan upload (#590).
@@ -98,9 +99,6 @@ export async function POST(
     }, { direct: input.direct === true });
     return NextResponse.json(opened, { status: 201 });
   } catch (err) {
-    if (err instanceof ScanAuthError) {
-      return NextResponse.json({ error: "Not found" }, { status: 404 });
-    }
     if (err instanceof ScanValidationError) {
       // A scan over `MAX_UPLOAD_BYTES` is refused with the status a too-large upload has always been
       // refused with, even though nothing has been sent yet: it is the same answer to the same
@@ -108,6 +106,6 @@ export async function POST(
       const tooLarge = err.message.includes("too large");
       return NextResponse.json({ error: err.message }, { status: tooLarge ? 413 : 400 });
     }
-    return NextResponse.json({ error: "Failed to start the upload." }, { status: 500 });
+    return routeError(err, { message: "Failed to start the upload." });
   }
 }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { getProposalLotsPrepare } from "@/lib/proposals";
+import { routeError } from "@/lib/platform/route-error";
 
 // A proposal's open lots as Prepare rows (#2287) — what its screen prices them from, as a post's
 // screen does (#2031). `?lots=` (offer ids, comma-separated) answers for those lots alone (#2639): what
@@ -19,7 +20,7 @@ export async function GET(
   const only = request.nextUrl.searchParams.get("lots")?.split(",").filter(Boolean);
   try {
     return NextResponse.json({ lots: await getProposalLotsPrepare(session.user.id, collectionId, proposalId, only) });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

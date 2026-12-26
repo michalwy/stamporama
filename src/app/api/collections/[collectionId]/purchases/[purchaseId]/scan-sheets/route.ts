@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { listScans } from "@/lib/scan-sheets";
 import { interruptStalledScanUploads } from "@/lib/scan-uploads";
+import { routeError } from "@/lib/platform/route-error";
 
 /**
  * An order's card scans.
@@ -35,7 +36,7 @@ export async function GET(
     // purchase, not hours later from the sweep.
     await interruptStalledScanUploads(session.user.id, collectionId, purchaseId);
     return NextResponse.json(await listScans(session.user.id, { collectionId, purchaseId }));
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }
