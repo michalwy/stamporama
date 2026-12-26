@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { DelcampeImportError, importDelcampeActiveItems } from "@/lib/delcampe-import";
+import { countUse } from "@/lib/platform/use-count";
+import { used } from "@/lib/platform/use-events";
 
 // Reconciling one Delcampe active-items export against this collection's offers (#611).
 //
@@ -53,6 +55,7 @@ export async function POST(
       text,
       file.name || null
     );
+    if (outcome.activated.length > 0) countUse(collectionId, used("offers_published", { marketplace: "delcampe" }));
     return NextResponse.json(outcome, { status: 200 });
   } catch (err) {
     if (err instanceof DelcampeImportError) {

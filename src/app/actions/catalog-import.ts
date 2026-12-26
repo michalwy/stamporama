@@ -11,6 +11,8 @@ import {
   type CatalogImportRunResult,
 } from "@/lib/catalog-import";
 import type { CatalogImportMapping } from "@/lib/catalog-import-rules";
+import { countUse } from "@/lib/platform/use-count";
+import { used } from "@/lib/platform/use-events";
 
 // The two doors onto a catalog CSV import (#717). Both take the **file text** rather than a plan:
 // the classification is only as good as the collection it was computed against, so the server does
@@ -55,7 +57,9 @@ export async function commitCatalogImportAction(
 ): Promise<CatalogImportRunResult> {
   const session = await getSession();
   try {
-    return await runCatalogImport(session.user.id, collectionId, areaId, text, mapping);
+    const result = await runCatalogImport(session.user.id, collectionId, areaId, text, mapping);
+    if (result.ok) countUse(collectionId, used("catalogue_imported"));
+    return result;
   } catch {
     return { ok: false, message: "Failed to import that file. Please try again." };
   }

@@ -61,6 +61,8 @@ import { parseGiveAxis, type GiveRequirement } from "@/lib/trade-give-resolution
 import { setTradeLineFulfillment } from "@/lib/trade-realisation";
 import { isTradeSide, isTradeStatus, type TradeSide, type TradeStatus } from "@/lib/trade-rules";
 import { normalizeDecimalInput } from "@/lib/decimal-input";
+import { countUse } from "@/lib/platform/use-count";
+import { used } from "@/lib/platform/use-events";
 
 // Server actions for trades (#646; ADR-0039). Thin: they parse the form, call the domain and turn a
 // thrown error into a message the dialog can show. Every rule they appear to enforce — the legal
@@ -145,6 +147,7 @@ export async function createTradeAction(
   if (error) return { status: "error", message: error };
   try {
     const trade = await createTrade(session.user.id, collectionId, data);
+    countUse(collectionId, used("trade_created"));
     return { status: "success", id: trade.id };
   } catch (e) {
     return { status: "error", message: message(e, "Failed to create trade. Please try again.") };
@@ -179,6 +182,7 @@ export async function setTradeStatusAction(
   }
   try {
     await setTradeStatus(session.user.id, collectionId, tradeId, status);
+    if (status === "closed") countUse(collectionId, used("trade_completed"));
     return { status: "success" };
   } catch (e) {
     return { status: "error", message: message(e, "Failed to update status. Please try again.") };
@@ -836,6 +840,7 @@ export async function createTradeShareLinkAction(
       tradeId,
       parseShareOptions(formData)
     );
+    countUse(collectionId, used("link_created", { kind: "trade" }));
     return { status: "success", token };
   } catch (e) {
     return { status: "error", message: message(e, "Failed to create the link. Please try again.") };

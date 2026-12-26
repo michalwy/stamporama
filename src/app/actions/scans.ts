@@ -68,6 +68,8 @@ import {
 } from "@/lib/tile-identify-form";
 import type { ScanOwner } from "@/lib/scan-sheets";
 import type { ArrivingCopy } from "@/lib/arriving-copy";
+import { countUse } from "@/lib/platform/use-count";
+import { used } from "@/lib/platform/use-events";
 
 // Scan sheet ingest actions (#566, ADR-0033). JSON-shaped, like everything else under
 // `src/app/actions/`; the one binary boundary — uploading the scan itself — is a route handler
@@ -111,10 +113,13 @@ export async function commitCutAction(
   boxes: CutBox[]
 ): Promise<PictureJobAnswer<CutReport>> {
   const session = await getSession();
-  return answerOf(
+  const answer = await answerOf(
     askForCut(session.user.id, collectionId, sheetId, boxes),
     "Failed to cut the scan. Please try again."
   );
+  // A cut that takes longer is asked for already, and is as good as made.
+  if (answer.status !== "error") countUse(collectionId, used("scan_cut", { how_many: boxes.length }));
+  return answer;
 }
 
 /**
@@ -427,6 +432,7 @@ export async function identifyTilesAction(
       tags: parseTagEntries(formData.get("copyTags")) ?? [],
       valueModifier: modifier.value,
     });
+    countUse(collectionId, used("scan_tiles_identified", { how_many: copies.length }));
     return { status: "success", outcomes: copies };
   } catch (e) {
     return {
@@ -481,6 +487,7 @@ export async function identifyTilesAsChecklistStampsAction(
       // And the stamps the tiles might be (#1651, #3217).
       candidateStampIds: runCandidateStampIdsFrom(input.candidateStampIds),
     });
+    countUse(collectionId, used("scan_tiles_identified", { how_many: outcomes.length }));
     return { status: "success", outcomes };
   } catch (e) {
     return {
@@ -500,6 +507,7 @@ export async function assignTileAction(
   const session = await getSession();
   try {
     const outcome = await assignTileToCopy(session.user.id, collectionId, tileId, itemId);
+    countUse(collectionId, used("scan_tiles_identified", { how_many: 1 }));
     return { status: "success", ...outcome };
   } catch (e) {
     return {
@@ -688,6 +696,7 @@ export async function requestTileSuggestionsAction(
   const session = await getSession();
   try {
     await requestTileSuggestions(session.user.id, collectionId, tileIds, new Date(), hint);
+    countUse(collectionId, used("ai_help_used", { kind: "stamps_identified" }));
     return { status: "success" };
   } catch (e) {
     return {
@@ -705,6 +714,7 @@ export async function requestWaitingSuggestionsAction(
   const session = await getSession();
   try {
     await requestWaitingSuggestions(session.user.id, collectionId, tileIds);
+    countUse(collectionId, used("ai_help_used", { kind: "stamps_identified" }));
     return { status: "success" };
   } catch (e) {
     return {
@@ -722,7 +732,9 @@ export async function requestConditionChecksAction(
 ): Promise<{ status: "success"; queued: number } | { status: "error"; message: string }> {
   const session = await getSession();
   try {
-    return { status: "success", queued: await requestConditionChecks(session.user.id, collectionId, tileIds) };
+    const queued = await requestConditionChecks(session.user.id, collectionId, tileIds);
+    if (queued > 0) countUse(collectionId, used("ai_help_used", { kind: "condition_checked" }));
+    return { status: "success", queued };
   } catch (e) {
     return {
       status: "error",

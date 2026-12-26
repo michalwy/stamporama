@@ -103,6 +103,8 @@ import { AlbumGoalError, albumChoiceKinds, isAlbumKindChoice } from "@/lib/album
 import { GoalScopeError, parseScopeYears } from "@/lib/collecting-goal-scope-rules";
 import { asAlbumPrintMode } from "@/lib/album-print-mode";
 import { readIncludeSpecialised } from "@/lib/specialised-checklists-preference";
+import { countUse } from "@/lib/platform/use-count";
+import { used } from "@/lib/platform/use-events";
 
 // Server actions for albums (#767), `actions/hawid-stock.ts`'s shape: `FormData` in, a state out,
 // every rule in the library beneath.
@@ -188,6 +190,7 @@ export async function createAlbumAction(
       input.templateId,
       await readIncludeSpecialised(collectionId)
     );
+    countUse(collectionId, used("album_created"));
     return { status: "success" };
   } catch (err) {
     return toErrorState(err, "Failed to create the album. Please try again.");
@@ -718,6 +721,7 @@ export async function markAlbumPagesPrintedAction(
       sheets,
       fingerprint
     );
+    countUse(collectionId, used("album_pages_printed"));
     return {
       status: "success",
       cards,

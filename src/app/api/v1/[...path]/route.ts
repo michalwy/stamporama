@@ -5,6 +5,8 @@ import { apiErrorResponse, apiUnauthorized, countedApiAccess } from "@/lib/agent
 import { parseParameters } from "@/lib/agent-api/params";
 import { allowedMethods, matchPath, pickMethod } from "@/lib/agent-api/registry";
 import { listParameters } from "@/lib/agent-api/list";
+import { usesOf } from "@/lib/agent-api/operation-uses";
+import { countUse } from "@/lib/platform/use-count";
 import type { HttpMethod } from "@/lib/agent-api/types";
 
 // The whole of `/api/v1` (#706) — one dispatcher over the operation registry, rather than a route
@@ -87,6 +89,7 @@ async function handle(
       { ownerId: caller.ownerId, collectionId: caller.collectionId },
       params
     );
+    for (const use of usesOf(operation.name, result, params)) countUse(caller.collectionId, use, "api");
     return NextResponse.json(result);
   } catch (error) {
     return apiErrorResponse(error, request, "api/v1");

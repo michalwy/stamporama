@@ -13,6 +13,8 @@ import {
   type VariantPriceWrite,
   type UnpricedVariantWorklist,
 } from "@/lib/variant-prices";
+import { countUse } from "@/lib/platform/use-count";
+import { used } from "@/lib/platform/use-events";
 
 // Server actions for the variant price grid (#618). Thin over `variant-prices.ts`: the grid reads
 // one payload per opening and writes one cell at a time, so there is no form to parse and no draft
@@ -53,6 +55,8 @@ export async function setVariantCatalogPriceAction(
   const session = await getSession();
   try {
     await setVariantCatalogPrice(session.user.id, collectionId, write);
+    // Null empties the cell.
+    if (write.amount !== null) countUse(collectionId, used("catalogue_prices_set", { how_many: 1 }));
     return { status: "success" };
   } catch (err) {
     return {

@@ -54,6 +54,8 @@ import { addPurchasePhotos, parsePhotoChangeSet, removePurchasePhoto } from "@/l
 import { normalizeDecimalInput, roundAmount } from "@/lib/decimal-input";
 import { parseFaultReductionInput } from "@/lib/fault-reduction";
 import { parseValueModifierInput } from "@/lib/value-modifier";
+import { countUse } from "@/lib/platform/use-count";
+import { used } from "@/lib/platform/use-events";
 
 export type PurchaseActionState =
   | { status: "idle" }
@@ -171,6 +173,7 @@ export async function createPurchaseAction(
   if (error) return { status: "error", message: error };
   try {
     const purchase = await createPurchase(session.user.id, collectionId, data);
+    countUse(collectionId, used("purchase_created"));
     return { status: "success", id: purchase.id };
   } catch (e) {
     return {
@@ -288,7 +291,7 @@ export async function createLotWithStampsAction(
   }
   try {
     // Same as above: a lot's copies start out ordered, so the review waits for delivery.
-    const { lotId } = await createLotWithStamps(session.user.id, collectionId, purchaseId, {
+    const { lotId, count } = await createLotWithStamps(session.user.id, collectionId, purchaseId, {
       price,
       title: optionalStr(formData, "title"),
       stampId,
@@ -301,6 +304,7 @@ export async function createLotWithStampsAction(
       formatId: optionalStr(formData, "formatId"),
       ...parseDisposition(formData),
     });
+    countUse(collectionId, used("copies_added", { how_many: count }));
     return { status: "success", id: lotId };
   } catch (e) {
     return {
@@ -626,7 +630,7 @@ export async function intakeStampsAction(
     return { status: "error", message: "Select a stamp or a checklist to add." };
   }
   try {
-    await intakeStamps(session.user.id, collectionId, { lotId }, {
+    const copies = await intakeStamps(session.user.id, collectionId, { lotId }, {
       stampId,
       checklistId,
       conditionId,
@@ -637,6 +641,7 @@ export async function intakeStampsAction(
       formatId: optionalStr(formData, "formatId"),
       ...parseDisposition(formData),
     });
+    countUse(collectionId, used("copies_added", { how_many: copies.length }));
     return { status: "success" };
   } catch (e) {
     return {
@@ -719,6 +724,7 @@ export async function markPurchaseCompletedAction(
   const session = await getSession();
   try {
     await markPurchaseCompleted(session.user.id, collectionId, purchaseId);
+    countUse(collectionId, used("purchase_completed"));
     return { status: "success" };
   } catch (e) {
     return {
@@ -753,6 +759,7 @@ export async function startPhonePurchaseAction(
   if ("error" in read) return { status: "error", message: read.error };
   try {
     const { id, photoError } = await startPurchaseOnPhone(session.user.id, collectionId, read.input);
+    countUse(collectionId, used("purchase_created"));
     return photoError ? { status: "success", id, warning: photoError } : { status: "success", id };
   } catch (e) {
     return {

@@ -34,6 +34,7 @@ export async function getCollectionBySlug(ownerId: string, slug: string) {
       closedOfferPhotoTtlDays: true,
       scanSheetTtlDays: true,
       departedCopyPhotoTtlDays: true,
+      countUse: true,
       defaultScanningProfileId: true,
     },
   });

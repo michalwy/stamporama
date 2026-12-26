@@ -52,6 +52,8 @@ import {
   parsePremiumPercent,
   type AuctionSaleStatus,
 } from "@/lib/auction-rules";
+import { countUse } from "@/lib/platform/use-count";
+import { used } from "@/lib/platform/use-events";
 
 // Server actions for auction tracking (#351/#352; ADR-0021). Thin wrappers over the `auctions`
 // domain module, each returning a discriminated `{ status }` union the client renders.
@@ -221,6 +223,7 @@ export async function settleAuctionSaleAction(
   const session = await getSession();
   try {
     const { purchaseId } = await settleAuctionSale(session.user.id, collectionId, saleId, input);
+    countUse(collectionId, used("auction_sale_settled"));
     return { status: "success", id: purchaseId };
   } catch (e) {
     return fail(e, "Failed to settle this sale into a purchase.");
@@ -350,6 +353,7 @@ export async function createAuctionLotAction(
     const resolved = await resolveLot(collectionId, session.user.id, raw);
     if (!resolved.ok) return { status: "error", message: resolved.message };
     const id = await createAuctionLot(session.user.id, collectionId, resolved.input);
+    countUse(collectionId, used("auction_lot_added"));
     await applyTypedLotTags(session.user.id, collectionId, id, raw, "add");
     return { status: "success", id };
   } catch (e) {

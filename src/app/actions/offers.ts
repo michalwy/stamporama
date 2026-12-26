@@ -133,6 +133,9 @@ import {
   normalizeListingType,
   type OfferState,
 } from "@/lib/offer-rules";
+import { countUse } from "@/lib/platform/use-count";
+import { used } from "@/lib/platform/use-events";
+import { countPublishedUse } from "@/lib/offers/published-use";
 
 // Server actions for offer-owned composition (ADR-0013). Thin wrappers over the `offers` domain
 // module; each returns a discriminated `{ status }` union the client dialogs render. Domain guards
@@ -302,6 +305,7 @@ export async function commitLotBuilderAction(
       { ...parsed, name, description, facebook },
       await readIncludeSpecialised(collectionId)
     );
+    countUse(collectionId, used("offers_created", { how_many: 1 }));
     return {
       status: "success",
       id: result.offerId,
@@ -356,6 +360,7 @@ export async function composeSeriesOfferAction(
       target: targetPlan,
       facebook,
     });
+    if (result.addedToOfferNo === null) countUse(collectionId, used("offers_created", { how_many: 1 }));
     return { status: "success", ...result };
   } catch (e) {
     return fail(e, "Failed to compose the series. Please try again.");
@@ -402,6 +407,7 @@ export async function generateOffersAction(
       await readIncludeSpecialised(collectionId),
       progress?.report
     );
+    countUse(collectionId, used("offers_created", { how_many: result.createdOffers }));
     return { status: "success", ...result };
   } catch (e) {
     return fail(e, "Failed to generate the offers. Please try again.");
@@ -521,6 +527,7 @@ export async function createOfferAction(
       seedItemIds,
       seedPerCopy,
     });
+    countUse(collectionId, used("offers_created", { how_many: 1 }));
     return { status: "success", id };
   } catch (e) {
     return fail(e, "Failed to create the offer. Please try again.");
@@ -546,6 +553,7 @@ export async function createFacebookLotAction(
   try {
     const created = await createFacebookLot(session.user.id, collectionId, postId, parsed.input, { seedItemIds, seedPerCopy });
     kickOfferPhotoWorker(); // a captioned post's new lot had its photo queued (#1861)
+    countUse(collectionId, used("offers_created", { how_many: 1 }));
     return { status: "success", ...created };
   } catch (e) {
     return fail(e, "Failed to make the lot. Please try again.");
@@ -592,6 +600,7 @@ export async function duplicateOfferAction(
   if (!parsed.ok) return { status: "error", message: parsed.message };
   try {
     const result = await duplicateOffer(session.user.id, collectionId, sourceOfferId, parsed.input);
+    countUse(collectionId, used("offers_created", { how_many: 1 }));
     return { status: "success", id: result.id, skippedCopies: result.skippedCopies };
   } catch (e) {
     return fail(e, "Failed to duplicate the offer. Please try again.");
@@ -1164,7 +1173,9 @@ export async function setOfferStateAction(
   try {
     // Ready from Preparing is *Mark ready*, which generates the photos when they are all that stands
     // in the way and lets the offer turn Ready once they are done (#1893).
-    if (state === "ready" && (await readOwnOfferState(session.user.id, collectionId, offerId)) === "preparing") {
+    const before =
+      state === "ready" || state === "active" ? await readOwnOfferState(session.user.id, collectionId, offerId) : null;
+    if (state === "ready" && before === "preparing") {
       const outcome = await markOfferReady(session.user.id, collectionId, offerId, "interactive");
       if (outcome === "ready") return { status: "success" };
       kickOfferPhotoWorker();
@@ -1176,6 +1187,8 @@ export async function setOfferStateAction(
     // …and a withdrawn one waiting for approval takes its post's other pending lots with it (#1779).
     else if (state === "withdrawn") await withdrawOfferOrPost(session.user.id, collectionId, offerId);
     else await setOfferState(session.user.id, collectionId, offerId, state);
+    // From Ready it goes up; from Paused it only goes on.
+    if (state === "active" && before === "ready") countPublishedUse(collectionId, offerId);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to update the offer state.");
@@ -1359,6 +1372,8 @@ export async function publishOfferAction(
   }
   try {
     await publishOfferOrPost(session.user.id, collectionId, offerId, normalizeUrl(rawUrl), to, endsAt);
+    // One that waits for approval goes up when it is approved, which comes here again.
+    if (to === "active") countPublishedUse(collectionId, offerId);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to publish the offer.");
@@ -1386,6 +1401,7 @@ export async function repostOfferAction(
   if (to !== "active" && to !== "pending") return { status: "error", message: "Unknown offer state." };
   try {
     await repostOffer(session.user.id, collectionId, offerId, normalizeUrl(rawUrl) ?? "", to);
+    if (to === "active") countPublishedUse(collectionId, offerId);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to record the repost.");
@@ -1554,6 +1570,7 @@ export async function createOfferSpecificationShareLinkAction(
   const session = await getSession();
   try {
     const { token } = await createOfferSpecificationShareToken(session.user.id, collectionId, offerId, language);
+    countUse(collectionId, used("link_created", { kind: "offer" }));
     return { status: "success", token };
   } catch (e) {
     return fail(e, "Failed to create the link. Please try again.");

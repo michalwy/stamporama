@@ -26,6 +26,8 @@ import {
 import { markOffersPriceReviewed } from "@/lib/price-review-store";
 import { PRICE_REVIEW_STATES } from "@/lib/price-review";
 import type { ReviewRequest } from "@/lib/price-review-preview";
+import { countUse } from "@/lib/platform/use-count";
+import { used } from "@/lib/platform/use-events";
 
 // Server actions for pricing strategies (#2951) — `pricing-strategies.ts` holds the rules. A
 // strategy's document travels as the object the editor holds; the domain layer parses it again, so
@@ -151,7 +153,9 @@ export async function applyPricingStrategyAction(
 ): Promise<PricingRunResult> {
   const session = await getSession();
   try {
-    return await applyPricingStrategy(session.user.id, collectionId, strategyId, requests, options);
+    const result = await applyPricingStrategy(session.user.id, collectionId, strategyId, requests, options);
+    countUse(collectionId, used("pricing_strategy_applied", { how_many: result.succeeded.length }));
+    return result;
   } catch (err) {
     const message =
       err instanceof PricingStrategyInvalidError ? err.message : "Failed to set the prices. Please try again.";

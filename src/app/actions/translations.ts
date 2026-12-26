@@ -8,6 +8,8 @@ import { saveEntityTranslation } from "@/lib/entity-translations";
 import type { TranslatableEntity } from "@/lib/translations";
 import { suggestTranslations, type SuggestTranslationsResult } from "@/lib/ai-suggestions/translate-texts";
 import type { TranslateItem } from "@/lib/ai-suggestions/translate-rules";
+import { countUse } from "@/lib/platform/use-count";
+import { used } from "@/lib/platform/use-events";
 
 // Saving a single translated field on its own (#299/#300) — the gap-filling path from the offer
 // dialogs. Every other translation write rides along its entity's form save; this one stands alone
@@ -57,7 +59,9 @@ export async function suggestTranslationsAction(
 ): Promise<SuggestTranslationsResult> {
   const session = await getSession();
   try {
-    return await suggestTranslations(session.user.id, collectionId, items);
+    const result = await suggestTranslations(session.user.id, collectionId, items);
+    if (result.ok) countUse(collectionId, used("ai_help_used", { kind: "names_translated" }));
+    return result;
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : "Failed to suggest translations." };
   }

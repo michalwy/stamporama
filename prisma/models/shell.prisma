@@ -70,6 +70,9 @@ model Collection {
   // same vocabulary as the two columns above; null defers to `STAMPORAMA_DEPARTED_COPY_PHOTO_TTL_DAYS`
   // and then to the built-in default of 90 days.
   departedCopyPhotoTtlDays String?
+  // Whether the use of features in this collection is counted (#3685; ADR-0103). Matters only where the
+  // installation counts use at all, and there it is on until the collector switches it off.
+  countUse Boolean @default(true)
   // The band a bid recommendation is stated as, in percent of the lot's fair figure (#508;
   // ADR-0029 §3, §4). Below the floor a lot is a bargain, past the ceiling it belongs to somebody
   // else. A percentage of `fair` rather than the market's own spread: at the sample sizes this

@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveCollectionOwner } from "@/lib/route-auth";
 import { startPhotoRead } from "@/lib/ai-suggestions/photo-identify";
 import { MAX_PHOTO_BYTES, isPhotoType } from "@/lib/ai-suggestions/photo-identify-rules";
+import { countUse } from "@/lib/platform/use-count";
+import { used } from "@/lib/platform/use-events";
 
 // **"What stamp is this?"** (#3267; ADR-0089 §13): the phone sends a photo it cropped to the stamp,
 // and an optional hint; the read starts in the background and its id comes back at once, for the
@@ -29,5 +31,6 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     hint: form.get("hint"),
   });
   if (!started.ok) return NextResponse.json({ error: started.message }, { status: 409 });
+  countUse(collectionId, used("ai_help_used", { kind: "photo_identified" }));
   return NextResponse.json({ readId: started.readId });
 }
