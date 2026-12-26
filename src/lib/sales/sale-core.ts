@@ -114,6 +114,7 @@ import {
   type CancelOfferOutcome,
 } from "../sale-cancel-rules";
 import { recordShareLinkWithdrawn } from "../share-link-visits";
+import { NotFoundError } from "../platform/not-found";
 
 // Server-side domain logic for the **sale transaction flow** (ADR-0013, supersedes ADR-0012 §5;
 // §4/§6 carry over). A `Sale` records that one or more `Offer`s sold on a single platform, in a
@@ -532,7 +533,7 @@ async function assertSaleOwner(
     },
   });
   if (!sale || sale.collection.ownerId !== ownerId) {
-    throw new Error("Sale not found or access denied.");
+    throw new NotFoundError("Sale not found or access denied.");
   }
   return {
     platformId: sale.platformId,
@@ -701,7 +702,7 @@ export async function setSaleLineItemPacked(
     },
   });
   if (!row || row.saleLine.sale.collection.ownerId !== ownerId) {
-    throw new Error("Sold copy not found or access denied.");
+    throw new NotFoundError("Sold copy not found or access denied.");
   }
   await collectionDb(collectionId).$transaction(async (tx) => {
     // Packing a copy is finding it (#3162): the missing mark goes with it.
@@ -739,7 +740,7 @@ export async function setSaleLineItemMissing(
     },
   });
   if (!row || row.saleLine.sale.collection.ownerId !== ownerId) {
-    throw new Error("Sold copy not found or access denied.");
+    throw new NotFoundError("Sold copy not found or access denied.");
   }
   await collectionDb(collectionId).saleLineItem.update({
     where: { itemId },
@@ -773,7 +774,7 @@ export async function markSaleCopiesPacked(
     select: { collection: { select: { ownerId: true } } },
   });
   if (!sale || sale.collection.ownerId !== ownerId) {
-    throw new Error("Sale not found or access denied.");
+    throw new NotFoundError("Sale not found or access denied.");
   }
   return collectionDb(collectionId).$transaction(async (tx) => {
     // A copy found missing (#3162) is left as it is: nobody can put it in the parcel, and it is not
@@ -980,7 +981,7 @@ export async function setSaleNoteThroughApi(
       select: { collection: { select: { ownerId: true } } },
     });
     if (!sale || sale.collection.ownerId !== ownerId) {
-      throw new Error("Sale not found or access denied.");
+      throw new NotFoundError("Sale not found or access denied.");
     }
     await tx.sale.update({ where: { id: saleId, collectionId }, data: { note: stored } });
     await markSaleWrittenByApi(tx, saleId, { kind: "changed", actions: [saleNoteAction(stored)] });
@@ -1865,7 +1866,7 @@ export async function removeSaleLineCopy(
       },
     });
     if (!row || row.saleLine.sale.collection.ownerId !== ownerId) {
-      throw new Error("Sold copy not found or access denied.");
+      throw new NotFoundError("Sold copy not found or access denied.");
     }
     const line = row.saleLine;
     if (line.offerSetId !== null) {
@@ -1898,7 +1899,7 @@ export async function updateSaleLinePrice(
     select: { freeExtra: true, sale: { select: { collection: { select: { ownerId: true } } } } },
   });
   if (!line || line.sale.collection.ownerId !== ownerId) {
-    throw new Error("Sale line not found or access denied.");
+    throw new NotFoundError("Sale line not found or access denied.");
   }
   // A free extra (#2408) is given away: its price is 0 by what it is, and a price makes it a sale.
   if (line.freeExtra) {
@@ -1955,7 +1956,7 @@ export async function swapSaleLineSet(
     },
   });
   if (!line || line.sale.collection.ownerId !== ownerId) {
-    throw new Error("Sale line not found or access denied.");
+    throw new NotFoundError("Sale line not found or access denied.");
   }
   if (!line.offerId) {
     throw new SaleActionBlockedError(
@@ -2055,7 +2056,7 @@ export async function resetSaleLineSetChoices(
     },
   });
   if (lines.length !== ids.length || lines.some((l) => l.sale.collection.ownerId !== ownerId)) {
-    throw new Error("Sale line not found or access denied.");
+    throw new NotFoundError("Sale line not found or access denied.");
   }
   if (lines.some((l) => !l.offerId || !l.offerSetId)) {
     throw new SaleActionBlockedError(
@@ -2087,7 +2088,7 @@ export async function removeSaleLine(
     },
   });
   if (!line || line.sale.collection.ownerId !== ownerId) {
-    throw new Error("Sale line not found or access denied.");
+    throw new NotFoundError("Sale line not found or access denied.");
   }
 
   await collectionDb(collectionId).$transaction(async (tx) => {
@@ -2120,7 +2121,7 @@ export async function removeSaleLines(
       select: { collection: { select: { ownerId: true } } },
     });
     if (!sale || sale.collection.ownerId !== ownerId) {
-      throw new Error("Sale not found or access denied.");
+      throw new NotFoundError("Sale not found or access denied.");
     }
     const lines = await tx.saleLine.findMany({
       where: { id: { in: ids }, saleId },
@@ -3097,7 +3098,7 @@ export async function deleteSale(
     },
   });
   if (!sale || sale.collection.ownerId !== ownerId) {
-    throw new Error("Sale not found or access denied.");
+    throw new NotFoundError("Sale not found or access denied.");
   }
   const offerIds = [...new Set(sale.lines.map((l) => l.offerId).filter((id): id is string => !!id))];
   const attachments = await saleAttachmentRefs(collectionId, { saleId });
@@ -3206,12 +3207,12 @@ async function cancelSaleIn(
     select: { status: true, collection: { select: { ownerId: true } } },
   });
   if (!head || head.collection.ownerId !== ownerId) {
-    throw new Error("Sale not found or access denied.");
+    throw new NotFoundError("Sale not found or access denied.");
   }
   assertSaleCancellable(head.status);
   // The lines as the sale's screen names them — the words the record keeps.
   const detail = await getSaleDetail(ownerId, collectionId, saleId);
-  if (!detail) throw new Error("Sale not found or access denied.");
+  if (!detail) throw new NotFoundError("Sale not found or access denied.");
   const reason = normalizeCancelReason(input.reason);
 
   const result = await collectionDb(collectionId).$transaction(async (tx) => {
@@ -3402,7 +3403,7 @@ export async function listSaleMergeCandidates(
 ): Promise<{ sale: SaleMergeCandidate; candidates: SaleMergeCandidate[] }> {
   const row = await collectionDb(collectionId).sale.findUnique({ where: { id: saleId, collectionId }, select: SALE_MERGE_SELECT });
   if (!row || row.collection.ownerId !== ownerId) {
-    throw new Error("Sale not found or access denied.");
+    throw new NotFoundError("Sale not found or access denied.");
   }
   const sale = toSaleMergeCandidate(row);
   const rows = await collectionDb(collectionId).sale.findMany({
@@ -3473,7 +3474,7 @@ export async function listSaleMergeCandidateLines(
     },
   });
   if (!sale || sale.collection.ownerId !== ownerId) {
-    throw new Error("Sale not found or access denied.");
+    throw new NotFoundError("Sale not found or access denied.");
   }
   const names = nameSaleLines(sale.lines, await makeOfferLabeller(collectionId));
   return sale.lines.map((l) => {
@@ -3533,7 +3534,7 @@ export async function mergeSales(
       !otherRow ||
       remainingRow.collection.ownerId !== ownerId
     ) {
-      throw new Error("Sale not found or access denied.");
+      throw new NotFoundError("Sale not found or access denied.");
     }
     const remaining = toSaleMergeCandidate(remainingRow);
     const other = toSaleMergeCandidate(otherRow);
@@ -3637,7 +3638,7 @@ export async function listSaleMoveTargets(
 ): Promise<SaleMoveCandidate[]> {
   const row = await collectionDb(collectionId).sale.findUnique({ where: { id: saleId, collectionId }, select: SALE_MOVE_SELECT });
   if (!row || row.collection.ownerId !== ownerId) {
-    throw new Error("Sale not found or access denied.");
+    throw new NotFoundError("Sale not found or access denied.");
   }
   if (row.buyerId === null) return [];
   const rows = await collectionDb(collectionId).sale.findMany({
@@ -3753,7 +3754,7 @@ async function moveSaleLinesIn(
   }
   const sourceRow = await tx.sale.findUnique({ where: { id: sourceSaleId, collectionId }, select: SALE_MOVE_SELECT });
   if (!sourceRow || sourceRow.collection.ownerId !== ownerId) {
-    throw new Error("Sale not found or access denied.");
+    throw new NotFoundError("Sale not found or access denied.");
   }
   const lines = await tx.saleLine.findMany({
     where: { id: { in: lineIds }, saleId: sourceSaleId },
@@ -3773,7 +3774,7 @@ async function moveSaleLinesIn(
   if (targetSaleId) {
     const targetRow = await tx.sale.findUnique({ where: { id: targetSaleId, collectionId }, select: SALE_MOVE_SELECT });
     if (!targetRow) {
-      throw new Error("Sale not found or access denied.");
+      throw new NotFoundError("Sale not found or access denied.");
     }
     const targetRefusal = saleMoveTargetRefusal(source, toSaleMoveSide(targetRow));
     if (targetRefusal) throw new SaleActionBlockedError("cannot-move", targetRefusal);
@@ -3900,7 +3901,7 @@ export async function listSaleLineCopies(
     },
   });
   if (!line || line.sale.collection.ownerId !== ownerId) {
-    throw new Error("Sale line not found or access denied.");
+    throw new NotFoundError("Sale line not found or access denied.");
   }
   const ids = line.items.map((i) => i.itemId);
   if (ids.length === 0) return [];
@@ -3926,7 +3927,7 @@ export async function listSaleCopies(
     },
   });
   if (!sale || sale.collection.ownerId !== ownerId) {
-    throw new Error("Sale not found or access denied.");
+    throw new NotFoundError("Sale not found or access denied.");
   }
   const ids = sale.lines.flatMap((l) => l.items.map((i) => i.itemId));
   if (ids.length === 0) return [];
@@ -3961,7 +3962,7 @@ export async function saleCopySetOrder(
     },
   });
   if (!sale || sale.collection.ownerId !== ownerId) {
-    throw new Error("Sale not found or access denied.");
+    throw new NotFoundError("Sale not found or access denied.");
   }
   const setIds = sale.lines.flatMap((l) => (l.offerSetId ? [l.offerSetId] : []));
   const positions =

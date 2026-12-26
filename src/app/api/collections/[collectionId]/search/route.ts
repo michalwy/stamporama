@@ -3,6 +3,7 @@ import { resolveCollectionOwner } from "@/lib/route-auth";
 import { searchCollection } from "@/lib/collection-search";
 import { loadSearchStampGoals, type CollectionSearchAnswer } from "@/lib/collection-search-goals";
 import { readSearchParam } from "@/lib/text-input";
+import { routeError } from "@/lib/platform/route-error";
 
 // "Have I got this?", asked from outside the app (#529) — the endpoint the Assistant's **Find in
 // Stamporama** context menu lands on with whatever text the collector selected on an auction page.
@@ -42,7 +43,7 @@ export async function GET(
       stamps: result.stamps.map((stamp) => ({ ...stamp, goals: goals.get(stamp.stampId) ?? [] })),
     };
     return NextResponse.json(answer);
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

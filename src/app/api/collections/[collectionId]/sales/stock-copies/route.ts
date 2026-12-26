@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { listStockCopiesForSale } from "@/lib/sales/sale-line-pickers";
 import { ISSUE_FORMAT_FILTER_PARAM, parseIssueFormatIds } from "@/lib/issue-format-filter";
 import { readCopyPickerSearchParams } from "@/lib/copy-picker-search";
+import { routeError } from "@/lib/platform/route-error";
 
 // The copies in stock a set on no offer can be picked from (#2021) — in hand, unsold, not traded
 // away or disposed of. Scoped by area and **searched** here (#2960) with the Copies list's own search
@@ -30,7 +31,7 @@ export async function GET(
       ...readCopyPickerSearchParams(sp),
     });
     return NextResponse.json({ items, truncated });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

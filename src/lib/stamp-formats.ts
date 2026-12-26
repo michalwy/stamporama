@@ -9,6 +9,7 @@ import {
 } from "./translations";
 import { isPieceKind, type PieceKind } from "./piece-valuation";
 import { ConditionRequiredError, settleCopyConditionsTx } from "./item-condition";
+import { NotFoundError } from "./platform/not-found";
 
 // The physical-format dictionary — pairs, blocks, strips. Same shape and lifecycle as
 // `conditions.ts`: seeded on collection creation, then fully the collector's to edit.
@@ -27,7 +28,7 @@ export async function assertCopyFormatInCollection(collectionId: string, formatI
     where: { id: formatId, collectionId },
     select: { id: true },
   });
-  if (!format) throw new Error("Format not found in this collection.");
+  if (!format) throw new NotFoundError("Format not found in this collection.");
 }
 
 /** The format's translatable fields (#344), in the order the form shows them. Two columns, like a
@@ -42,7 +43,7 @@ async function assertFormat(ownerId: string, collectionId: string, formatId: str
     where: { id: formatId, collectionId },
     select: { id: true },
   });
-  if (!format) throw new Error("Stamp format not found.");
+  if (!format) throw new NotFoundError("Stamp format not found.");
 }
 
 export interface StampFormatData {

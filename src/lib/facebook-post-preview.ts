@@ -18,6 +18,7 @@ import {
   type FacebookPostPreviewMark,
   type FacebookPostPreviewStanding,
 } from "./facebook-post-preview-rules";
+import { NotFoundError } from "./platform/not-found";
 
 // **A Facebook post's preview for a buyer** (#2212) — the database half: what the preview shows,
 // what mints and withdraws its link, what a raw token resolves to, and which photos it may serve.
@@ -223,7 +224,7 @@ async function assertPostOwner(ownerId: string, collectionId: string, postId: st
     where: { id: postId, collectionId, collection: { ownerId } },
     select: { id: true },
   });
-  if (!post) throw new Error("Post not found or access denied.");
+  if (!post) throw new NotFoundError("Post not found or access denied.");
 }
 
 /** The preview as the collector's printable page draws it. Null for somebody else's post or one that

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { findDuplicateIssuesByName } from "@/lib/issues";
+import { routeError } from "@/lib/platform/route-error";
 
 /** Existing issues in an area that share a proposed name (trimmed, case-insensitive), for the
  * non-blocking duplicate-name warning shown while creating an issue (#178). Requires both
@@ -32,7 +33,7 @@ export async function GET(
       name
     );
     return NextResponse.json({ matches });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

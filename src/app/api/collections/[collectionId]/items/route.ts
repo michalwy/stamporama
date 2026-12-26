@@ -5,6 +5,7 @@ import { withCompletenessSwitch } from "@/lib/specialised-checklists-preference"
 import { listItemsPaginated } from "@/lib/holdings/copy-list";
 import { isCopyListSortKey } from "@/lib/copy-list-sort";
 import { readItemFilters } from "./item-filters";
+import { routeError } from "@/lib/platform/route-error";
 
 const VALID_SORT_DIR = new Set(["asc", "desc"]);
 
@@ -39,7 +40,7 @@ export async function GET(
       pageSize: 50,
     });
     return NextResponse.json(result);
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

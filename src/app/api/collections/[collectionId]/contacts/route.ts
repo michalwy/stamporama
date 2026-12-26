@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { listContacts } from "@/lib/contacts";
+import { routeError } from "@/lib/platform/route-error";
 
 /** Full contact list for the management UI (#131). The address book is bounded, so the
  * whole list ships in one response and the client filters/searches it locally. Each row
@@ -19,7 +20,7 @@ export async function GET(
   try {
     const items = await listContacts(session.user.id, collectionId);
     return NextResponse.json({ items });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

@@ -10,6 +10,7 @@ import { enforceStampCatalogDuplicates } from "./duplicate-catalog";
 import { flattenMemberTree } from "./issue-member-order";
 import { recomputeDeclaredRange } from "./catalog-number";
 import { withIssueAncestors } from "./checklist-branches";
+import { NotFoundError } from "./platform/not-found";
 
 // The catalogue-number grid (#1346): every stamp of an issue, variants included, against every
 // catalogue the stamp form offers for the issue's area — the variant price grid's shape (#618) over
@@ -99,7 +100,7 @@ export async function getIssueCatalogNumberGrid(
       },
     },
   });
-  if (!issue) throw new Error("Issue not found.");
+  if (!issue) throw new NotFoundError("Issue not found.");
 
   const [areas, issuePrefixes, members] = await Promise.all([
     readCollectionAreas(collectionId),
@@ -148,7 +149,7 @@ export async function getIssueCatalogNumberGrid(
       .flatMap((c) => c.stamps.map((s) => s.stampId))
   );
   const checklist = checklistId ? issue.checklists.find((c) => c.id === checklistId) : null;
-  if (checklistId && !checklist) throw new Error("Checklist not found.");
+  if (checklistId && !checklist) throw new NotFoundError("Checklist not found.");
   const inScope = checklist
     ? withIssueAncestors(
         members.map((m) => ({ stampId: m.stampId, parentId: m.stamp.parentId })),
@@ -208,7 +209,7 @@ export async function setIssueStampCatalogNumber(
     where: { id: write.issueId, collectionId },
     select: { id: true },
   });
-  if (!issue) throw new Error("Issue not found.");
+  if (!issue) throw new NotFoundError("Issue not found.");
   const member = await collectionDb(collectionId).issueMember.findUnique({
     where: { issueId_stampId: { issueId: write.issueId, stampId: write.stampId } },
     select: { stampId: true },
@@ -218,7 +219,7 @@ export async function setIssueStampCatalogNumber(
     where: { id: write.catalogVendorId, collectionId },
     select: { id: true },
   });
-  if (!vendor) throw new Error("Catalog not found.");
+  if (!vendor) throw new NotFoundError("Catalog not found.");
 
   const number = write.number?.trim() ?? "";
   if (number === "") {

@@ -8,6 +8,7 @@ import { tagFilterFromParams } from "@/lib/tag-filter";
 import { ISSUE_FORMAT_FILTER_PARAM, parseIssueFormatIds } from "@/lib/issue-format-filter";
 import { parseSearchFields, readListSearchParams, SEARCH_FIELDS_PARAM } from "@/lib/search-fields";
 import { ISSUE_SEARCH_FIELD_KEYS } from "@/lib/issue-search-fields";
+import { routeError } from "@/lib/platform/route-error";
 
 export async function GET(
   request: NextRequest,
@@ -51,7 +52,7 @@ export async function GET(
       issueFormatIds: parseIssueFormatIds(sp.get(ISSUE_FORMAT_FILTER_PARAM)),
     });
     return NextResponse.json({ years });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

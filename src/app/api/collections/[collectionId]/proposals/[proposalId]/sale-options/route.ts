@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { getProposalSaleOptions } from "@/lib/proposals";
+import { routeError } from "@/lib/platform/route-error";
 
 // What *Convert to sale…* on a proposal's screen offers (#2289): its open lots, and the contact's
 // sales not yet sent on any platform.
@@ -17,7 +18,7 @@ export async function GET(
   const { collectionId, proposalId } = await params;
   try {
     return NextResponse.json(await getProposalSaleOptions(session.user.id, collectionId, proposalId));
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

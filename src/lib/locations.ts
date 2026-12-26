@@ -23,6 +23,7 @@ import {
   refPrefixProblem,
   refSchemeShapeProblem,
 } from "./ref-scheme";
+import { NotFoundError } from "./platform/not-found";
 
 // The shape of a location's ref usage is declared beside the ordering and the counter that build
 // it (`location-ref.ts`), because the two dialogs that read it are client code and this module is
@@ -39,7 +40,7 @@ async function assertLocationInCollection(collectionId: string, locationId: stri
     where: { id: locationId, collectionId },
     select: { id: true },
   });
-  if (!location) throw new Error("Location not found.");
+  if (!location) throw new NotFoundError("Location not found.");
 }
 
 export interface LocationData {
@@ -131,7 +132,7 @@ export async function getLocationRefUsage(
     },
   });
   if (!location || location.collectionId !== collectionId) {
-    throw new Error("Location not found or access denied.");
+    throw new NotFoundError("Location not found or access denied.");
   }
 
   const grouped = await collectionDb(collectionId).item.groupBy({
@@ -304,7 +305,7 @@ async function resolveRefNumbering(
       where: { id: input.refSchemeId },
       select: { collectionId: true },
     });
-    if (!scheme || scheme.collectionId !== collectionId) throw new Error("Ref scheme not found.");
+    if (!scheme || scheme.collectionId !== collectionId) throw new NotFoundError("Ref scheme not found.");
     return { refSchemeId: input.refSchemeId, refPrefix, refStripsPerPage: null, refCardCount: null };
   }
   const shapeProblem = refSchemeShapeProblem(input);
@@ -334,7 +335,7 @@ export async function createLocation(
       select: { collectionId: true },
     });
     if (!parent || parent.collectionId !== collectionId) {
-      throw new Error("Parent location not found.");
+      throw new NotFoundError("Parent location not found.");
     }
   }
   const code = await resolveLocationCode(
@@ -393,7 +394,7 @@ export async function updateLocation(
       select: { collectionId: true },
     });
     if (!parent || parent.collectionId !== collectionId) {
-      throw new Error("Parent location not found.");
+      throw new NotFoundError("Parent location not found.");
     }
     // Reject cycles: walk up from the proposed parent; the location cannot be its
     // own ancestor.

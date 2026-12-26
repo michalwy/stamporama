@@ -5,6 +5,7 @@ import { listFreeExtraCandidates } from "@/lib/sales/sale-line-pickers";
 import { SaleActionBlockedError } from "@/lib/sales/sale-core";
 import { readIncludeSpecialised } from "@/lib/specialised-checklists-preference";
 import { readFreeExtraFilterQuery } from "@/lib/free-extra-filters";
+import { routeError } from "@/lib/platform/route-error";
 
 // The copies a sale may give away as free extras (#2408), ranked cheapest first with their values in
 // the sale's currency — whole complete sets apart from the loose copies above them (#2422). The dialog
@@ -35,6 +36,6 @@ export async function GET(
     if (e instanceof SaleActionBlockedError) {
       return NextResponse.json({ error: e.message }, { status: 422 });
     }
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+    return routeError(e);
   }
 }

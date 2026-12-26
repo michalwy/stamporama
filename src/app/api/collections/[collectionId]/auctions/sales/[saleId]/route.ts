@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { getAuctionSaleDetail } from "@/lib/auctions";
+import { routeError } from "@/lib/platform/route-error";
 
 // One auction sale with its own fields and its lots — the settlement / shipping view (ADR-0021 §9).
 export async function GET(
@@ -16,7 +17,7 @@ export async function GET(
   const { collectionId, saleId } = await params;
   try {
     return NextResponse.json(await getAuctionSaleDetail(session.user.id, collectionId, saleId));
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

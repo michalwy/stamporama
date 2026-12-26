@@ -17,6 +17,7 @@ import {
   recordReplacement,
   type ReplacementCopyData,
 } from "./replacements";
+import { NotFoundError } from "./platform/not-found";
 
 // The goals' work lists over the stock already held (#3127; ADR-0087 §9): what should be swapped,
 // what should move into the collection, and what should go for expertising. **Derived on every
@@ -279,7 +280,7 @@ export async function getGoalToCertifyList(ownerId: string, collectionId: string
 
 async function assertCopyInCollection(collectionId: string, itemId: string): Promise<void> {
   const row = await collectionDb(collectionId).item.findFirst({ where: { id: itemId, collectionId }, select: { id: true } });
-  if (!row) throw new Error("Copy not found.");
+  if (!row) throw new NotFoundError("Copy not found.");
 }
 
 /**

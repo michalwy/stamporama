@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveCollectionOwner } from "@/lib/route-auth";
 import { findOffersForListings } from "@/lib/offers/listing-match";
+import { routeError } from "@/lib/platform/route-error";
 
 // "Which of these listings are offers of this collection?" (#466) — the one question a marketplace
 // page cannot answer about itself, asked by the Assistant while the collector is standing on it.
@@ -35,7 +36,7 @@ export async function GET(
   try {
     const matches = await findOffersForListings(ownerId, collectionId, platformOfferIds);
     return NextResponse.json({ matches });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

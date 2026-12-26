@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { getLotGroupSummary } from "@/lib/lot-group-summary";
 import { parseLotGroup } from "@/lib/offer-lot-group-rules";
+import { routeError } from "@/lib/platform/route-error";
 
 // The summary of a proposal's or a Facebook post's lots (#2326), `?kind=post|proposal&id=`. Owner-checked
 // through the collection.
@@ -18,7 +19,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (!group) return NextResponse.json({ error: "Not found" }, { status: 404 });
   try {
     return NextResponse.json(await getLotGroupSummary(session.user.id, collectionId, group));
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

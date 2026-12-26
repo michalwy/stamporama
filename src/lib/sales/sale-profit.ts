@@ -21,6 +21,7 @@ import {
   resolveSaleNets,
   toProfitLines,
 } from "./sale-core";
+import { NotFoundError } from "../platform/not-found";
 
 /** The columns of a sale its line nets are resolved from. */
 const SALE_AMOUNTS_SELECT = {
@@ -314,7 +315,7 @@ export async function getItemSaleRecord(
   if (!row) return null;
   const sale = row.saleLine.sale;
   if (sale.collection.ownerId !== ownerId) {
-    throw new Error("Copy not found or access denied.");
+    throw new NotFoundError("Copy not found or access denied.");
   }
 
   const baseCurrency = sale.collection.baseCurrency;

@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveCollectionOwner } from "@/lib/route-auth";
 import { OfferActionBlockedError } from "@/lib/offers/errors";
 import { recordOfferListed } from "@/lib/offers/listing-actions";
+import { routeError } from "@/lib/platform/route-error";
+import { OfferPhotoGenerationError } from "@/lib/offer-photo-generation";
 
 // The listing came back (#412, part of #155): the platform's own entry URL, read from the page the
 // sale form landed on, recorded against the offer — which goes `ready → active` with its listing date
@@ -44,6 +46,10 @@ export async function POST(
     if (e instanceof OfferActionBlockedError) {
       return NextResponse.json({ error: e.message, reason: e.reason }, { status: 409 });
     }
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+    // Nothing to draw, or no collage chosen: the offer cannot wait for its photos.
+    if (e instanceof OfferPhotoGenerationError) {
+      return NextResponse.json({ error: e.message }, { status: 409 });
+    }
+    return routeError(e);
   }
 }

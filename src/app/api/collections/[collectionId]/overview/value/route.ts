@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { getOverviewValue } from "@/lib/overview";
+import { routeError } from "@/lib/platform/route-error";
 
 // The Overview screen's Value section (#650): holdings vs. cost, capital on the market, realized
 // P/L and purchase ROI, each an aggregate over the whole collection. Unfiltered by design — the
@@ -19,7 +20,7 @@ export async function GET(
 
   try {
     return NextResponse.json(await getOverviewValue(session.user.id, collectionId));
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

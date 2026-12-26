@@ -12,6 +12,7 @@ import {
   translationsByLanguage,
   type TranslationValueMap,
 } from "./translations";
+import { NotFoundError } from "./platform/not-found";
 
 /** The area's translatable fields (#293). Kept beside the domain module so the action parsing the
  * submitted `<field>:<lang>` inputs and the form rendering them cannot drift apart. */
@@ -47,7 +48,7 @@ async function assertArea(collectionId: string, areaId: string): Promise<void> {
     where: { id: areaId, collectionId },
     select: { id: true },
   });
-  if (!area) throw new Error("Collection area not found.");
+  if (!area) throw new NotFoundError("Collection area not found.");
 }
 
 async function assertEffectivePrimaryCatalog(
@@ -376,7 +377,7 @@ export async function createCollectionArea(
       select: { collectionId: true },
     });
     if (!parent || parent.collectionId !== collectionId) {
-      throw new Error("Parent area not found.");
+      throw new NotFoundError("Parent area not found.");
     }
   }
   await assertCollectionReferences(collectionId, {
@@ -523,7 +524,7 @@ export async function updateCollectionArea(
       select: { collectionId: true },
     });
     if (!parent || parent.collectionId !== collectionId) {
-      throw new Error("Parent area not found.");
+      throw new NotFoundError("Parent area not found.");
     }
     let currentId: string | null = data.parentId;
     let depth = 0;
@@ -735,7 +736,7 @@ export async function syncAreaCatalogBooks(
       select: { id: true },
     });
     if (valid.length !== ids.length) {
-      throw new Error("Catalog name not found in this collection.");
+      throw new NotFoundError("Catalog name not found in this collection.");
     }
   }
 
@@ -800,7 +801,7 @@ export async function syncAreaVendors(
       select: { id: true },
     });
     if (valid.length !== byVendor.size) {
-      throw new Error("Catalog vendor not found in this collection.");
+      throw new NotFoundError("Catalog vendor not found in this collection.");
     }
   }
 

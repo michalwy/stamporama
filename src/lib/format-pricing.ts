@@ -5,6 +5,7 @@ import { getFormatFactorRows } from "./format-factors";
 import { formatFactorKey, resolveFormatFactor } from "./format-factor";
 import { getStampFormats, type StampFormatData } from "./stamp-formats";
 import { resolveStillValid } from "./still-valid-postage";
+import { NotFoundError } from "./platform/not-found";
 
 // Resolving, for one stamp, the multiplier that applies to each (format, condition) pair.
 //
@@ -75,7 +76,7 @@ export async function getStampFormatPricing(
       select: { issueMemberships: { select: { issueId: true }, take: 1 } },
     }),
   ]);
-  if (!stamp) throw new Error("Stamp not found.");
+  if (!stamp) throw new NotFoundError("Stamp not found.");
   // A stamp belongs to at most one issue in practice; an issue anchor matches that one.
   const issueId = stamp.issueMemberships[0]?.issueId ?? null;
 

@@ -16,6 +16,7 @@ import {
   type ListViewRefKind,
   type RefLabels,
 } from "./list-views";
+import { NotFoundError } from "./platform/not-found";
 
 // Filter presets (#2487) — the database half. The view itself, and every rule about what it holds,
 // is `list-views.ts`; this file stores it per collection and per list, and answers one question the
@@ -49,7 +50,7 @@ async function assertPreset(ownerId: string, collectionId: string, presetId: str
     where: { id: presetId, collectionId },
     select: { id: true },
   });
-  if (!preset) throw new Error("Preset not found or access denied.");
+  if (!preset) throw new NotFoundError("Preset not found or access denied.");
 }
 
 /** An issue or a stamp can be nameless; the note then says only what kind of record went. */

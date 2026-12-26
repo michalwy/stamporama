@@ -50,6 +50,7 @@ import {
   type ColnectSkippedReason,
   type ResolvedRef,
 } from "./colnect-match";
+import { NotFoundError } from "./platform/not-found";
 
 // Per-collection Colnect catalog-abbreviation → local `CatalogVendor` mapping (#248, part of
 // #155). Colnect catalog pages print numbers under Colnect's own abbreviations (Mi, Sn, Yt, Sg,
@@ -62,7 +63,7 @@ async function assertMappingOwner(ownerId: string, collectionId: string, mapping
   const found = await collectionDb(collectionId).colnectCatalogMapping.count({
     where: { id: mappingId, collectionId },
   });
-  if (found === 0) throw new Error("Colnect mapping not found.");
+  if (found === 0) throw new NotFoundError("Colnect mapping not found.");
 }
 
 /** Raised when a mapping would reuse a Colnect abbreviation already mapped in the collection
@@ -119,7 +120,7 @@ async function assertVendorInCollection(
     where: { id: catalogVendorId, collectionId },
     select: { id: true },
   });
-  if (!vendor) throw new Error("Catalog vendor not found in this collection.");
+  if (!vendor) throw new NotFoundError("Catalog vendor not found in this collection.");
 }
 
 /** Reject a Colnect abbreviation that already has a mapping row in the collection, compared
@@ -298,7 +299,7 @@ export async function setColnectConditionMapping(
     where: { id: stampConditionId, collectionId },
     select: { collectionId: true, priceOnly: true },
   });
-  if (!condition || condition.priceOnly) throw new Error("Stamp condition not found.");
+  if (!condition || condition.priceOnly) throw new NotFoundError("Stamp condition not found.");
   await assertCollectionOwner(ownerId, condition.collectionId);
 
   const value = colnectValue?.trim() || null;
@@ -1315,10 +1316,10 @@ export async function overwriteColnectCatalogNumber(
       issueMemberships: { select: { issueId: true }, take: 1 },
     },
   });
-  if (!stamp) throw new Error("Stamp not found in this collection.");
+  if (!stamp) throw new NotFoundError("Stamp not found in this collection.");
 
   const row = stamp.catalogNumbers.find((cn) => cn.catalogVendorId === input.catalogVendorId);
-  if (!row) throw new Error("This stamp has no number in that catalog to replace.");
+  if (!row) throw new NotFoundError("This stamp has no number in that catalog to replace.");
 
   const ctx = await loadColnectContext(collectionId);
   const link = stamp.stampAreaLinks.find((l) => l.isPrimary) ?? stamp.stampAreaLinks[0];
@@ -1337,7 +1338,7 @@ export async function overwriteColnectCatalogNumber(
   );
   const vendorAbbreviation = ctx.vendorAbbrById.get(input.catalogVendorId);
   if (vendorAbbreviation === undefined) {
-    throw new Error("Catalog vendor not found in this collection.");
+    throw new NotFoundError("Catalog vendor not found in this collection.");
   }
   const label = formatCatalogNumber(vendorAbbreviation, prefix?.prefix, number, prefix?.joined ?? false);
 
@@ -1413,7 +1414,7 @@ export async function overwriteColnectIssuedDate(
     where: { id: input.stampId, collectionId },
     select: { id: true },
   });
-  if (!stamp) throw new Error("Stamp not found in this collection.");
+  if (!stamp) throw new NotFoundError("Stamp not found in this collection.");
 
   const date: PartialDate = { year: parsed.year, month: parsed.month, day: parsed.day };
   await collectionDb(collectionId).stamp.update({
@@ -1456,7 +1457,7 @@ export async function overwriteColnectAttributes(
     where: { id: input.stampId, collectionId },
     select: { id: true, ...STAMP_ATTRIBUTE_SELECT },
   });
-  if (!stamp) throw new Error("Stamp not found in this collection.");
+  if (!stamp) throw new NotFoundError("Stamp not found in this collection.");
 
   const dictionaries = await loadAttributeDictionaries(collectionId);
   const proposals = proposeStampAttributes(input.attributes, stamp, dictionaries);
@@ -1521,7 +1522,7 @@ export async function confirmColnectMatch(
       issueMemberships: { select: { issueId: true }, take: 1 },
     },
   });
-  if (!stamp) throw new Error("Stamp not found in this collection.");
+  if (!stamp) throw new NotFoundError("Stamp not found in this collection.");
   if (
     stamp.colnectId !== null &&
     stamp.colnectId !== input.colnectId &&
@@ -1660,7 +1661,7 @@ export async function clearColnectMatch(
     where: { id: stampId, collectionId },
     select: { id: true, colnectId: true },
   });
-  if (!stamp) throw new Error("Stamp not found in this collection.");
+  if (!stamp) throw new NotFoundError("Stamp not found in this collection.");
   if (stamp.colnectId === null) return null;
   await collectionDb(collectionId).stamp.update({ where: { id: stamp.id, collectionId }, data: { colnectId: null } });
   return stamp.colnectId;

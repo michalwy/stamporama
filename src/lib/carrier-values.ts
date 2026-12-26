@@ -13,6 +13,7 @@ import { pieceCopyOf, type DraftPieceEntry } from "./carrier-value";
 import { DEFAULT_FRANKING, type Franking, type ValuationMethod } from "./piece-valuation";
 import type { CopyValuation, ValueModifier } from "./valuation";
 import type { TypedPiecePrice } from "./piece-price-entry";
+import { NotFoundError } from "./platform/not-found";
 
 // The value of a **piece** (#2359; ADR-0076) for the Valuation dialog and the identification step —
 // the database half. The rule a piece is valued by is `piece-valuation.ts`, applied inside
@@ -116,7 +117,7 @@ export async function setPieceValuation(
     select: { collection: { select: { ownerId: true } } },
   });
   if (!item || item.collection.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
+    throw new NotFoundError("Collection not found or access denied.");
   }
   await collectionDb(collectionId).item.update({
     where: { id: itemId, collectionId },

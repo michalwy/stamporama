@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { withCompletenessSwitch } from "@/lib/specialised-checklists-preference";
 import { countItemsByHoldingState } from "@/lib/holdings/copy-list";
 import { readItemFilters } from "../item-filters";
+import { routeError } from "@/lib/platform/route-error";
 
 /**
  * How many copies the filters hold in each holding state — held, sold & traded, written off — for
@@ -29,7 +30,7 @@ export async function GET(
       await withCompletenessSwitch(collectionId, readItemFilters(request.nextUrl.searchParams))
     );
     return NextResponse.json({ counts });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

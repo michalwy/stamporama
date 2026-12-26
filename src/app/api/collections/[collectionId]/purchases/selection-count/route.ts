@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { countLotBulkScope, readLotBulkScope } from "@/lib/lots";
+import { routeError } from "@/lib/platform/route-error";
 
 /**
  * How many copies the intake screen's current selection holds (#571).
@@ -27,7 +28,7 @@ export async function GET(
   try {
     const count = await countLotBulkScope(session.user.id, collectionId, scope);
     return NextResponse.json({ count });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

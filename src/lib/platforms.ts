@@ -22,6 +22,7 @@ import {
   platformUsesSetting,
   type DroppablePlatformSetting,
 } from "./platform-modules";
+import { NotFoundError } from "./platform/not-found";
 
 // Server-side domain logic for the collection's platforms (#1955; ADR-0071) — the marketplaces it
 // sells and buys on. A platform was a `Contact` carrying the Platform role until #1955; it is now a
@@ -50,7 +51,7 @@ async function assertPlatformOwner(
     },
   });
   if (!platform || platform.collection.ownerId !== ownerId) {
-    throw new Error("Platform not found or access denied.");
+    throw new NotFoundError("Platform not found or access denied.");
   }
   return { platformModule: platform.platformModule };
 }

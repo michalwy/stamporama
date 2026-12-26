@@ -4,6 +4,7 @@ import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { buildDescendantMap } from "./pricing";
 import { MAX_SIZE_MM, MIN_SIZE_MM, roundSizeMm } from "./stamp-size";
+import { NotFoundError } from "./platform/not-found";
 
 // The collection's stamp size presets (#803; ADR-0048) — the dictionary, and the one write that
 // puts a preset's pair onto stamps.
@@ -132,7 +133,7 @@ async function ownPreset(
     where: { id: presetId, collectionId },
     select: PRESET_SELECT,
   });
-  if (!preset) throw new Error("Stamp size preset not found.");
+  if (!preset) throw new NotFoundError("Stamp size preset not found.");
   return presetData(preset);
 }
 
@@ -330,7 +331,7 @@ export async function getStampSizePresetPair(
     where: { id: presetId, collectionId },
     select: PRESET_SELECT,
   });
-  if (!preset) throw new Error("Stamp size preset not found.");
+  if (!preset) throw new NotFoundError("Stamp size preset not found.");
   const { widthMm, heightMm } = presetData(preset);
   return { widthMm, heightMm };
 }
@@ -402,7 +403,7 @@ async function resolveSubjectRoots(
       where: { id: subject.issueId, collectionId },
       select: { id: true },
     });
-    if (!issue) throw new Error("Issue not found.");
+    if (!issue) throw new NotFoundError("Issue not found.");
     const members = await db.issueMember.findMany({
       where: { issueId: subject.issueId },
       select: { stampId: true },
@@ -414,7 +415,7 @@ async function resolveSubjectRoots(
       where: { id: subject.checklistId, collectionId },
       select: { id: true },
     });
-    if (!checklist) throw new Error("Checklist not found.");
+    if (!checklist) throw new NotFoundError("Checklist not found.");
     const entries = await db.checklistStamp.findMany({
       where: { checklistId: subject.checklistId },
       select: { stampId: true },
@@ -427,7 +428,7 @@ async function resolveSubjectRoots(
     where: { id: { in: wanted }, collectionId },
     select: { id: true },
   });
-  if (found.length !== wanted.length) throw new Error("Stamp not found in this collection.");
+  if (found.length !== wanted.length) throw new NotFoundError("Stamp not found in this collection.");
   return found.map((s) => s.id);
 }
 

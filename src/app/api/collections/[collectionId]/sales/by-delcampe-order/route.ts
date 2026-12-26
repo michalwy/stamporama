@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveCollectionOwner } from "@/lib/route-auth";
 import { findSalesForDelcampeOrders } from "@/lib/delcampe-order";
+import { routeError } from "@/lib/platform/route-error";
 
 // "Which of these Delcampe orders are already recorded here?" (#612) — the one question a My Sold
 // Items row cannot answer about itself, asked by the Assistant while the collector is standing on
@@ -35,7 +36,7 @@ export async function GET(
   try {
     const matches = await findSalesForDelcampeOrders(ownerId, collectionId, orderIds);
     return NextResponse.json({ matches });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

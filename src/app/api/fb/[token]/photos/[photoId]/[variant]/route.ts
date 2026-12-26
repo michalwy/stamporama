@@ -5,6 +5,8 @@ import { canServeFacebookPostPreviewPhoto, verifyFacebookPostPreviewToken } from
 import { getPhotoForServing } from "@/lib/photos";
 import { getStorage, toWebStream, variantKey } from "@/lib/storage";
 import type { PhotoVariant } from "@/lib/storage";
+import { routeError } from "@/lib/platform/route-error";
+import { missingFileAsNotFound } from "@/lib/storage/missing-file";
 
 // The photos on a shared Facebook post preview (#2212), as a thumbnail or — clicked — full size.
 //
@@ -57,8 +59,8 @@ export async function GET(
   let resolved;
   try {
     resolved = await storage.resolveUrl(key, photo.mime);
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(missingFileAsNotFound(error));
   }
 
   if (resolved.kind === "redirect") {

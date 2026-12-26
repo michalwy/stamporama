@@ -3,6 +3,8 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { FULL_MAX_EDGE } from "@/lib/photos/process";
 import { getSheetForServing, renderSheetRegion, ScanValidationError } from "@/lib/scan-sheets";
+import { routeError } from "@/lib/platform/route-error";
+import { PictureNeedsTooMuchMemoryError } from "@/lib/photos/decode-room";
 
 /**
  * Serve one region of a retained card scan, at display size (#579, ADR-0033).
@@ -91,7 +93,10 @@ export async function GET(
     if (err instanceof ScanValidationError) {
       return NextResponse.json({ error: err.message }, { status: 400 });
     }
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+    if (err instanceof PictureNeedsTooMuchMemoryError) {
+      return NextResponse.json({ error: err.message }, { status: 422 });
+    }
+    return routeError(err);
   }
 }
 

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { listSaleCopies } from "@/lib/sales/sale-core";
+import { routeError } from "@/lib/platform/route-error";
 
 // Every copy across a whole sale, for the packing view's "group by lot off" flat / by-issue
 // stream (ADR-0012, #166). Loaded only when that view is opened.
@@ -18,7 +19,7 @@ export async function GET(
   try {
     const items = await listSaleCopies(session.user.id, collectionId, saleId);
     return NextResponse.json({ items });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

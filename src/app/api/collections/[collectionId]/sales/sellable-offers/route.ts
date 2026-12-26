@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { listSellableOffers } from "@/lib/sales/sale-line-pickers";
+import { routeError } from "@/lib/platform/route-error";
 
 // Sellable-offer picker for the record-sale dialog (ADR-0012, #166): active/paused offers with
 // their still-available units, optionally scoped to one platform — or, with `salePlatformId`, what a
@@ -22,7 +23,7 @@ export async function GET(
   try {
     const items = await listSellableOffers(session.user.id, collectionId, { platformId, salePlatformId });
     return NextResponse.json({ items });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

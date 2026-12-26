@@ -11,6 +11,7 @@ import {
   type PurchaseCostCell,
   type PurchaseCostInput,
 } from "./cost-basis";
+import { NotFoundError } from "./platform/not-found";
 
 // **What the collector has actually paid for a stamp** (#560) — the third answer in the Valuation
 // dialog, beside what the market paid (#457; ADR-0022) and what the catalogs list.
@@ -93,7 +94,7 @@ export async function getStampPurchaseCosts(
     where: { id: stampId, collectionId },
     select: { collection: { select: { ownerId: true } } },
   });
-  if (!stamp || stamp.collection.ownerId !== ownerId) throw new Error("Stamp not found");
+  if (!stamp || stamp.collection.ownerId !== ownerId) throw new NotFoundError("Stamp not found");
 
   const baseCurrency = await getCollectionBaseCurrency(collectionId);
 

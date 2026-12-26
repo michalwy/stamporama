@@ -3,13 +3,14 @@ import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import type { CollageTemplateInput } from "./collage-template-rules";
 import { copyName } from "./template-copy-name";
+import { NotFoundError } from "./platform/not-found";
 
 async function assertTemplate(collectionId: string, templateId: string): Promise<void> {
   const template = await collectionDb(collectionId).collageTemplate.findFirst({
     where: { id: templateId, collectionId },
     select: { id: true },
   });
-  if (!template) throw new Error("Collage template not found.");
+  if (!template) throw new NotFoundError("Collage template not found.");
 }
 
 export interface CollageTemplateData {

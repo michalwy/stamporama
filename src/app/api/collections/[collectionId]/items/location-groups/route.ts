@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { withCompletenessSwitch } from "@/lib/specialised-checklists-preference";
 import { listItemLocationGroups } from "@/lib/holdings/copy-list-groups";
 import { readItemFilters } from "../item-filters";
+import { routeError } from "@/lib/platform/route-error";
 
 /**
  * The Copies list collapsed to one row per storage location, or per `(location, ref)` pair (#421).
@@ -33,7 +34,7 @@ export async function GET(
       pageSize: 50,
     });
     return NextResponse.json(result);
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

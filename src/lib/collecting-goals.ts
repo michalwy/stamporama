@@ -24,6 +24,7 @@ import {
   type GoalScope,
   type GoalScopeLine,
 } from "./collecting-goal-scope-rules";
+import { NotFoundError } from "./platform/not-found";
 
 // Collecting goals (#3124; ADR-0087; nav label *Goals*) — the storage of what the collector collects
 // and to what standard. The rules a goal means are in the `collecting-goal-*-rules.ts` modules and
@@ -38,7 +39,7 @@ async function assertGoalInCollection(collectionId: string, goalId: string): Pro
     where: { id: goalId, collectionId },
     select: { id: true },
   });
-  if (!goal) throw new Error("Collecting goal not found.");
+  if (!goal) throw new NotFoundError("Collecting goal not found.");
 }
 
 /** Raised on `@@unique([collectionId, name])`. */
@@ -259,7 +260,7 @@ export async function getCollectingGoal(
     where: { id: goalId, collectionId },
     select: GOAL_SELECT,
   });
-  if (!row) throw new Error("Collecting goal not found.");
+  if (!row) throw new NotFoundError("Collecting goal not found.");
   return toGoalData(row);
 }
 
@@ -594,6 +595,6 @@ export async function setItemKeepThisOne(
     where: { id: itemId, collectionId },
     select: { id: true },
   });
-  if (!item) throw new Error("Item not found.");
+  if (!item) throw new NotFoundError("Item not found.");
   await collectionDb(collectionId).item.update({ where: { id: itemId }, data: { keepThisOne: keep } });
 }

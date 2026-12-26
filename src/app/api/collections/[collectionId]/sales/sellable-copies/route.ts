@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { listSellableCopies } from "@/lib/sales/sale-line-pickers";
+import { routeError } from "@/lib/platform/route-error";
 
 // Enriched copies across a platform's sellable offers, for the add-sold-sets picker's expandable
 // set details (ADR-0013).
@@ -20,7 +21,7 @@ export async function GET(
   try {
     const items = await listSellableCopies(session.user.id, collectionId, { platformId });
     return NextResponse.json({ items });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

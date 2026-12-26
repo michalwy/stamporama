@@ -8,6 +8,7 @@ import {
   type MethodRole,
   type ValuationMethodRoles,
 } from "./valuation-method-roles";
+import { NotFoundError } from "./platform/not-found";
 
 // Where a piece's valuation method is set (#2359; ADR-0076): the collection's default, and an area's
 // own, inherited downwards. A copy's own is written with the copy (`updateItem`, `setPieceValuation`).
@@ -35,7 +36,7 @@ export async function setAreaValuationMethod(
     where: { id: areaId, collectionId },
     select: { id: true },
   });
-  if (!area) throw new Error("Area not found.");
+  if (!area) throw new NotFoundError("Area not found.");
   await collectionDb(collectionId).collectionArea.update({ where: { id: areaId }, data: { valuationMethod: method } });
 }
 
@@ -75,7 +76,7 @@ export async function setValuationMethodRole(
     where: { id: input.conditionId, collectionId },
     select: { id: true },
   });
-  if (!condition) throw new Error("Condition not found in this collection.");
+  if (!condition) throw new NotFoundError("Condition not found in this collection.");
   await collectionDb(collectionId).valuationMethodRole.upsert({
     where: { collectionId_method_role: key },
     create: { ...key, conditionId: input.conditionId },

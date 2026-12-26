@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { getIntakeIssueIds } from "@/lib/intake/intake-copies";
 import { getLotSetCompleteness } from "@/lib/lot-set-completeness";
 import { readIncludeSpecialised } from "@/lib/specialised-checklists-preference";
+import { routeError } from "@/lib/platform/route-error";
 
 /** Per-checklist for-sale completeness for the issue groups of one lot (#563). Its own route rather
  * than a field on the copies summary: the figure is only drawn in the *by issue* view, and folding
@@ -28,7 +29,7 @@ export async function GET(
       await readIncludeSpecialised(collectionId)
     );
     return NextResponse.json(byIssue);
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

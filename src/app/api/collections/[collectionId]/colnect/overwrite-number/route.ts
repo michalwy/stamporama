@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveCollectionOwner } from "@/lib/route-auth";
 import { overwriteColnectCatalogNumber, ColnectDuplicateNumberError } from "@/lib/colnect";
+import { routeError } from "@/lib/platform/route-error";
 
 // Resolve a catalog-number conflict with Colnect's value (#433): replace one stamp's number for a
 // single catalog vendor with what the Colnect item prints. Session-or-token authorized like the rest
@@ -54,6 +55,6 @@ export async function POST(
         { status: 409 }
       );
     }
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+    return routeError(err);
   }
 }

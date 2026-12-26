@@ -7,6 +7,7 @@ import { parseSearchFields, readListSearchParams, SEARCH_FIELDS_PARAM } from "@/
 import { CATALOG_SCOPE_PARAM, parseCatalogScope } from "@/lib/catalog-search-scope";
 import { OFFER_SEARCH_FIELD_KEYS } from "@/lib/offer-search-fields";
 import { parseFacebookPostNo } from "@/lib/facebook-post-rules";
+import { routeError } from "@/lib/platform/route-error";
 
 // Paginated offers list for the Offers screen (ADR-0013). Filters by platform + state, or the
 // derived "needs action" overlay (active offers holding a set sold elsewhere).
@@ -61,7 +62,7 @@ export async function GET(
       pageSize: 50,
     });
     return NextResponse.json(result);
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

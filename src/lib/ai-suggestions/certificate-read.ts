@@ -21,6 +21,7 @@ import {
   type RawCertificateAnswer,
 } from "./certificate-read-rules";
 import { callCited, callStructured } from "./structured-call";
+import { NotFoundError } from "../platform/not-found";
 
 // **Read certificate** (#3270; ADR-0089 §14). The file the collector picks is read once and thrown
 // away: a photo goes as one scaled image with a schema-forced answer, a PDF as a document with
@@ -38,7 +39,7 @@ async function copyCollection(ownerId: string, collectionId: string, itemId: str
     where: { id: itemId, collectionId, collection: { ownerId } },
     select: { collectionId: true },
   });
-  if (!item) throw new Error("Copy not found.");
+  if (!item) throw new NotFoundError("Copy not found.");
   return item.collectionId;
 }
 

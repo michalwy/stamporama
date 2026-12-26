@@ -6,6 +6,7 @@ import type { LotGroup } from "./offer-lot-group-rules";
 import { OFFER_STATES, type OfferState } from "./offer-rules";
 import { readPrepareOffers } from "./offers/prepare";
 import { lotGroupSummary, lotInBase, type GroupSummaryLot, type LotGroupSummary } from "./lot-group-summary-rules";
+import { NotFoundError } from "./platform/not-found";
 
 // The summary of a group's lots (#2326) — a proposal's or a Facebook post's, in every state. The lots
 // are read as Prepare rows, the read their price tables are drawn from, so the summary's figures are
@@ -28,14 +29,14 @@ async function groupLots(
       where: { id: group.id, collectionId, collection: { ownerId } },
       select: { lots: { select: LOT_SELECT, orderBy: { facebookLotNo: "asc" } } },
     });
-    if (!post) throw new Error("Post not found.");
+    if (!post) throw new NotFoundError("Post not found.");
     return post.lots;
   }
   const proposal = await collectionDb(collectionId).proposal.findFirst({
     where: { id: group.id, collectionId, collection: { ownerId } },
     select: { lots: { select: LOT_SELECT, orderBy: [{ proposalLotNo: "asc" }, { offerNo: "asc" }] } },
   });
-  if (!proposal) throw new Error("Proposal not found.");
+  if (!proposal) throw new NotFoundError("Proposal not found.");
   return proposal.lots;
 }
 

@@ -15,6 +15,7 @@ import {
   type AlbumRenderPreset,
   type AlbumTemplateInput,
 } from "./album-template-rules";
+import { NotFoundError } from "./platform/not-found";
 
 // The collection's album templates (#766) — `ref-card-templates.ts`'s shape, with
 // `collage-templates.ts`'s seeding semantics.
@@ -33,7 +34,7 @@ async function assertTemplateOwner(ownerId: string, collectionId: string, templa
   const found = await collectionDb(collectionId).albumTemplate.count({
     where: { id: templateId, collectionId },
   });
-  if (found === 0) throw new Error("Album template not found.");
+  if (found === 0) throw new NotFoundError("Album template not found.");
 }
 
 /** Raised on `@@unique([collectionId, name])` — its own error rather than the generic "please try

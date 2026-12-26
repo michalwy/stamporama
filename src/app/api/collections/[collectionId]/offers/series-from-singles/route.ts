@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { findSeriesRecombinations } from "@/lib/series-recombination";
 import { parseSeriesCriteria } from "@/lib/series-recombination-rules";
 import { readIncludeSpecialised } from "@/lib/specialised-checklists-preference";
+import { routeError } from "@/lib/platform/route-error";
 
 // The series one platform's single offers plus its available copies could complete (#1210), under the
 // screen's filters and mixing switches (#1265). Read-only; composing a listed series (#1211) is the
@@ -34,7 +35,7 @@ export async function GET(
         await readIncludeSpecialised(collectionId)
       )
     );
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

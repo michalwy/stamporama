@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveCollectionOwner } from "@/lib/route-auth";
 import { findSalesForColnectOrders } from "@/lib/colnect-order";
+import { routeError } from "@/lib/platform/route-error";
 
 // "Which of these Colnect transactions are already recorded here?" (#698) — the one question a
 // transaction screen cannot answer about itself, asked by the Assistant while the collector is
@@ -39,7 +40,7 @@ export async function GET(
   try {
     const matches = await findSalesForColnectOrders(ownerId, collectionId, orderIds);
     return NextResponse.json({ matches });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

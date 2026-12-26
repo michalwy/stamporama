@@ -4,6 +4,7 @@ import { collectionDb } from "./db-handles";
 import { FACEBOOK_PLATFORM_MODULE } from "./platform-modules";
 import { normalizeFacebookProfileUrl } from "./facebook-profile-rules";
 import { findOrCreateContactTx } from "./contacts/contact-writes";
+import { NotFoundError } from "./platform/not-found";
 
 // What a Facebook offer's sale adds to the ordinary one (#1777, carrying over #1545; ADR-0061 §4).
 //
@@ -187,7 +188,7 @@ export async function facebookOfferSaleCurrency(
     select: { collectionId: true, currency: true, facebookGroupId: true, collection: { select: { ownerId: true } } },
   });
   if (!offer || offer.collection.ownerId !== ownerId || offer.collectionId !== collectionId) {
-    throw new Error("Offer not found or access denied.");
+    throw new NotFoundError("Offer not found or access denied.");
   }
   return offer.facebookGroupId ? offer.currency : null;
 }

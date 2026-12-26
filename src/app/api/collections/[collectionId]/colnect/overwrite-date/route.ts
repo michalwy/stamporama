@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveCollectionOwner } from "@/lib/route-auth";
 import { overwriteColnectIssuedDate } from "@/lib/colnect";
+import { routeError } from "@/lib/platform/route-error";
+import { parseColnectDate } from "@/lib/colnect-date";
 
 // Resolve a date-of-issue conflict with Colnect's value (#655): replace one stamp's issue date with
 // what the Colnect page prints. Session-or-token authorized like the rest of the matcher, since the
@@ -29,13 +31,17 @@ export async function POST(
     return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
   }
 
+  if (!parseColnectDate(issuedOn.trim())) {
+    return NextResponse.json({ error: "That is not a date we can read." }, { status: 400 });
+  }
+
   try {
     const result = await overwriteColnectIssuedDate(ownerId, collectionId, {
       stampId,
       issuedOn: issuedOn.trim(),
     });
     return NextResponse.json({ ok: true, ...result });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

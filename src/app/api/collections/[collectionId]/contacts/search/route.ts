@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { searchContacts } from "@/lib/contacts";
 import { readSearchParam } from "@/lib/text-input";
+import { routeError } from "@/lib/platform/route-error";
 
 export async function GET(
   request: NextRequest,
@@ -32,7 +33,7 @@ export async function GET(
   try {
     const items = await searchContacts(session.user.id, collectionId, query, role);
     return NextResponse.json({ items });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

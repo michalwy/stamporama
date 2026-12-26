@@ -2,6 +2,7 @@ import "server-only";
 import type { PostPhotoSettingsPatch } from "./facebook-post-photo-settings-rules";
 import { collectionDb } from "./db-handles";
 import { getLotGroupPhotoSettings, updateLotGroupPhotoSettings, type LotGroupPhotoSettings } from "./offer-lot-groups";
+import { NotFoundError } from "./platform/not-found";
 
 // A post's *Photo settings…* (#2032): every lot's photo settings changed in one go from the post's
 // screen, while the post is not yet up. The post holds no settings of its own — each lot is an offer
@@ -19,7 +20,7 @@ async function assertOwnPost(ownerId: string, collectionId: string, postId: stri
   const found = await collectionDb(collectionId).facebookPost.count({
     where: { id: postId, collectionId, collection: { ownerId } },
   });
-  if (found === 0) throw new Error("Post not found.");
+  if (found === 0) throw new NotFoundError("Post not found.");
 }
 
 /** Every lot's photo settings, as one dialog shows them: shared, or differing by lot. */

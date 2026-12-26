@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { readProposalLotsListedElsewhere } from "@/lib/listed-elsewhere";
+import { routeError } from "@/lib/platform/route-error";
 
 // The ticked lots on *Convert to sale…* whose copies are in an open offer elsewhere (#2339), each copy
 // with a twin listed nowhere where there is one.
@@ -19,7 +20,7 @@ export async function GET(
   if (offerIds.length === 0) return NextResponse.json({ lots: [] });
   try {
     return NextResponse.json({ lots: await readProposalLotsListedElsewhere(session.user.id, collectionId, proposalId, offerIds) });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

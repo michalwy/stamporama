@@ -91,6 +91,7 @@ import {
   type BackTurnover,
 } from "./back-turnover";
 import { logError } from "./platform/server-log";
+import { NotFoundError } from "./platform/not-found";
 
 /**
  * Scan sheet ingest (#566, ADR-0033): a stockbook card is scanned whole, the scan is retained, its
@@ -121,7 +122,7 @@ import { logError } from "./platform/server-log";
  *   purchase id alone.
  */
 
-export class ScanAuthError extends Error {}
+export class ScanAuthError extends NotFoundError {}
 export class ScanValidationError extends Error {}
 /** A scan held because it looks like one already uploaded (#3273) — thrown by an upload's `screen`
  * before anything is stored, and turned into a held upload rather than a failure. */

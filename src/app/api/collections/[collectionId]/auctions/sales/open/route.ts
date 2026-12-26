@@ -6,6 +6,7 @@ import {
   getAuctionSellerDefaults,
   getNewAuctionSaleCurrency,
 } from "@/lib/auctions";
+import { routeError } from "@/lib/platform/route-error";
 
 // What the add-lot dialog needs to attach a lot without asking for a sale (#352): the seller's own
 // defaults — including the platform they were last tracked on — the open sale proposed for the
@@ -41,7 +42,7 @@ export async function GET(
       getNewAuctionSaleCurrency(session.user.id, collectionId, sellerId, platformId),
     ]);
     return NextResponse.json({ proposal, sellerDefaults, newSaleCurrency });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

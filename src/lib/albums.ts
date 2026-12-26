@@ -63,6 +63,7 @@ import {
   type AlbumFreeElementKind,
   type AlbumFreeTextAlign,
 } from "./album-free-page";
+import { NotFoundError } from "./platform/not-found";
 
 // Albums (#767) — the Prisma side. The design is #755; ADR-0045 states the model.
 //
@@ -80,8 +81,8 @@ async function assertAlbumOwner(ownerId: string, collectionId: string, albumId: 
     where: { id: albumId, collectionId },
     select: { collection: { select: { ownerId: true } } },
   });
-  if (!row) throw new Error("Album not found.");
-  if (row.collection.ownerId !== ownerId) throw new Error("Collection not found or access denied.");
+  if (!row) throw new NotFoundError("Album not found.");
+  if (row.collection.ownerId !== ownerId) throw new NotFoundError("Collection not found or access denied.");
 }
 
 async function requireEntryAlbum(
@@ -93,8 +94,8 @@ async function requireEntryAlbum(
     where: { id: entryId, album: { collectionId } },
     select: { albumId: true, album: { select: { collection: { select: { ownerId: true } } } } },
   });
-  if (!row) throw new Error("Album entry not found.");
-  if (row.album.collection.ownerId !== ownerId) throw new Error("Collection not found or access denied.");
+  if (!row) throw new NotFoundError("Album entry not found.");
+  if (row.album.collection.ownerId !== ownerId) throw new NotFoundError("Collection not found or access denied.");
   return row.albumId;
 }
 
@@ -347,7 +348,7 @@ async function resolveNewAlbumSource(
         select: { id: true },
       })
     : null;
-  if (!area) throw new Error("Area not found in this collection.");
+  if (!area) throw new NotFoundError("Area not found in this collection.");
   return { collectionAreaId: area.id, goalId: null, yearFrom: null, yearTo: null, chapterAreas: [] };
 }
 
@@ -380,7 +381,7 @@ export async function createAlbum(
       where: { id: templateId, collectionId },
       select: PRESET_SELECT,
     });
-    if (!template) throw new Error("Album template not found in this collection.");
+    if (!template) throw new NotFoundError("Album template not found in this collection.");
     preset = {
       ...template,
       borderStyle: asAlbumBorderStyle(template.borderStyle),
@@ -515,7 +516,7 @@ export async function linkAlbumToGoal(
     where: { id: albumId, collectionId },
     select: ALBUM_SOURCE_SELECT,
   });
-  if (!album) throw new Error("Album not found.");
+  if (!album) throw new NotFoundError("Album not found.");
   if (album.goalId !== null) {
     throw new AlbumGoalError("This album already takes its contents from a collecting goal.");
   }
@@ -586,7 +587,7 @@ export async function reseedAlbumFromTemplate(
     where: { id: templateId, collectionId },
     select: PRESET_SELECT,
   });
-  if (!template) throw new Error("Album template not found in this collection.");
+  if (!template) throw new NotFoundError("Album template not found in this collection.");
   await collectionDb(collectionId).album.update({
     where: { id: albumId, collectionId },
     data: template,
@@ -871,7 +872,7 @@ export async function gatherAlbumEntries(
     where: { id: albumId, collectionId },
     select: ALBUM_SOURCE_SELECT,
   });
-  if (!album) throw new Error("Album not found.");
+  if (!album) throw new NotFoundError("Album not found.");
 
   const candidates = await albumCandidates(album, includeSpecialised);
 
@@ -994,7 +995,7 @@ export async function addAlbumEntry(
     where: { id: checklistId, collectionId },
     select: { id: true },
   });
-  if (!checklist) throw new Error("Checklist not found in this collection.");
+  if (!checklist) throw new NotFoundError("Checklist not found in this collection.");
   const last = await collectionDb(collectionId).albumEntry.findFirst({
     where: { albumId },
     orderBy: { sortOrder: "desc" },
@@ -1058,7 +1059,7 @@ export async function setAlbumEntryStampOrder(
     where: { id: entryId },
     select: { checklist: { select: { stamps: { where: COUNTING_CHECKLIST_MEMBER, select: { stampId: true } } } } },
   });
-  if (!entry) throw new Error("Album entry not found.");
+  if (!entry) throw new NotFoundError("Album entry not found.");
   const members = new Set(entry.checklist.stamps.map((s) => s.stampId));
   if (
     orderedStampIds.length !== members.size ||
@@ -1180,7 +1181,7 @@ export async function setAlbumBoxAdjustment(
     where: { id: entryId },
     select: { checklist: { select: { stamps: { where: COUNTING_CHECKLIST_MEMBER, select: { stampId: true } } } } },
   });
-  if (!entry) throw new Error("Album entry not found.");
+  if (!entry) throw new NotFoundError("Album entry not found.");
   if (!entry.checklist.stamps.some((s) => s.stampId === stampId)) {
     throw new Error("That stamp is not on this entry's checklist.");
   }
@@ -1221,7 +1222,7 @@ export async function setAlbumRowBreak(
     where: { id: entryId },
     select: { checklist: { select: { stamps: { where: COUNTING_CHECKLIST_MEMBER, select: { stampId: true } } } } },
   });
-  if (!entry) throw new Error("Album entry not found.");
+  if (!entry) throw new NotFoundError("Album entry not found.");
   if (!entry.checklist.stamps.some((s) => s.stampId === stampId)) {
     throw new Error("That stamp is not on this entry's checklist.");
   }
@@ -1324,8 +1325,8 @@ async function requireTextBlockAlbum(
     where: { id: textBlockId, album: { collectionId } },
     select: { albumId: true, album: { select: { collection: { select: { ownerId: true } } } } },
   });
-  if (!row) throw new Error("Text block not found.");
-  if (row.album.collection.ownerId !== ownerId) throw new Error("Collection not found or access denied.");
+  if (!row) throw new NotFoundError("Text block not found.");
+  if (row.album.collection.ownerId !== ownerId) throw new NotFoundError("Collection not found or access denied.");
   return row.albumId;
 }
 
@@ -1404,7 +1405,7 @@ export async function updateAlbumTextBlock(
     where: { id: textBlockId },
     select: { printedPageId: true, anchorAlbumEntryId: true },
   });
-  if (!current) throw new Error("Text block not found.");
+  if (!current) throw new NotFoundError("Text block not found.");
   if (
     input.anchorAlbumEntryId !== undefined &&
     input.anchorAlbumEntryId !== current.anchorAlbumEntryId
@@ -1584,8 +1585,8 @@ async function requireFreePageAlbum(
     where: { id: freePageId, album: { collectionId } },
     select: { albumId: true, album: { select: { collection: { select: { ownerId: true } } } } },
   });
-  if (!row) throw new Error("Free page not found.");
-  if (row.album.collection.ownerId !== ownerId) throw new Error("Collection not found or access denied.");
+  if (!row) throw new NotFoundError("Free page not found.");
+  if (row.album.collection.ownerId !== ownerId) throw new NotFoundError("Collection not found or access denied.");
   return row.albumId;
 }
 
@@ -1603,7 +1604,7 @@ async function requireFreeElementPage(
   });
   if (!row) throw new Error("That element is no longer on the page.");
   if (row.freePage.album.collection.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
+    throw new NotFoundError("Collection not found or access denied.");
   }
   return row.freePageId;
 }

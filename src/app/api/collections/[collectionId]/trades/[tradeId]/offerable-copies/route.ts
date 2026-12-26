@@ -5,6 +5,7 @@ import { auth } from "@/lib/auth";
 import { readYearFilter } from "@/lib/list-area-year-filter";
 import { listOfferableCopies } from "@/lib/trade-lines";
 import { readCopyPickerSearchParams } from "@/lib/copy-picker-search";
+import { routeError } from "@/lib/platform/route-error";
 
 /** The copies this trade could still promise (#637) — in hand, unsold, not already committed to a
  * live trade. Scoped by area and **searched** here (#2963) with the Copies list's own search
@@ -38,7 +39,7 @@ export async function GET(
       issueFormatIds: parseIssueFormatIds(sp.get(ISSUE_FORMAT_FILTER_PARAM)),
     });
     return NextResponse.json({ items, truncated });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveCollectionOwner } from "@/lib/route-auth";
 import { AuctionActionBlockedError } from "@/lib/auctions";
 import { parseSavedLotLines, saveAuctionLotReadLines } from "@/lib/ai-suggestions/lot-ai";
+import { routeError } from "@/lib/platform/route-error";
 
 // **Save lines** from the Assistant's capture window (#3266): the lines the collector accepted from a
 // read, written as the lot's lines (replacing any it had) — the same write as `set_auction_lot_lines`,
@@ -25,6 +26,6 @@ export async function POST(
     if (e instanceof AuctionActionBlockedError) {
       return NextResponse.json({ error: e.message, reason: e.reason }, { status: 409 });
     }
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+    return routeError(e);
   }
 }

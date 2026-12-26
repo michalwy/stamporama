@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveCollectionOwner } from "@/lib/route-auth";
 import { DelcampeOrderError, importDelcampeOrder } from "@/lib/delcampe-order";
 import type { DelcampeOrderInput, DelcampeOrderLineInput } from "@/lib/delcampe-order-rules";
+import { routeError } from "@/lib/platform/route-error";
+import { SaleActionBlockedError } from "@/lib/sales/sale-core";
 
 // Record one Delcampe order as a sale, from the row the collector is standing on (#612).
 //
@@ -101,6 +103,9 @@ export async function POST(
     if (e instanceof DelcampeOrderError) {
       return NextResponse.json({ error: e.message, problems: e.problems }, { status: 409 });
     }
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+    if (e instanceof SaleActionBlockedError) {
+      return NextResponse.json({ error: e.message }, { status: 409 });
+    }
+    return routeError(e);
   }
 }

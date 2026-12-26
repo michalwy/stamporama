@@ -18,6 +18,7 @@ import {
   type TradeCandidateSubject,
 } from "./trade-candidate-rules";
 import { isTradeContentEditable, TRADE_STATUS_LABEL, type TradeStatus } from "./trade-rules";
+import { NotFoundError } from "./platform/not-found";
 
 // **Which of my copies could go instead of this one** (#657; ADR-0039 §13) — the database half. The
 // key, the wording and every refusal are the pure `trade-candidate-rules.ts`.
@@ -237,7 +238,7 @@ export async function readTradeLineCandidates(
   const { tradeId, status, side } = await assertLineOwner(ownerId, collectionId, lineId);
   if (side !== "give") {
     // The partner's material is in nobody's inventory, so there is no set of copies to choose from.
-    throw new Error("Only a copy you are giving has alternatives.");
+    throw new NotFoundError("Only a copy you are giving has alternatives.");
   }
   const line = await collectionDb(collectionId).tradeLine.findUnique({
     where: { id: lineId },
@@ -248,7 +249,7 @@ export async function readTradeLineCandidates(
       item: { select: CANDIDATE_KEY_SELECT },
     },
   });
-  if (!line?.itemId || !line.item) throw new Error("Trade line not found or access denied.");
+  if (!line?.itemId || !line.item) throw new NotFoundError("Trade line not found or access denied.");
 
   const editable = isTradeContentEditable(status);
   const closedReason = editable ? null : describeClosedPool(TRADE_STATUS_LABEL[status]);

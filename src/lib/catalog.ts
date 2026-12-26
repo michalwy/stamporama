@@ -4,6 +4,7 @@ import { collectionDb } from "./db-handles";
 import { forgetRealizationRatios } from "./realization-ratio-cache";
 import { readLearnedCatalogueFactors } from "./realization-ratios";
 import { hasStandardVendor, type StandardCatalogVendor } from "./standard-catalogs";
+import { NotFoundError } from "./platform/not-found";
 
 /** Books in the order a person reads their titles: *Europa 2* before *Europa 10* (#3607), which the
  *  database's own order by text gets the other way round. */
@@ -16,7 +17,7 @@ async function assertVendor(ownerId: string, collectionId: string, vendorId: str
     where: { id: vendorId, collectionId },
     select: { id: true },
   });
-  if (!vendor) throw new Error("Catalog vendor not found.");
+  if (!vendor) throw new NotFoundError("Catalog vendor not found.");
 }
 
 async function assertName(ownerId: string, collectionId: string, nameId: string): Promise<void> {
@@ -25,7 +26,7 @@ async function assertName(ownerId: string, collectionId: string, nameId: string)
     where: { id: nameId, vendor: { collectionId } },
     select: { id: true },
   });
-  if (!name) throw new Error("Catalog name not found.");
+  if (!name) throw new NotFoundError("Catalog name not found.");
 }
 
 async function assertEdition(ownerId: string, collectionId: string, editionId: string): Promise<void> {
@@ -34,7 +35,7 @@ async function assertEdition(ownerId: string, collectionId: string, editionId: s
     where: { id: editionId, catalogName: { vendor: { collectionId } } },
     select: { id: true },
   });
-  if (!edition) throw new Error("Catalog edition not found.");
+  if (!edition) throw new NotFoundError("Catalog edition not found.");
 }
 
 export interface CatalogNameFlat {

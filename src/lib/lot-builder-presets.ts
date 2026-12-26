@@ -7,6 +7,7 @@ import {
 } from "./lot-builder-criteria";
 import type { DuplicatePolicy, SeriesPreference } from "./lot-builder-rules";
 import { isOfferListingType } from "./offer-rules";
+import { NotFoundError } from "./platform/not-found";
 
 // Saved bulk-lot builder criteria (#773) — the database half.
 //
@@ -26,7 +27,7 @@ async function assertPreset(collectionId: string, presetId: string): Promise<voi
     where: { id: presetId, collectionId },
     select: { id: true },
   });
-  if (!preset) throw new Error("Lot preset not found.");
+  if (!preset) throw new NotFoundError("Lot preset not found.");
 }
 
 /** What stands beside the ids of the two format axes: a copy, and a stamp, with no format. */

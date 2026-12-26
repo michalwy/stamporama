@@ -7,6 +7,7 @@ import { parseSearchFields, readListSearchParams, SEARCH_FIELDS_PARAM } from "@/
 import { CATALOG_SCOPE_PARAM, parseCatalogScope } from "@/lib/catalog-search-scope";
 import { OFFER_SEARCH_FIELD_KEYS } from "@/lib/offer-search-fields";
 import { parseFacebookPostNo } from "@/lib/facebook-post-rules";
+import { routeError } from "@/lib/platform/route-error";
 
 // Where one offer sits in the filtered offer list, for the detail screen's next/previous links
 // (#429). Takes the same filter params as the list route, plus the offer being looked at.
@@ -46,7 +47,7 @@ export async function GET(
       facebookPostNo: parseFacebookPostNo(sp.get("post")),
     });
     return NextResponse.json(result);
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

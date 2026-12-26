@@ -13,6 +13,7 @@ import { loadIssuePrefixMap } from "./issue-prefix";
 import { buildPrimaryVendorByAreaMap } from "./pricing";
 import { sortPhotos } from "./photos";
 import type { SubtypeLabel } from "./variant-classification";
+import { NotFoundError } from "./platform/not-found";
 
 // One text, three answers: "have I got this?" asked from outside the app (#529).
 //
@@ -177,7 +178,7 @@ export async function searchCollection(
     select: { ownerId: true, slug: true },
   });
   if (!collection || collection.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
+    throw new NotFoundError("Collection not found or access denied.");
   }
   const base = `/c/${encodeURIComponent(collection.slug)}`;
 

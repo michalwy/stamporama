@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { getProposalScreen } from "@/lib/proposals";
+import { routeError } from "@/lib/platform/route-error";
 
 // A proposal as its own screen reads it (#2287): its contact, status and lots with their prices.
 // Owner-checked through the collection, and refused for a proposal of another collection.
@@ -21,7 +22,7 @@ export async function GET(
       return NextResponse.json({ error: "Not found" }, { status: 404 });
     }
     return NextResponse.json(screen);
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { readListingRows } from "@/lib/offers/prepare";
 import { readListingRowIds } from "@/lib/listing-row-settle";
+import { routeError } from "@/lib/platform/route-error";
 
 // Some of the Listing screen's rows, by offer id (#3398): `ids` comma-separated, at most a page's
 // worth. What a step of a run on the screen reads back — an offer marked ready, its photos made, a
@@ -22,7 +23,7 @@ export async function GET(
 
   try {
     return NextResponse.json({ rows: await readListingRows(session.user.id, collectionId, ids) });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

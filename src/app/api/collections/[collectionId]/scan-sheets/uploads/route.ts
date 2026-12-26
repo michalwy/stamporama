@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { scansInPreparation } from "@/lib/scan-notices";
+import { routeError } from "@/lib/platform/route-error";
 
 /**
  * The collection's card scans waiting their turn to be prepared or being prepared (#2099) — what the
@@ -19,7 +20,7 @@ export async function GET(
   const { collectionId } = await params;
   try {
     return NextResponse.json({ scans: await scansInPreparation(session.user.id, collectionId) });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

@@ -34,6 +34,7 @@ import {
   type ProposalDocumentMark,
   type ProposalDocumentStanding,
 } from "./proposal-document-rules";
+import { NotFoundError } from "./platform/not-found";
 
 // **What a proposal's buyer is sent** (#2288) — the database half: the lots' photos (read for the
 // screen, and as one archive), the message from the Direct platform's template, and the document with
@@ -184,7 +185,7 @@ async function assertProposalOwner(ownerId: string, collectionId: string, propos
     where: { id: proposalId, collectionId, collection: { ownerId } },
     select: { id: true },
   });
-  if (!row) throw new Error("Proposal not found or access denied.");
+  if (!row) throw new NotFoundError("Proposal not found or access denied.");
 }
 
 // ── The photos ──────────────────────────────────────────────────────────────────────────────────
@@ -321,7 +322,7 @@ export async function readProposalMessage(
 ): Promise<ProposalMessage> {
   await assertProposalOwner(ownerId, collectionId, proposalId);
   const own = await readProposalHead(collectionId, proposalId);
-  if (!own) throw new Error("Proposal not found.");
+  if (!own) throw new NotFoundError("Proposal not found.");
   const languages = await getCollectionLanguageChoices(ownerId, collectionId, [own.language]);
   let head = own;
   if (language !== undefined) {
@@ -357,7 +358,7 @@ export async function setProposalLanguage(
 ): Promise<string> {
   await assertProposalOwner(ownerId, collectionId, proposalId);
   const head = await readProposalHead(collectionId, proposalId);
-  if (!head) throw new Error("Proposal not found.");
+  if (!head) throw new NotFoundError("Proposal not found.");
   const code = normalizeLanguage(language);
   const choices = await getCollectionLanguageChoices(ownerId, collectionId, [head.contactLanguage]);
   if (!code || !choices.includes(code)) {

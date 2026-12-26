@@ -42,6 +42,7 @@ import {
   loadFreeExtraPool,
   soldItemIds,
 } from "./sale-core";
+import { NotFoundError } from "../platform/not-found";
 
 // ── Labels ────────────────────────────────────────────────────────────────
 
@@ -477,7 +478,7 @@ export async function listFreeExtraCandidates(
     },
   });
   if (!sale || sale.collection.ownerId !== ownerId) {
-    throw new Error("Sale not found or access denied.");
+    throw new NotFoundError("Sale not found or access denied.");
   }
   const { currency } = sale;
   const platformDefaults = await freeExtraPlatformDefaults(

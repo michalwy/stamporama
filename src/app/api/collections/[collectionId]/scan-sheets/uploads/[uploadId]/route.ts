@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { ScanAuthError, ScanValidationError } from "@/lib/scan-sheets";
+import { ScanValidationError } from "@/lib/scan-sheets";
 import { abortScanUpload, receiveScanChunk } from "@/lib/scan-uploads";
+import { routeError } from "@/lib/platform/route-error";
 
 /**
  * One part of a card scan (#590).
@@ -42,13 +43,10 @@ export async function PUT(
       await receiveScanChunk(session.user.id, collectionId, uploadId, index, bytes)
     );
   } catch (err) {
-    if (err instanceof ScanAuthError) {
-      return NextResponse.json({ error: "Not found" }, { status: 404 });
-    }
     if (err instanceof ScanValidationError) {
       return NextResponse.json({ error: err.message }, { status: 400 });
     }
-    return NextResponse.json({ error: "Failed to store the chunk." }, { status: 500 });
+    return routeError(err, { message: "Failed to store the chunk." });
   }
 }
 
@@ -70,12 +68,9 @@ export async function DELETE(
     await abortScanUpload(session.user.id, collectionId, uploadId);
     return NextResponse.json({ ok: true });
   } catch (err) {
-    if (err instanceof ScanAuthError) {
-      return NextResponse.json({ error: "Not found" }, { status: 404 });
-    }
     if (err instanceof ScanValidationError) {
       return NextResponse.json({ error: err.message }, { status: 409 });
     }
-    return NextResponse.json({ error: "Failed to abandon the upload." }, { status: 500 });
+    return routeError(err, { message: "Failed to abandon the upload." });
   }
 }

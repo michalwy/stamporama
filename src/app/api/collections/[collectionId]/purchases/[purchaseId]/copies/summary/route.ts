@@ -8,6 +8,7 @@ import {
   parseLotStateFilter,
 } from "@/lib/intake-filter-params";
 import { parseIntakeGroupAxes } from "@/lib/intake-groups";
+import { routeError } from "@/lib/platform/route-error";
 
 /** Whole-purchase aggregates for the order-level intake view (#172): the per-lot cost-estimate
  * denominator and the group headings merged across every lot (#1189) — the groups over the
@@ -35,7 +36,7 @@ export async function GET(
       groupBy: parseIntakeGroupAxes(sp.get("groupBy")),
     });
     return NextResponse.json(summary);
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

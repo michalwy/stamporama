@@ -9,6 +9,7 @@ import { tagFilterFromParams } from "@/lib/tag-filter";
 import { ISSUE_FORMAT_FILTER_PARAM, parseIssueFormatIds } from "@/lib/issue-format-filter";
 import { parseSearchFields, readListSearchParams, SEARCH_FIELDS_PARAM } from "@/lib/search-fields";
 import { ISSUE_SEARCH_FIELD_KEYS } from "@/lib/issue-search-fields";
+import { routeError } from "@/lib/platform/route-error";
 
 /** The area rail's counts (#843) — the mirror of `../years`: same filters, except that this one
  *  keeps `year` and drops the area selection, so each row says what selecting it would list. */
@@ -53,7 +54,7 @@ export async function GET(
       issueFormatIds: parseIssueFormatIds(sp.get(ISSUE_FORMAT_FILTER_PARAM)),
     });
     return NextResponse.json({ areas });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

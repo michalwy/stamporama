@@ -65,6 +65,7 @@ import {
   getHeadlineBasis,
 } from "./pricing";
 import { foldChecklistPrices, type ChecklistPricePick } from "./catalog-price";
+import { NotFoundError } from "./platform/not-found";
 
 // An issue's writes and the reads that need only the catalogue. The list read models — the Issues
 // list's rows, facets and counts, an issue's members, a checklist's price details — join copies,
@@ -85,7 +86,7 @@ export async function resolveIssueArea(
     where: { id: issueId, collectionId },
     select: { collectionAreaId: true },
   });
-  if (!issue) throw new Error(`${what} not found.`);
+  if (!issue) throw new NotFoundError(`${what} not found.`);
   return issue;
 }
 
@@ -851,7 +852,7 @@ export async function createIssue(
     select: { collectionId: true, assignable: true },
   });
   if (!area || area.collectionId !== collectionId) {
-    throw new Error("Collection area not found.");
+    throw new NotFoundError("Collection area not found.");
   }
   if (!area.assignable) {
     throw new Error(
@@ -1022,7 +1023,7 @@ export async function addVariantRangeToStamp(
     where: { id: parentStampId, collectionId },
     select: { id: true, issuedYear: true, issueMemberships: { where: { issueId }, select: { issueId: true } } },
   });
-  if (!parent) throw new Error("Base stamp not found.");
+  if (!parent) throw new NotFoundError("Base stamp not found.");
   if (parent.issueMemberships.length === 0) {
     throw new Error("Base stamp is not a member of this issue.");
   }
@@ -1035,7 +1036,7 @@ export async function addVariantRangeToStamp(
       where: { id: subtypeId, collectionId },
       select: { id: true },
     });
-    if (!sub) throw new Error("Subtype not found in this collection.");
+    if (!sub) throw new NotFoundError("Subtype not found in this collection.");
   } else {
     const def = await collectionDb(collectionId).stampSubtype.findFirst({
       where: { collectionId, isDefault: true },
@@ -1169,7 +1170,7 @@ async function loadTreeBase(
       issueMemberships: { where: { issueId }, select: { issueId: true } },
     },
   });
-  if (!base) throw new Error("Base stamp not found.");
+  if (!base) throw new NotFoundError("Base stamp not found.");
   if (base.issueMemberships.length === 0) {
     throw new Error("Base stamp is not a member of this issue.");
   }
@@ -1259,7 +1260,7 @@ export async function addVariantTreeToStamp(
     const found = await collectionDb(collectionId).stampSubtype.count({
       where: { collectionId, id: { in: chosen } },
     });
-    if (found !== chosen.length) throw new Error("Subtype not found in this collection.");
+    if (found !== chosen.length) throw new NotFoundError("Subtype not found in this collection.");
   }
   const defaultSubtypeId =
     (
@@ -1540,7 +1541,7 @@ export async function setIssueCatalogRange(
     where: { id: catalogVendorId, collectionId },
     select: { id: true },
   });
-  if (!vendor) throw new Error("Catalog vendor not found.");
+  if (!vendor) throw new NotFoundError("Catalog vendor not found.");
   await collectionDb(collectionId).issueCatalogNumber.upsert({
     where: { issueId_catalogVendorId: { issueId, catalogVendorId } },
     create: { issueId, catalogVendorId, firstNumber: first, lastNumber: last },
@@ -1735,7 +1736,7 @@ export async function addStampToIssue(
           where: { id: subtypeId, collectionId },
           select: { id: true },
         });
-        if (!sub) throw new Error("Subtype not found in this collection.");
+        if (!sub) throw new NotFoundError("Subtype not found in this collection.");
       } else {
         const def = await tx.stampSubtype.findFirst({
           where: { collectionId, isDefault: true },
@@ -2259,7 +2260,7 @@ export async function moveIssueToArea(
     select: { collectionId: true, assignable: true },
   });
   if (!targetArea || targetArea.collectionId !== collectionId) {
-    throw new Error("Target area not found.");
+    throw new NotFoundError("Target area not found.");
   }
   if (!targetArea.assignable) {
     throw new Error(

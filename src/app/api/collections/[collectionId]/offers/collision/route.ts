@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { findOfferCollisions } from "@/lib/offers/collisions";
+import { routeError } from "@/lib/platform/route-error";
 
 // Live collision check for the compose picker (ADR-0013): other active offers on the same
 // platform that already list one of these copies. Non-blocking — surfaced as a warning, the user
@@ -34,7 +35,7 @@ export async function GET(
       excludeOfferId
     );
     return NextResponse.json({ collisions });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

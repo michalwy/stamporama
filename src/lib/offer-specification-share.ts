@@ -16,6 +16,7 @@ import {
   isOfferSpecificationShareTokenShape,
   OFFER_SPECIFICATION_SHARE_TOKEN_PREFIX,
 } from "./offer-specification-share-rules";
+import { NotFoundError } from "./platform/not-found";
 
 // **A buyer's link to an offer's specification** (#1760) — the database half: what mints one, what
 // a raw token resolves to, what the page behind it shows, and which thumbnails it may serve.
@@ -58,7 +59,7 @@ async function assertOfferOwner(ownerId: string, collectionId: string, offerId: 
     where: { id: offerId, collectionId, collection: { ownerId } },
     select: { id: true },
   });
-  if (!offer) throw new Error("Offer not found or access denied.");
+  if (!offer) throw new NotFoundError("Offer not found or access denied.");
 }
 
 // ── The collector's side ────────────────────────────────────────────────────────────────────────
@@ -113,10 +114,10 @@ export async function readOfferSpecificationShareState(
     }),
     readSpecificationLanguages(ownerId, collectionId, offerId),
   ]);
-  if (!choices) throw new Error("Offer not found or access denied.");
+  if (!choices) throw new NotFoundError("Offer not found or access denied.");
   // The link is compared with today's specification in the language it was made in.
   const spec = row ? await readOfferSpecification(ownerId, collectionId, offerId, row.language) : null;
-  if (row && !spec) throw new Error("Offer not found or access denied.");
+  if (row && !spec) throw new NotFoundError("Offer not found or access denied.");
   return {
     offerLanguage: choices.offerLanguage,
     // A link's own language stays among the choices, so its selector can show it.
@@ -160,7 +161,7 @@ export async function createOfferSpecificationShareToken(
   await assertOfferOwner(ownerId, collectionId, offerId);
   const chosen = await checkSpecificationLanguage(ownerId, collectionId, offerId, language);
   const spec = await readOfferSpecification(ownerId, collectionId, offerId, chosen);
-  if (!spec) throw new Error("Offer not found or access denied.");
+  if (!spec) throw new NotFoundError("Offer not found or access denied.");
   const rawToken = OFFER_SPECIFICATION_SHARE_TOKEN_PREFIX + randomBytes(32).toString("base64url");
   const tokenHash = sha256(rawToken);
   const tokenSealed = sealShareToken(rawToken);

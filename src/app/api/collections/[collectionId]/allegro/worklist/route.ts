@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { getAllegroWorklist } from "@/lib/allegro-worklist";
+import { routeError } from "@/lib/platform/route-error";
 
 // Everything the Allegro worklist screen shows (#467): the connection's own state, when the sync
 // last ran, the order lines still waiting to be recorded as sales, and the listings that ended
@@ -22,7 +23,7 @@ export async function GET(
   const { collectionId } = await params;
   try {
     return NextResponse.json(await getAllegroWorklist(session.user.id, collectionId));
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

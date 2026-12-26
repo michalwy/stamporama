@@ -8,6 +8,7 @@ import {
   translationsByLanguage,
   type TranslationValueMap,
 } from "./translations";
+import { NotFoundError } from "./platform/not-found";
 
 /**
  * The faults a copy can carry (#1557) — a thin, a thinned gum, a missing tooth, a crease — as a
@@ -89,7 +90,7 @@ async function assertFault(ownerId: string, collectionId: string, faultId: strin
     where: { id: faultId, collectionId },
     select: { id: true },
   });
-  if (!fault) throw new Error("Fault not found.");
+  if (!fault) throw new NotFoundError("Fault not found.");
 }
 
 /** Seeds the common faults into a freshly created collection, inside its creation transaction. */
@@ -293,7 +294,7 @@ export async function setItemFaultEntries(
   await assertCollectionOwner(ownerId, collectionId);
   await collectionDb(collectionId).$transaction(async (tx) => {
     const item = await tx.item.findFirst({ where: { id: itemId, collectionId }, select: { id: true } });
-    if (!item) throw new Error("Copy not found.");
+    if (!item) throw new NotFoundError("Copy not found.");
     const valid = await resolveFaultEntries(tx, collectionId, entries);
     await tx.itemFault.deleteMany({ where: { itemId, faultId: { notIn: valid } } });
     await tx.itemFault.createMany({

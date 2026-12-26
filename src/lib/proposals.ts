@@ -68,6 +68,7 @@ import {
   type ProposalMove,
   type ProposalStatus,
 } from "./proposal-rules";
+import { NotFoundError } from "./platform/not-found";
 
 // Proposals (#2287; ADR-0075): an offer prepared for one contact — lots chosen and priced for that
 // person on the collection's Direct platform, sent to them, then sold as whichever lots they take
@@ -84,7 +85,7 @@ async function assertProposalOwner(
     where: { id: proposalId, collectionId },
     select: { status: true, sentAt: true, facebookPostId: true },
   });
-  if (!proposal) throw new Error("Proposal not found.");
+  if (!proposal) throw new NotFoundError("Proposal not found.");
   await assertCollectionOwner(ownerId, collectionId);
   return {
     status: proposalStatusOf(proposal.status),
@@ -166,7 +167,7 @@ export async function createProposalFromPost(
       lots: { select: { state: true, facebookPostSnapshot: true } },
     },
   });
-  if (!post) throw new Error("Post not found.");
+  if (!post) throw new NotFoundError("Post not found.");
   await assertCollectionOwner(ownerId, collectionId);
   const contact = await collectionDb(collectionId).contact.findFirst({
     where: { id: contactId, collectionId },
@@ -652,7 +653,7 @@ export async function getProposalLotsPrepare(
     where: { id: proposalId, collectionId },
     select: { status: true, lots: { select: { id: true }, orderBy: [{ proposalLotNo: "asc" }, { offerNo: "asc" }] } },
   });
-  if (!proposal) throw new Error("Proposal not found.");
+  if (!proposal) throw new NotFoundError("Proposal not found.");
   await assertCollectionOwner(ownerId, collectionId);
   if (!proposalTakesLots(proposalStatusOf(proposal.status))) return {};
   const rows = await readPrepareOffers(

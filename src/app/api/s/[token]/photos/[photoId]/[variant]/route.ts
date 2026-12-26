@@ -6,6 +6,8 @@ import { canServeSaleSharePhoto } from "@/lib/sale-share-choice";
 import { getPhotoForServing } from "@/lib/photos";
 import { getStorage, toWebStream, variantKey } from "@/lib/storage";
 import type { PhotoVariant } from "@/lib/storage";
+import { routeError } from "@/lib/platform/route-error";
+import { missingFileAsNotFound } from "@/lib/storage/missing-file";
 
 // Scans on the buyer's page (#699).
 //
@@ -81,8 +83,8 @@ export async function GET(
     let object;
     try {
       object = await storage.get(key, photo.mime, "delivery");
-    } catch {
-      return NextResponse.json({ error: "Not found" }, { status: 404 });
+    } catch (error) {
+      return routeError(missingFileAsNotFound(error));
     }
     return new Response(toWebStream(object.stream), {
       status: 200,
@@ -98,8 +100,8 @@ export async function GET(
   let resolved;
   try {
     resolved = await storage.resolveUrl(key, photo.mime);
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(missingFileAsNotFound(error));
   }
 
   if (resolved.kind === "redirect") {

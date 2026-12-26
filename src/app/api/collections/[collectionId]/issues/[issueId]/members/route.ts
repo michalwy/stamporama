@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { listIssueMembers } from "@/lib/shell/issue-reads";
 import { readIncludeSpecialised } from "@/lib/specialised-checklists-preference";
+import { routeError } from "@/lib/platform/route-error";
 
 export async function GET(
   request: Request,
@@ -28,7 +29,7 @@ export async function GET(
       await readIncludeSpecialised(collectionId)
     );
     return NextResponse.json({ members });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

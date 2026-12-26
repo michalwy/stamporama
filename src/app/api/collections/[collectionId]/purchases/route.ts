@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { listPurchasesPaginated, type PurchaseSortBy } from "@/lib/purchases";
 import { isIntakeDocumentType, parseIntakePartyIds } from "@/lib/purchase-kind";
 import { isPurchaseStatus } from "@/lib/purchase-status";
+import { routeError } from "@/lib/platform/route-error";
 
 const VALID_SORT_BY = new Set<PurchaseSortBy>(["purchasedAt", "createdAt"]);
 const VALID_SORT_DIR = new Set(["asc", "desc"]);
@@ -55,7 +56,7 @@ export async function GET(
       pageSize: 50,
     });
     return NextResponse.json(result);
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

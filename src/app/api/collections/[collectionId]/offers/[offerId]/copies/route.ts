@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { listOfferCopies } from "@/lib/offers/detail";
+import { routeError } from "@/lib/platform/route-error";
 
 // Every enriched copy across an offer's sets, for the rich sets view (ADR-0013).
 export async function GET(
@@ -17,7 +18,7 @@ export async function GET(
   try {
     const items = await listOfferCopies(session.user.id, collectionId, offerId);
     return NextResponse.json({ items });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

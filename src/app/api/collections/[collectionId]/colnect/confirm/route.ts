@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveCollectionOwner } from "@/lib/route-auth";
 import { confirmColnectMatch, ColnectMatchConflictError } from "@/lib/colnect";
 import { parseColnectAttributes } from "@/lib/colnect-attributes";
+import { routeError } from "@/lib/platform/route-error";
 
 // Commit a user-chosen Colnect match (#250, part of #155): write `Stamp.colnectId` for a stamp the
 // user picked from a `needs-confirm` result. Returns 409 with the existing ID when the write would
@@ -90,6 +91,6 @@ export async function POST(
         { status: 409 }
       );
     }
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+    return routeError(err);
   }
 }

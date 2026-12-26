@@ -11,6 +11,7 @@ import {
 } from "./listing-catalog-ids";
 import { syncGeneratedTexts } from "./offers/text-writes";
 import { templateUsesListedAs } from "./offer-title-template";
+import { NotFoundError } from "./platform/not-found";
 
 // Choosing by hand which variant an offer lists an unknown-variant umbrella under — the read behind
 // the picker, and the write behind it.
@@ -112,7 +113,7 @@ async function readSubject(
     },
   });
   if (!offer || offer.collection.ownerId !== ownerId) {
-    throw new Error("Offer not found or access denied.");
+    throw new NotFoundError("Offer not found or access denied.");
   }
   const copy = offer.sets.flatMap((set) => set.items)[0];
   // The choice is a fact about what *this offer* sells, so it may only be recorded against a stamp
@@ -145,7 +146,7 @@ async function readTree(collectionId: string, stampId: string) {
     }),
     makeOfferLabeller(collectionId),
   ]);
-  if (!umbrella) throw new Error("Stamp not found in this collection.");
+  if (!umbrella) throw new NotFoundError("Stamp not found in this collection.");
   if (!isUnknownVariantStamp(umbrella)) {
     throw new Error("This stamp's variant is identified, so it is listed under itself.");
   }

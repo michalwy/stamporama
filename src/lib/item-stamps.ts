@@ -4,6 +4,7 @@ import type { DbTransaction } from "./db";
 import { collectionDb } from "./db-handles";
 import { settleCopyConditionsTx } from "./item-condition";
 import { COPY_CONDITION_WHERE } from "./condition-price-only";
+import { NotFoundError } from "./platform/not-found";
 
 // The stamps a copy carries (ADR-0044, #744) — and the **only** module that writes them, or
 // `Item.stampId` and `Item.stampCount`.
@@ -63,7 +64,7 @@ async function assertItemOwner(ownerId: string, collectionId: string, itemId: st
     where: { id: itemId, collectionId },
     select: { id: true },
   });
-  if (!item) throw new Error("Item not found.");
+  if (!item) throw new NotFoundError("Item not found.");
 }
 
 // ---------------------------------------------------------------------------
@@ -114,7 +115,7 @@ export async function validateItemStampEntries(
 
   const stampIds = [...new Set(entries.map((entry) => entry.stampId))];
   const stamps = await collectionDb(collectionId).stamp.count({ where: { id: { in: stampIds }, collectionId } });
-  if (stamps !== stampIds.length) throw new Error("Stamp not found in this collection.");
+  if (stamps !== stampIds.length) throw new NotFoundError("Stamp not found in this collection.");
 
   const formatIds = [
     ...new Set(entries.map((entry) => entry.formatId).filter((id): id is string => !!id)),
@@ -123,7 +124,7 @@ export async function validateItemStampEntries(
     const formats = await collectionDb(collectionId).stampFormat.count({
       where: { id: { in: formatIds }, collectionId },
     });
-    if (formats !== formatIds.length) throw new Error("Format not found in this collection.");
+    if (formats !== formatIds.length) throw new NotFoundError("Format not found in this collection.");
   }
 }
 
@@ -490,7 +491,7 @@ export async function removeItemStamp(
       where: { id: conditionId, collectionId, ...COPY_CONDITION_WHERE },
       select: { id: true },
     });
-    if (!condition) throw new Error("Condition not found in this collection.");
+    if (!condition) throw new NotFoundError("Condition not found in this collection.");
   }
   const entries = await collectionDb(collectionId).itemStamp.findMany({
     where: { itemId },

@@ -8,6 +8,9 @@ import {
 } from "@/lib/colnect-list-import";
 import { assertSectionOwner } from "@/lib/trade-access";
 import { isTradeSide } from "@/lib/trade-rules";
+import { routeError } from "@/lib/platform/route-error";
+import { ColnectListImportError } from "@/lib/colnect-list-snapshot";
+import { isNotFound } from "@/lib/platform/not-found";
 
 // **Reading a Colnect list against one side of a trade** (#645), without writing anything.
 //
@@ -73,12 +76,12 @@ export async function POST(
     );
     return NextResponse.json(preview, { status: 200 });
   } catch (err) {
-    // Everything this can throw is one sentence about the file or the trade — the wrong export was
-    // picked, the section is gone. There is nothing to report row by row when there are no rows.
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to read that list." },
-      { status: 400 }
-    );
+    // One sentence about the file: the wrong export was picked. There is nothing to report row by row when
+    // there are no rows.
+    if (err instanceof ColnectListImportError) {
+      return NextResponse.json({ error: err.message }, { status: 400 });
+    }
+    return routeError(err);
   }
 }
 
@@ -105,8 +108,8 @@ export async function PATCH(
   try {
     const shortfalls = await resolveColnectImportRows(session.user.id, collectionId, tradeId, rows);
     return NextResponse.json({ shortfalls }, { status: 200 });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }
 
@@ -121,8 +124,9 @@ async function sectionBelongsToTrade(
   try {
     const section = await assertSectionOwner(ownerId, collectionId, sectionId);
     return section.tradeId === tradeId;
-  } catch {
-    return false;
+  } catch (error) {
+    if (isNotFound(error)) return false;
+    throw error;
   }
 }
 
@@ -135,6 +139,7 @@ function readSettledRows(raw: unknown): ColnectImportSettledRow[] | null {
     if (typeof entry !== "object" || entry === null) return null;
     const row = entry as Record<string, unknown>;
     if (typeof row.stampId !== "string" || typeof row.conditionId !== "string") return null;
+    if (!row.stampId || !row.conditionId) return null;
     const line = typeof row.line === "number" ? row.line : 0;
     const quantity = typeof row.quantity === "number" ? row.quantity : 1;
     rows.push({

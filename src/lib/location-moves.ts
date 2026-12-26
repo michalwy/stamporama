@@ -14,6 +14,7 @@ import {
   type LocationMoveDirection,
   type LocationMoveSource,
 } from "./location-move-rules";
+import { NotFoundError } from "./platform/not-found";
 
 // A copy's moves between locations (#2277, ADR-0074). The entries are written by the database — the
 // `item_record_location_move` trigger, on every insert of a copy and every change of its location or
@@ -301,7 +302,7 @@ export async function listLocationHistory(
   await assertCollectionOwner(ownerId, collectionId);
   const locations = await collectionLocations(collectionId);
   if (!locations.some((l) => l.id === locationId)) {
-    throw new Error("Location not found or access denied.");
+    throw new NotFoundError("Location not found or access denied.");
   }
   const subtree = locationSubtreeIds(locations, locationId);
   const subtreeSet = new Set(subtree);

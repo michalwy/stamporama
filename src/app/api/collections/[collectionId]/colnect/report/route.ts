@@ -9,6 +9,7 @@ import {
   type ColnectReportFilters,
 } from "@/lib/colnect-list-report";
 import { isColnectListBucket } from "@/lib/colnect-list-sync-rules";
+import { routeError } from "@/lib/platform/route-error";
 
 // One page of the Colnect discrepancy report (#686), and the two facets beside it.
 //
@@ -66,7 +67,7 @@ export async function GET(
       getColnectReportCountries(session.user.id, collectionId, lt, filters),
     ]);
     return NextResponse.json({ ...page, counts, countries });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

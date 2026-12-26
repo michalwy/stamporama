@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { listReadyOffersForListing } from "@/lib/offers/listing-workspace";
+import { routeError } from "@/lib/platform/route-error";
 
 // Every `ready` offer on one platform, for the bulk listing workspace (#322). Unpaginated: this is
 // one posting session's batch, and the screen groups and filters it client-side so the area/year rail
@@ -27,7 +28,7 @@ export async function GET(
   try {
     const items = await listReadyOffersForListing(session.user.id, collectionId, platformId);
     return NextResponse.json({ items });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

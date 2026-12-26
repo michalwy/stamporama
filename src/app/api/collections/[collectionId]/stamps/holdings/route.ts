@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { getStampHoldings } from "@/lib/stamp-holdings";
+import { routeError } from "@/lib/platform/route-error";
 
 // What the collection already holds of one stamp, and what it is still after (#562) — read by the
 // purchase-lot intake dialog the moment a stamp is picked, so the keep-or-sell call is taken there
@@ -31,7 +32,7 @@ export async function GET(
   try {
     const holdings = await getStampHoldings(session.user.id, collectionId, stampId);
     return NextResponse.json({ holdings });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

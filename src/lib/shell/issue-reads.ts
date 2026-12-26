@@ -70,6 +70,7 @@ import {
   loadVariantPricesForUmbrellas,
   resolveIssueArea,
 } from "../issues";
+import { NotFoundError } from "../platform/not-found";
 
 /** Prisma select for a photo summary carried on a stamp node/issue row (#137). */
 const PHOTO_SUMMARY_SELECT = {
@@ -1091,7 +1092,7 @@ export async function getChecklistPriceDetails(
     where: { id: checklistId, collectionId },
     select: { name: true },
   });
-  if (!checklist) throw new Error("Checklist not found.");
+  if (!checklist) throw new NotFoundError("Checklist not found.");
 
   const [members, conditions, certificateStatuses, baseCurrency, latestYearByName] =
     await Promise.all([

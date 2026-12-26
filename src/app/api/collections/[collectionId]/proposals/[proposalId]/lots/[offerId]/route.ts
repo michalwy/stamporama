@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { getProposalLot } from "@/lib/proposals";
 import { readProposalPhotos } from "@/lib/proposal-handout";
+import { routeError } from "@/lib/platform/route-error";
 
 // One lot of a proposal as its screen shows it (#2313) — what a price, a title or the lot's own state
 // saved from its row refreshes, instead of the whole proposal, as a post's lot is (#2221) — with its
@@ -22,7 +23,7 @@ export async function GET(
     if (!lot) return NextResponse.json({ error: "Not found" }, { status: 404 });
     const [photos] = await readProposalPhotos(session.user.id, collectionId, proposalId, [offerId]);
     return NextResponse.json({ ...lot, photos: photos ?? null });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

@@ -4,6 +4,7 @@ import { type OfferState, isOfferState, type OfferListingType, normalizeListingT
 import { normalizePhotoSides, seedCollagePairing } from "../offer-photo-config";
 import { normalizeCollageGridMode, normalizeCollageGridShape } from "../collage-template-rules";
 import { OfferActionBlockedError } from "./errors";
+import { NotFoundError } from "../platform/not-found";
 
 // Whose offer it is, and what its platform gives it: the owner checks every offer read and write
 // starts with, and the platform's currency, templates and photo defaults as an offer inherits them.
@@ -40,7 +41,7 @@ export async function assertOfferOwner(
     },
   });
   if (!offer || offer.collection.ownerId !== ownerId) {
-    throw new Error("Offer not found or access denied.");
+    throw new NotFoundError("Offer not found or access denied.");
   }
   return {
     platformId: offer.platformId,
@@ -77,7 +78,7 @@ export async function assertOfferSetOwner(
     },
   });
   if (!set || set.offer.collection.ownerId !== ownerId) {
-    throw new Error("Offer set not found or access denied.");
+    throw new NotFoundError("Offer set not found or access denied.");
   }
   return {
     offerId: set.offerId,

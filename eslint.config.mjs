@@ -1,6 +1,40 @@
 import nextCoreWebVitals from "eslint-config-next/core-web-vitals";
 import nextTypescript from "eslint-config-next/typescript";
 
+/** `no-restricted-syntax` takes one list per file, so what holds for all of `src/` has a name. */
+const EVERYWHERE_IN_SRC = [
+  {
+    selector: "MemberExpression[object.name='process'][property.name=/^(stdout|stderr)$/]",
+    message: "Write to the log with src/lib/platform/server-log.ts."
+  },
+  {
+    selector:
+      "CallExpression[callee.name=/^log(Info|Warning|Error)$/] :matches(MemberExpression[property.name=/^(message|stack|detail)$/], CallExpression[callee.name='String'])",
+    message: "Hand the error over as the last argument: its message can hold what somebody typed."
+  },
+  {
+    selector:
+      "CallExpression[callee.name=/^log(Info|Warning|Error)$/] > TemplateLiteral.arguments > Identifier.expressions[name=/^(e|err|error)$/]",
+    message: "Hand the error over as the last argument: its message can hold what somebody typed."
+  },
+  {
+    selector:
+      "NewExpression[callee.name='Error'] > :matches(Literal[value=/not found/i], TemplateLiteral:has(TemplateElement[value.raw=/not found/i])).arguments",
+    message: "Throw a NotFoundError (src/lib/platform/not-found.ts): a route answers a plain Error as a fault."
+  }
+];
+
+const IN_ROUTES = [
+  {
+    selector: "CatchClause > BlockStatement > ReturnStatement Literal[value=404]",
+    message: "This answers 404 whatever was thrown, and nobody learns of a fault. Return routeError(error) (src/lib/platform/route-error.ts)."
+  },
+  {
+    selector: "CatchClause > BlockStatement:not(:has(CallExpression[callee.name='logError'])) > ReturnStatement Literal[value=500]",
+    message: "A fault is logged. Return routeError(error) (src/lib/platform/route-error.ts), or call logError first."
+  }
+];
+
 const eslintConfig = [
   ...nextCoreWebVitals,
   ...nextTypescript,
@@ -56,23 +90,15 @@ const eslintConfig = [
     ignores: ["src/lib/platform/server-log.ts"],
     rules: {
       "no-console": "error",
-      "no-restricted-syntax": [
-        "error",
-        {
-          selector: "MemberExpression[object.name='process'][property.name=/^(stdout|stderr)$/]",
-          message: "Write to the log with src/lib/platform/server-log.ts."
-        },
-        {
-          selector:
-            "CallExpression[callee.name=/^log(Info|Warning|Error)$/] :matches(MemberExpression[property.name=/^(message|stack|detail)$/], CallExpression[callee.name='String'])",
-          message: "Hand the error over as the last argument: its message can hold what somebody typed."
-        },
-        {
-          selector:
-            "CallExpression[callee.name=/^log(Info|Warning|Error)$/] > TemplateLiteral.arguments > Identifier.expressions[name=/^(e|err|error)$/]",
-          message: "Hand the error over as the last argument: its message can hold what somebody typed."
-        }
-      ]
+      "no-restricted-syntax": ["error", ...EVERYWHERE_IN_SRC]
+    }
+  },
+  {
+    // A route tells what is not there from a fault (#3686): `routeError` in `src/lib/platform/route-error.ts`.
+    // Said again in full, because this list replaces the one above. `tests/unit/route-error.test.ts` holds it.
+    files: ["src/app/api/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-syntax": ["error", ...EVERYWHERE_IN_SRC, ...IN_ROUTES]
     }
   },
   {

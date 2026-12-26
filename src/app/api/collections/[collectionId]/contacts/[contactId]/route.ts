@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { getContactPage } from "@/lib/contact-page";
 import { DEFAULT_CONTACT_PERIOD, isContactPeriod } from "@/lib/contact-page-rules";
+import { routeError } from "@/lib/platform/route-error";
 
 /** A contact's own page (#1708): the contact, and its role sections over the period asked for. The
  * period is the client's (remembered per collection), so the page reads through here rather than
@@ -27,7 +28,7 @@ export async function GET(
       return NextResponse.json({ error: "Not found" }, { status: 404 });
     }
     return NextResponse.json(page);
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

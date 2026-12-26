@@ -96,6 +96,7 @@ import {
 import { setMoveSourceTx } from "./location-moves";
 import type { TagEntry } from "./tag-entry";
 import { tagFilterWhere, type TagFilterOpts } from "./tag-filter";
+import { NotFoundError } from "./platform/not-found";
 
 // Server-side domain logic for **auction tracking** (ADR-0021, #350–#352): a bidding watchlist with
 // a fork at the end. `AuctionSale` ⊃ `AuctionLot` ⊃ `AuctionLotLine`, where the sale is one
@@ -178,7 +179,7 @@ async function assertSaleOwner(
       collection: { select: { baseCurrency: true } },
     },
   });
-  if (!sale) throw new Error("Auction sale not found");
+  if (!sale) throw new NotFoundError("Auction sale not found");
   return { ...sale, baseCurrency: sale.collection.baseCurrency };
 }
 
@@ -206,7 +207,7 @@ async function assertLotOwner(
       purchaseExpenseId: true,
     },
   });
-  if (!lot) throw new Error("Auction lot not found");
+  if (!lot) throw new NotFoundError("Auction lot not found");
   return lot;
 }
 
@@ -3761,7 +3762,7 @@ async function assertLineOwner(
       auctionLot: { select: { purchaseLotId: true, purchaseExpenseId: true } },
     },
   });
-  if (!line) throw new Error("Composition line not found");
+  if (!line) throw new NotFoundError("Composition line not found");
   return {
     id: line.id,
     auctionLotId: line.auctionLotId,
@@ -3880,7 +3881,7 @@ export async function confirmAuctionLotReviews(
   const owned = await collectionDb(collectionId).auctionLot.count({
     where: { id: { in: ids }, auctionSale: { collectionId } },
   });
-  if (owned !== ids.length) throw new Error("Auction lot not found");
+  if (owned !== ids.length) throw new NotFoundError("Auction lot not found");
   const { count } = await collectionDb(collectionId).auctionLot.updateMany({
     where: { id: { in: ids }, apiReviewAt: { not: null } },
     data: CONFIRMED_API_REVIEW,

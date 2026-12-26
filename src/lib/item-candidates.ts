@@ -8,6 +8,7 @@ import {
   type CandidateTreeNode,
 } from "./candidate-set-rules";
 import { childIsVariant, VARIANT_FLAG_SELECT } from "./variant-classification";
+import { NotFoundError } from "./platform/not-found";
 
 // A copy identified as **one of several candidate stamps** (#1651, ADR-0065) — the only module that
 // writes `ItemCandidate` and `Item.candidateTrees`.
@@ -109,11 +110,11 @@ export async function setCopyStampTx(
     where: { id: itemId },
     select: { collectionId: true, stampId: true, stampCount: true, _count: { select: { stamps: true } } },
   });
-  if (!item) throw new Error("Item not found.");
+  if (!item) throw new NotFoundError("Item not found.");
   if (stampIds.length === 0) throw new Error("Pick at least one stamp.");
 
   const tree = await loadCandidateTreeTx(tx, item.collectionId, stampIds);
-  if (stampIds.some((id) => !tree.has(id))) throw new Error("Stamp not found in this collection.");
+  if (stampIds.some((id) => !tree.has(id))) throw new NotFoundError("Stamp not found in this collection.");
 
   const canonical = canonicalCandidateSet(stampIds, tree);
   if (canonical.length > 1 && (item.stampCount > 1 || item._count.stamps > 1)) {
@@ -161,7 +162,7 @@ export async function setCopyStamp(
     where: { id: itemId, collectionId, collection: { ownerId } },
     select: { id: true },
   });
-  if (!item) throw new Error("Item not found.");
+  if (!item) throw new NotFoundError("Item not found.");
   return collectionDb(collectionId).$transaction((tx) => setCopyStampTx(tx, itemId, stampIds, note, asMainType));
 }
 

@@ -7,6 +7,7 @@ import {
   cleanDelcampeListingProfileValues,
   type DelcampeListingProfileValues,
 } from "./delcampe-listing-profile-rules";
+import { NotFoundError } from "./platform/not-found";
 
 // Delcampe listing profiles (#608; ADR-0034) — everything an Easy Uploader row carries that is not a
 // fact about the stamps: the shipping model it names, the renewal counters, the five paid promotion
@@ -60,7 +61,7 @@ async function assertProfileOwner(
     where: { id: profileId, collectionId },
     select: { collectionId: true, platformId: true },
   });
-  if (!profile) throw new Error("Listing profile not found.");
+  if (!profile) throw new NotFoundError("Listing profile not found.");
   await assertCollectionOwner(ownerId, profile.collectionId);
   return profile;
 }

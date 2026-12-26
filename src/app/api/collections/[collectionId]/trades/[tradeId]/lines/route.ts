@@ -5,6 +5,7 @@ import { listTradeLinePage } from "@/lib/trade-lines";
 import { isTradeSide } from "@/lib/trade-rules";
 import { readTradeGroupLevels } from "@/lib/trade-grouping";
 import { readSearchParam } from "@/lib/text-input";
+import { routeError } from "@/lib/platform/route-error";
 
 /**
  * One page of one side of one section of a trade (#637).
@@ -60,7 +61,7 @@ export async function GET(
       },
     });
     return NextResponse.json(page);
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

@@ -11,6 +11,7 @@ import {
 } from "./sale-share-rules";
 import type { SaleStatus } from "./sale-status";
 import { normalizeLanguage } from "./languages";
+import { NotFoundError } from "./platform/not-found";
 
 // **The buyer's link** (#699; ADR-0013 §7). The database half: what mints one, what a raw token
 // resolves to, and what a resolved one stands for.
@@ -54,7 +55,7 @@ async function assertSaleOwner(ownerId: string, collectionId: string, saleId: st
     select: { collection: { select: { ownerId: true } } },
   });
   if (!sale || sale.collection.ownerId !== ownerId) {
-    throw new Error("Sale not found or access denied.");
+    throw new NotFoundError("Sale not found or access denied.");
   }
 }
 

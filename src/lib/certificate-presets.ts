@@ -10,6 +10,7 @@ import {
   type LadderStep,
   type LadderStepInput,
 } from "./collecting-goal-certificate-rules";
+import { NotFoundError } from "./platform/not-found";
 
 // Certificate requirement sets (#3171) — certificate ladders defined once in Settings and named by
 // collecting goals, the way condition priority presets are (`condition-presets.ts`). The rules a
@@ -25,7 +26,7 @@ async function assertPresetInCollection(collectionId: string, presetId: string):
     where: { id: presetId, collectionId },
     select: { id: true },
   });
-  if (!preset) throw new Error("Certificate requirement set not found.");
+  if (!preset) throw new NotFoundError("Certificate requirement set not found.");
 }
 
 /** Raised on `@@unique([collectionId, name])`. */

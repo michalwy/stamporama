@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { getIntakeIssueIds } from "@/lib/intake/intake-copies";
 import { getLotSetCompleteness } from "@/lib/lot-set-completeness";
 import { readIncludeSpecialised } from "@/lib/specialised-checklists-preference";
+import { routeError } from "@/lib/platform/route-error";
 
 /** The same figure for the order-level *by issue* view, whose groups are merged across every lot of
  * the purchase (#563) — so *from here* means "arrived in this parcel" rather than "in this lot",
@@ -28,7 +29,7 @@ export async function GET(
       await readIncludeSpecialised(collectionId)
     );
     return NextResponse.json(byIssue);
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

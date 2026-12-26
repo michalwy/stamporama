@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { listComposeTargets } from "@/lib/offers/compose";
+import { routeError } from "@/lib/platform/route-error";
 
 // Offer picker for the inventory "Add to offer" action (#188): the collection's non-terminal
 // offers (preparing / active / paused) with their sets. Repeated `itemId` params name the copies
@@ -25,7 +26,7 @@ export async function GET(
   try {
     const targets = await listComposeTargets(session.user.id, collectionId, itemIds);
     return NextResponse.json(targets);
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

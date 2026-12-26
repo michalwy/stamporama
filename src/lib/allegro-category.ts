@@ -30,6 +30,7 @@ import {
   recordPlatformCategoryLesson,
   updatePlatformCategoryLesson,
 } from "./platform-category";
+import { NotFoundError } from "./platform/not-found";
 
 // Allegro categories are **learned, not configured** (#488; ADR-0026) — the stamp-side half of what a
 // listing needs, beside #486's account-side half.
@@ -381,7 +382,7 @@ export async function recordAllegroCategoryLesson(
 ): Promise<void> {
   const platform = await requireAllegroPlatform(collectionId);
   const keyView = await getPlatformCategoryKeyForOffer(collectionId, offerId);
-  if (!keyView) throw new Error("Offer not found");
+  if (!keyView) throw new NotFoundError("Offer not found");
 
   await recordPlatformCategoryLesson(collectionId, platform.id, keyView.key, {
     categoryId: input.categoryId,

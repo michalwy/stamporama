@@ -24,6 +24,7 @@ import {
   type ReplacementSide,
   type ReplacementStatus,
 } from "./replacement-rules";
+import { NotFoundError } from "./platform/not-found";
 
 // Replacement pairs (#1936, ADR-0070): a new copy replacing an old one, recorded once and settled on
 // the Replacements screen. Every rule that needs no database is in `replacement-rules.ts`.
@@ -321,7 +322,7 @@ export async function listReplacementCandidates(
     where: { id: itemId, collectionId },
     select: { stampId: true },
   });
-  if (!item) throw new Error("Copy not found.");
+  if (!item) throw new NotFoundError("Copy not found.");
   return (
     (await candidateCopies(collectionId, item.stampId, itemId, side))
       // The copies in the collection first: they are what a new copy replaces.

@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { readProposalMessage } from "@/lib/proposal-handout";
+import { ProposalMessageLanguageError, readProposalMessage } from "@/lib/proposal-handout";
+import { routeError } from "@/lib/platform/route-error";
 
 // A proposal's message to its buyer (#2288), from the Direct platform's template: the text — null with
 // no template — and the template's tokens that are not placeholders. Reading it hands nothing out;
@@ -18,7 +19,10 @@ export async function GET(
   const { collectionId, proposalId } = await params;
   try {
     return NextResponse.json(await readProposalMessage(session.user.id, collectionId, proposalId));
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    if (error instanceof ProposalMessageLanguageError) {
+      return NextResponse.json({ error: error.message }, { status: 409 });
+    }
+    return routeError(error);
   }
 }

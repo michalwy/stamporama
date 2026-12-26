@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { listLocationHistory } from "@/lib/location-moves";
+import { routeError } from "@/lib/platform/route-error";
 
 /** One page of what came into a location and what left it, newest first (#2277), narrowed by ref
  *  and by day. A location that groups others answers for everything under it. */
@@ -25,7 +26,7 @@ export async function GET(
         cursor: url.searchParams.get("cursor"),
       })
     );
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

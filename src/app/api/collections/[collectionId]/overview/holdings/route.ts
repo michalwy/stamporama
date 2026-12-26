@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { getOverviewHoldings } from "@/lib/overview";
+import { routeError } from "@/lib/platform/route-error";
 
 // The Overview screen's Holdings section (#1398): how many copies the collection holds, by
 // disposition and by intake state. Its own route beside `overview/value` and `overview/progress` so
@@ -19,7 +20,7 @@ export async function GET(
 
   try {
     return NextResponse.json(await getOverviewHoldings(session.user.id, collectionId));
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

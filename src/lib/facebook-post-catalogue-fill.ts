@@ -10,6 +10,7 @@ import { hasFacebookPostGoneUp } from "./facebook-post-rules";
 import { isUnknownVariantCopy, VARIANT_FLAG_SELECT } from "./variant-classification";
 import type { PhotoSummary } from "./photos";
 import type { CatalogueFillLine } from "./lot-catalogue-fill";
+import { NotFoundError } from "./platform/not-found";
 
 // A Facebook post's copies as *Fill catalogue values* lines (#2220): what the post's screen types its
 // lots' missing catalogue values down, one window for the whole post or for one lot.
@@ -103,7 +104,7 @@ export async function getFacebookPostCatalogueFill(
       },
     },
   });
-  if (!post) throw new Error("Post not found.");
+  if (!post) throw new NotFoundError("Post not found.");
   if (hasFacebookPostGoneUp(post.lots)) return null;
   return getOffersCatalogueFill(ownerId, collectionId, post.lots.map((lot) => lot.id));
 }

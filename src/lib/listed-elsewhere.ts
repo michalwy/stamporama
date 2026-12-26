@@ -17,6 +17,7 @@ import {
   type ListedElsewhereCopy,
   type TwinCopy,
 } from "./listed-elsewhere-rules";
+import { NotFoundError } from "./platform/not-found";
 
 // The read behind the *listed elsewhere* note (#2339), and the swap *Convert to sale…* makes with it.
 // The rule — which twin, and how a difference is worded — is `listed-elsewhere-rules.ts`.
@@ -210,7 +211,7 @@ export async function readProposalLotsListedElsewhere(
 ): Promise<{ offerId: string; copies: ListedElsewhereCopy[] }[]> {
   await assertCollectionOwner(ownerId, collectionId);
   const proposal = await collectionDb(collectionId).proposal.findUnique({ where: { id: proposalId, collectionId }, select: { id: true } });
-  if (!proposal) throw new Error("Proposal not found.");
+  if (!proposal) throw new NotFoundError("Proposal not found.");
   const lots = await collectionDb(collectionId).offer.findMany({
     where: { id: { in: [...offerIds] }, collectionId, proposalId, state: { in: [...OPEN_OFFER_STATES] } },
     select: {
@@ -255,7 +256,7 @@ export async function swapProposalLotCopy(
     where: { id: proposalId, collectionId },
     select: { status: true },
   });
-  if (!proposal) throw new Error("Proposal not found.");
+  if (!proposal) throw new NotFoundError("Proposal not found.");
   if (!isProposalOpen(proposalStatusOf(proposal.status))) {
     throw new Error("The proposal is closed — nothing in it can change.");
   }

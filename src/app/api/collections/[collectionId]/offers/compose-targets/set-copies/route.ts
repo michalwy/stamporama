@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { listComposeTargetSetCopies } from "@/lib/offers/compose";
+import { routeError } from "@/lib/platform/route-error";
 
 // The copies of one set of the Add-to-offer picker's target offers (#867), enriched as inventory
 // rows for the set's expandable *Show contents*.
@@ -29,7 +30,7 @@ export async function GET(
     // A set outside this collection reads as absent, not as an error worth distinguishing.
     if (!copies) return NextResponse.json({ error: "Not found" }, { status: 404 });
     return NextResponse.json({ copies });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

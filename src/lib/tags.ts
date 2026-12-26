@@ -4,6 +4,7 @@ import type { DbTransaction } from "./db";
 import { collectionDb } from "./db-handles";
 import { isTagColor, nextTagColor, type TagColor } from "./tag-colors";
 import { findTagByName, type TagEntry } from "./tag-entry";
+import { NotFoundError } from "./platform/not-found";
 
 /**
  * User-defined tags (#152) — the collector's own labels for what the fixed schema does not name:
@@ -70,7 +71,7 @@ async function assertTag(ownerId: string, collectionId: string, tagId: string): 
     where: { id: tagId, collectionId },
     select: { id: true },
   });
-  if (!tag) throw new Error("Tag not found.");
+  if (!tag) throw new NotFoundError("Tag not found.");
 }
 
 /**
@@ -258,7 +259,7 @@ export async function setIssueTagEntries(
   await assertCollectionOwner(ownerId, collectionId);
   await collectionDb(collectionId).$transaction(async (tx) => {
     const issue = await tx.issue.findFirst({ where: { id: issueId, collectionId }, select: { id: true } });
-    if (!issue) throw new Error("Issue not found.");
+    if (!issue) throw new NotFoundError("Issue not found.");
     const valid = await resolveTagEntries(tx, collectionId, entries);
     await tx.issueTag.deleteMany({ where: { issueId, tagId: { notIn: valid } } });
     await tx.issueTag.createMany({
@@ -289,7 +290,7 @@ export async function setStampTagEntries(
   await assertCollectionOwner(ownerId, collectionId);
   await collectionDb(collectionId).$transaction(async (tx) => {
     const stamp = await tx.stamp.findFirst({ where: { id: stampId, collectionId }, select: { id: true } });
-    if (!stamp) throw new Error("Stamp not found.");
+    if (!stamp) throw new NotFoundError("Stamp not found.");
     const valid = await resolveTagEntries(tx, collectionId, entries);
     await tx.stampTag.deleteMany({ where: { stampId, tagId: { notIn: valid } } });
     await tx.stampTag.createMany({
@@ -326,7 +327,7 @@ export async function setItemTagEntries(
   await assertCollectionOwner(ownerId, collectionId);
   await collectionDb(collectionId).$transaction(async (tx) => {
     const item = await tx.item.findFirst({ where: { id: itemId, collectionId }, select: { id: true } });
-    if (!item) throw new Error("Copy not found.");
+    if (!item) throw new NotFoundError("Copy not found.");
     const valid = await resolveTagEntries(tx, collectionId, entries);
     await tx.itemTag.deleteMany({ where: { itemId, tagId: { notIn: valid } } });
     await tx.itemTag.createMany({
@@ -394,7 +395,7 @@ export async function setAuctionLotTagEntries(
       where: { id: lotId, auctionSale: { collectionId } },
       select: { id: true },
     });
-    if (!lot) throw new Error("Lot not found.");
+    if (!lot) throw new NotFoundError("Lot not found.");
     await replaceAuctionLotTagsTx(tx, collectionId, lotId, entries);
   });
 }
@@ -482,7 +483,7 @@ export async function getStampTags(ownerId: string, collectionId: string, stampI
     where: { id: stampId, collectionId },
     select: { tags: TAG_SUMMARY_SELECT },
   });
-  if (!stamp) throw new Error("Stamp not found.");
+  if (!stamp) throw new NotFoundError("Stamp not found.");
   return orderTagSummaries(stamp.tags);
 }
 

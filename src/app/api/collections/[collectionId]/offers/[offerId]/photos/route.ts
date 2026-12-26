@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { getOfferPhotoPlanState } from "@/lib/offer-photo-generation";
+import { getOfferPhotoPlanState, OfferPhotoGenerationError } from "@/lib/offer-photo-generation";
+import { routeError } from "@/lib/platform/route-error";
 
 // The offer's photo plan (#311): the generation job's state, the stored images in upload order, the
 // staleness signal, and what a Generate right now would produce. A route handler rather than a server
@@ -20,7 +21,11 @@ export async function GET(
   const { collectionId, offerId } = await params;
   try {
     return NextResponse.json(await getOfferPhotoPlanState(session.user.id, collectionId, offerId));
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    // "Offer not found." in the words of the photo generator, as its archives answer it.
+    if (error instanceof OfferPhotoGenerationError) {
+      return NextResponse.json({ error: error.message }, { status: 404 });
+    }
+    return routeError(error);
   }
 }

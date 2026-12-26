@@ -17,6 +17,7 @@ import {
   skipNeedsColnectRead,
   type PricingStrategyDoc,
 } from "./pricing-strategy";
+import { NotFoundError } from "./platform/not-found";
 
 // Pricing strategies (#2950, #2951; ADR-0085) — the database half. What a strategy is and how it
 // prices is `pricing-strategy.ts`, what it prices *from* is `pricing-facts.ts`; this module keeps the
@@ -36,7 +37,7 @@ async function ownedStrategy(ownerId: string, collectionId: string, strategyId: 
     select: { id: true, isDefault: true, collection: { select: { ownerId: true } } },
   });
   if (!strategy || strategy.collection.ownerId !== ownerId) {
-    throw new Error("Pricing strategy not found or access denied.");
+    throw new NotFoundError("Pricing strategy not found or access denied.");
   }
   return strategy;
 }

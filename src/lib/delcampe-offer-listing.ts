@@ -16,6 +16,7 @@ import {
 } from "./platform-category";
 import { explainLearnedCategoryMatch } from "./platform-category-rules";
 import { delcampeItemUrl } from "./delcampe-import-rules";
+import { NotFoundError } from "./platform/not-found";
 
 // What an offer is configured to be uploaded as on Delcampe (#608 for the profile, #609 for the
 // category) — the two questions an Easy Uploader row asks that are not answered by the stamps
@@ -222,7 +223,7 @@ export async function setOfferDelcampeListingProfile(
     where: { id: offerId, collectionId },
     select: { collectionId: true, platformId: true },
   });
-  if (!offer) throw new Error("Offer not found.");
+  if (!offer) throw new NotFoundError("Offer not found.");
   await assertCollectionOwner(ownerId, offer.collectionId);
 
   if (profileId) {

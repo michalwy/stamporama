@@ -4,6 +4,7 @@ import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import type { RefCardGeometry, RefCardTemplateInput } from "./ref-card-template-rules";
 import { copyName } from "./template-copy-name";
+import { NotFoundError } from "./platform/not-found";
 
 // The collection's ref-card formats (#569) — `collage-templates.ts`'s shape, this being the second
 // named dictionary of its kind, with one difference that runs through the whole module: a ref-card
@@ -18,7 +19,7 @@ async function assertTemplateInCollection(collectionId: string, templateId: stri
     where: { id: templateId, collectionId },
     select: { id: true },
   });
-  if (!template) throw new Error("Ref card template not found.");
+  if (!template) throw new NotFoundError("Ref card template not found.");
 }
 
 /** Raised on `@@unique([collectionId, name])`, so the panel can say which half of the save failed

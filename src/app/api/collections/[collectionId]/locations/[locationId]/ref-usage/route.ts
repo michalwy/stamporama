@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { getLocationRefUsage } from "@/lib/locations";
+import { routeError } from "@/lib/platform/route-error";
 
 /** The refs already written in one location, the card its counter is at, and the next free one
  * (#565/#629). Read by the file dialog when a location is chosen, so the offered ref and the "this
@@ -19,7 +20,7 @@ export async function GET(
   const { collectionId, locationId } = await params;
   try {
     return NextResponse.json(await getLocationRefUsage(session.user.id, collectionId, locationId));
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

@@ -3,6 +3,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { type HawidStripInput } from "./hawid";
+import { NotFoundError } from "./platform/not-found";
 
 // The collection's hawid stock (#765) — `ref-card-templates.ts`'s shape, with `StampFormat`'s
 // drag order on top, because the collector's own order is what the rule breaks a tie with.
@@ -20,7 +21,7 @@ async function assertStripOwner(ownerId: string, collectionId: string, stripId: 
   const found = await collectionDb(collectionId).hawidStrip.count({
     where: { id: stripId, collectionId },
   });
-  if (found === 0) throw new Error("Hawid strip not found.");
+  if (found === 0) throw new NotFoundError("Hawid strip not found.");
 }
 
 /** Raised on the `(collectionId, heightMm, label)` index, `NULLS NOT DISTINCT` (#796). Its own error

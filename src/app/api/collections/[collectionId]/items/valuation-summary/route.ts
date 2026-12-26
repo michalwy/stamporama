@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { withCompletenessSwitch } from "@/lib/specialised-checklists-preference";
 import { getHoldingsValuation } from "@/lib/holdings/value-summaries";
 import { readItemFilters } from "../item-filters";
+import { routeError } from "@/lib/platform/route-error";
 
 /** Holdings valuation total over every copy matching the current filters (whole set, not one
  * page). The filters are read by the list routes' own parser, so the Copies screen's total values
@@ -28,7 +29,7 @@ export async function GET(
       await withCompletenessSwitch(collectionId, readItemFilters(request.nextUrl.searchParams))
     );
     return NextResponse.json(total);
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }

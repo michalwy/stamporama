@@ -33,6 +33,7 @@ import {
 import { DIRECT_PLATFORM_MODULE } from "./platform-modules";
 import { postProposalSentRefusal, proposalLotsRefusal, proposalStatusOf } from "./proposal-rules";
 import { groupPosts } from "./platform-module-registry";
+import { NotFoundError } from "./platform/not-found";
 
 // The tools a group of lots is worked on with from its screen (#2313) — a Facebook post's lots, or a
 // proposal's: every lot's photo settings in one dialog (#2032), their photos made (#2323), their texts
@@ -79,7 +80,7 @@ export async function readLotGroup(
       where: { id: group.id, collectionId },
       select: { collectionId: true, collection: { select: { ownerId: true } }, group: { select: { platformId: true } } },
     });
-    if (!post || post.collection.ownerId !== ownerId) throw new Error("Post not found.");
+    if (!post || post.collection.ownerId !== ownerId) throw new NotFoundError("Post not found.");
     const lots = await collectionDb(collectionId).offer.findMany({
       where: { facebookPostId: group.id },
       select: { ...LOT_SELECT, facebookPostSnapshot: true },
@@ -107,7 +108,7 @@ export async function readLotGroup(
       facebookPost: { select: { group: { select: { platformId: true } } } },
     },
   });
-  if (!proposal || proposal.collection.ownerId !== ownerId) throw new Error("Proposal not found.");
+  if (!proposal || proposal.collection.ownerId !== ownerId) throw new NotFoundError("Proposal not found.");
   const refusal = proposalLotsRefusal(proposalStatusOf(proposal.status));
   if (refusal) throw new OfferActionBlockedError("not-eligible", refusal);
   const [lots, direct] = await Promise.all([

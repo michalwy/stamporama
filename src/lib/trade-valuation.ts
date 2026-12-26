@@ -44,6 +44,7 @@ import {
   type TradeBalanceRule,
   type TradeStatus,
 } from "./trade-rules";
+import { NotFoundError } from "./platform/not-found";
 
 // **What a trade is worth, on both sides, in both valuations** (#638; ADR-0039 §7). The database
 // half of the balancing engine, beside `trades.ts` and `trade-lines.ts`; the arithmetic it feeds is
@@ -939,7 +940,7 @@ export async function setTradeLineValue(
     select: { trade: { select: { status: true, collection: { select: { ownerId: true } } } } },
   });
   if (!line || line.trade.collection.ownerId !== ownerId) {
-    throw new Error("Trade line not found or access denied.");
+    throw new NotFoundError("Trade line not found or access denied.");
   }
   assertContentEditable(line.trade.status as TradeStatus);
 

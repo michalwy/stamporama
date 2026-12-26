@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { getItemVariantHistory } from "@/lib/holdings/copies";
+import { routeError } from "@/lib/platform/route-error";
 
 export async function GET(
   _request: Request,
@@ -17,7 +18,7 @@ export async function GET(
   try {
     const history = await getItemVariantHistory(session.user.id, collectionId, itemId);
     return NextResponse.json({ history });
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    return routeError(error);
   }
 }
