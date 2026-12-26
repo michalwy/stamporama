@@ -111,7 +111,7 @@ export interface AssistantRun {
    *  those still sold elsewhere. */
   removeSetIds: string[];
   status: AssistantRunStatus;
-  /** What a running one is doing, or why a failed one failed. */
+  /** What a running one is doing, why a failed one failed, or what was done ahead for a queued one. */
   message: string | null;
 }
 
@@ -147,23 +147,93 @@ export function patchRun(
 }
 
 /**
- * The queued updates whose listing photos are made **ahead** (#3080), while another run is in
- * progress — the Listing queue's lookahead (#2832/#2930), so the next form does not wait on its photo
- * run after each Save. Only updates (a close sends no pictures), and only those with no sets sold
- * elsewhere to remove first: that removal changes the photo plan, so their photos are made at their
- * turn, after it. Offers in `asked` are left out — each is asked once per queue.
+ * The queued updates prepared **ahead** while another run is in progress (#3080, #3681): the first
+ * `lookahead` of them, as in the Listing queue (#2832), so the next form does not wait on a removal
+ * and a photo run after each Save. Only updates: a close sends no pictures and removes no sets.
  */
-export function assistantRunsToPrefetch(
+export function assistantRunsToPrepare(
   runs: readonly AssistantRun[],
-  asked: ReadonlySet<string>,
   lookahead: number = LISTING_PHOTO_LOOKAHEAD
-): string[] {
+): AssistantRun[] {
   if (!runs.some((r) => r.status === "running")) return [];
-  return runs
-    .filter((r) => r.status === "queued" && r.act === "update" && r.removeSetIds.length === 0)
-    .slice(0, lookahead)
-    .map((r) => r.offerId)
-    .filter((id) => !asked.has(id));
+  return runs.filter((r) => r.status === "queued" && r.act === "update").slice(0, lookahead);
+}
+
+export interface AssistantPreparationSteps {
+  /** Take the sets sold elsewhere off an offer (#1805). A refusal is an answer; it may also throw. */
+  removeSets: (offerId: string, setIds: string[]) => Promise<{ status: "success" | "error" }>;
+  /** Start the offer's photo run, best-effort (`prefetchListingPhotos`). Answers once it is queued. */
+  makePhotos: (offerId: string) => Promise<unknown>;
+  /** Said when sets came off an offer, for its row. */
+  onRemoved?: (offerId: string, count: number) => void;
+  /** Whether a preparation is under way, said as it changes. */
+  onWorking?: (working: boolean) => void;
+}
+
+/**
+ * Prepares the updates waiting in the queue (#3681): each loses its sets sold elsewhere and **then**
+ * has its photos made, since the removal changes what they show. One offer after another in the
+ * queue's order, so stopping the queue leaves the ones not reached as they were.
+ *
+ * Best-effort, and silent about a failure: the offer's own turn does what is left and reports it. What
+ * was removed here is remembered, so the turn never asks for it a second time.
+ */
+export function createAssistantPreparation(steps: AssistantPreparationSteps) {
+  const removed = new Set<string>();
+  const asked = new Set<string>();
+  let waiting: AssistantRun[] = [];
+  let current: { offerId: string; done: Promise<void> } | null = null;
+
+  const left = (run: AssistantRun) => run.removeSetIds.filter((id) => !removed.has(id));
+
+  async function prepare(run: AssistantRun): Promise<void> {
+    try {
+      const setIds = left(run);
+      if (setIds.length > 0) {
+        if ((await steps.removeSets(run.offerId, setIds)).status === "error") return;
+        for (const id of setIds) removed.add(id);
+        steps.onRemoved?.(run.offerId, setIds.length);
+      }
+      await steps.makePhotos(run.offerId);
+    } catch {
+      // The offer's turn tries again, and says what went wrong.
+    }
+  }
+
+  async function work(): Promise<void> {
+    steps.onWorking?.(true);
+    for (let run = waiting.shift(); run; run = waiting.shift()) {
+      current = { offerId: run.offerId, done: prepare(run) };
+      await current.done;
+      current = null;
+    }
+    steps.onWorking?.(false);
+  }
+
+  return {
+    /** Prepare these, each once until {@link stop}. */
+    ahead(runs: readonly AssistantRun[]): void {
+      const fresh = runs.filter((r) => !asked.has(r.offerId));
+      if (fresh.length === 0) return;
+      for (const run of fresh) asked.add(run.offerId);
+      const idle = current === null && waiting.length === 0;
+      waiting.push(...fresh);
+      if (idle) void work();
+    },
+    /** An offer's turn has come: once a preparation of it under way has ended, the sets still to be
+     *  removed. One not started yet is left to the turn. */
+    async turn(run: AssistantRun): Promise<string[]> {
+      waiting = waiting.filter((r) => r.offerId !== run.offerId);
+      if (current?.offerId === run.offerId) await current.done;
+      return left(run);
+    },
+    /** Start no further preparation; the one under way finishes. An offer queued again is prepared
+     *  again. */
+    stop(): void {
+      waiting = [];
+      asked.clear();
+    },
+  };
 }
 
 /** What one of the two handoff nodes last said (#407/#729), as far as a run needs to know it. */
@@ -210,8 +280,9 @@ export function liveRun(
   return { ...run, message: node.message ?? run.message };
 }
 
-/** Cancel the queue: the runs not yet started are dropped, so those offers stay as they were. The
- *  one running finishes — a close half done is a listing down on Colnect and still Active here. */
+/** Cancel the queue: the runs not yet started are dropped. An offer prepared ahead keeps what that did
+ *  (#3681) and stays on *Needs action*, its listing out of date; the others stay as they were. The one
+ *  running finishes — a close half done is a listing down on Colnect and still Active here. */
 export function cancelQueued(runs: readonly AssistantRun[]): AssistantRun[] {
   return runs.filter((r) => r.status !== "queued");
 }
@@ -225,7 +296,7 @@ export function queueBusy(runs: readonly AssistantRun[]): boolean {
 export function assistantRunLabel(run: AssistantRun): string {
   switch (run.status) {
     case "queued":
-      return "Queued";
+      return run.message ? `Queued · ${run.message}` : "Queued";
     case "running":
       return run.message ?? (run.act === "close" ? "Closing…" : "Updating…");
     case "done":

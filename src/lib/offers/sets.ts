@@ -354,7 +354,10 @@ async function countSetsSoldElsewhere(
 /**
  * Remove from an offer every set sold elsewhere (#1805) — the hand-run errand of #700 in one
  * action. A live offer, or one still being prepared (#1876), which may not move on until they go. `setIds` is what the collector confirmed: only those of them **still** sold elsewhere go,
- * so the action removes exactly what the confirmation listed and nothing it did not. A set sold
+ * so the action removes exactly what the confirmation listed and nothing it did not. **Asked again
+ * for sets already gone from the offer it answers as done, with none removed** (#3681): the Assistant
+ * queue removes ahead of an offer's turn, and an answer lost on the way or a row not read since must
+ * not turn that into a failure. A set sold
  * through this offer is never one of them — it is this offer's own sale record. Refused when the
  * removal would leave nothing to sell: that listing can only come down (#1277), and emptying it
  * here would only hide the sets that say why.
@@ -389,6 +392,11 @@ export async function removeOfferSetsSoldElsewhere(
   const sets = await readSoldElsewhereSets(collectionId, state, offer.sets);
   const { remove, leftToSell } = soldElsewhereRemoval(sets);
   const confirmed = new Set(setIds);
+  if (confirmed.size > 0 && !sets.some((s) => confirmed.has(s.id))) {
+    // The texts again, in case the call that removed them ended before writing them.
+    await syncGeneratedTexts(ownerId, collectionId, offerId);
+    return { removed: 0 };
+  }
   const ids = remove.filter((s) => confirmed.has(s.id)).map((s) => s.id);
   if (ids.length === 0) {
     throw new OfferActionBlockedError(
@@ -405,11 +413,16 @@ export async function removeOfferSetsSoldElsewhere(
     );
   }
   // `saleLines: none` restates the guard `removeOfferSet` makes: a set with a sale line is a record.
-  const { count } = await collectionDb(collectionId).offerSet.deleteMany({
-    where: { id: { in: ids }, offerId, saleLines: { none: {} } },
+  // One transaction with the mark (#3681): these sets are what kept the offer on *Needs action*, so an
+  // offer that lost them without being marked out of date would leave it with its listing still wrong.
+  const count = await collectionDb(collectionId).$transaction(async (tx) => {
+    const removed = await tx.offerSet.deleteMany({
+      where: { id: { in: ids }, offerId, saleLines: { none: {} } },
+    });
+    await markListingContentChanged(collectionId, offerId, tx);
+    return removed.count;
   });
   await syncGeneratedTexts(ownerId, collectionId, offerId);
-  await markListingContentChanged(collectionId, offerId);
   return { removed: count };
 }
 

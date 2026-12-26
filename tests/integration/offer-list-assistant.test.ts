@@ -2,13 +2,15 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "./owner-db";
 import { createItem } from "../../src/lib/holdings/copies";
-import { addOfferSet } from "../../src/lib/offers/sets";
+import { addOfferSet, removeOfferSetsSoldElsewhere } from "../../src/lib/offers/sets";
 import { createOffer } from "../../src/lib/offers/create";
 import { setOfferInActiveBidding } from "../../src/lib/offers/lifecycle";
+import { markOfferListingSynced } from "../../src/lib/offers/update";
+import { OfferActionBlockedError } from "../../src/lib/offers/errors";
 import { getOfferDetail } from "../../src/lib/offers/detail";
 import { listOffersPaginated } from "../../src/lib/offers/list";
 import { needsActionRemedy } from "../../src/lib/offer-needs-action-remedy";
-import { addSaleLines, createSale } from "../../src/lib/sales/sale-core";
+import { addSaleLines, cancelSale, createSale } from "../../src/lib/sales/sale-core";
 
 // Update and close via the Assistant from the offers list (#1969), against a real database: a list
 // row's Close-or-Update is the one the offer's own screen highlights (#1804), read off the same sets —
@@ -33,6 +35,18 @@ describe("the offers list's Assistant facts (#1969)", () => {
       price: "10.00",
       currency: "EUR",
       listingDate: null,
+    });
+  const newSale = async () =>
+    createSale(userId, collectionId, {
+      platformId,
+      buyerId: null,
+      externalRef: null,
+      transactionUrl: null,
+      soldAt: new Date(),
+      currency: "EUR",
+      buyerHandling: null,
+      buyerPaidTotal: null,
+      commission: null,
     });
   /** Live on Colnect, with the listing's address and sale code an update and a close need. Written
    *  straight to the row: Colnect's ready gate (catalogue item-IDs, grades) is not what is tested. */
@@ -77,17 +91,7 @@ describe("the offers list's Assistant facts (#1969)", () => {
         data: { collectionId, name: "Mint never hinged", abbreviation: "MNH", sortOrder: 0 },
       })
     ).id;
-    saleId = await createSale(userId, collectionId, {
-      platformId,
-      buyerId: null,
-      externalRef: null,
-      transactionUrl: null,
-      soldAt: new Date(),
-      currency: "EUR",
-      buyerHandling: null,
-      buyerPaidTotal: null,
-      commission: null,
-    });
+    saleId = await newSale();
   });
 
   after(async () => {
@@ -177,5 +181,82 @@ describe("the offers list's Assistant facts (#1969)", () => {
     await addOfferSet(userId, collectionId, offerId, [await newItem()]);
     const { items } = await listOffersPaginated(userId, collectionId, { pageSize: 50 });
     assert.equal(items.find((o) => o.id === offerId)?.assistant, null);
+  });
+
+  // ── Prepared ahead of its turn (#3681) ────────────────────────────────────
+  // The Assistant queue removes the sets sold elsewhere before the offer's form is opened on Colnect,
+  // and the queue may be stopped, or the sale cancelled, in between.
+  describe("an offer whose sets sold elsewhere were removed ahead of its update (#3681)", () => {
+    /** A live listing of one set still for sale and one whose copy sold through another offer, in a sale
+     *  of its own, so that a test can cancel it. */
+    async function partlySold(code: string) {
+      const [keptCopy, goneCopy] = [await newItem(), await newItem()];
+      const offerId = await newOffer();
+      const kept = await addOfferSet(userId, collectionId, offerId, [keptCopy]);
+      const gone = await addOfferSet(userId, collectionId, offerId, [goneCopy]);
+      const seller = await newOffer();
+      const sold = await addOfferSet(userId, collectionId, seller, [goneCopy]);
+      await goLive(offerId, code);
+      await goLive(seller, `${code}s`);
+      const sale = await newSale();
+      await addSaleLines(userId, collectionId, sale, [
+        { offerId: seller, offerSetId: sold, price: "10.00", itemIds: [goneCopy] },
+      ]);
+      // In step until the sale, so what is flagged afterwards is the removal's.
+      await prisma.offer.update({ where: { id: offerId }, data: { listingContentChangedAt: null } });
+      return { offerId, kept, gone, sale };
+    }
+    const flagged = async (offerId: string) =>
+      (await listOffersPaginated(userId, collectionId, { pageSize: 50, needsAction: true })).items.find(
+        (o) => o.id === offerId
+      );
+    const setsOf = async (offerId: string) =>
+      (await prisma.offerSet.findMany({ where: { offerId }, select: { id: true } })).map((s) => s.id);
+    const cancel = (sale: string) =>
+      cancelSale(userId, collectionId, sale, { reason: null, offerOutcomes: {} });
+
+    it("stays on Needs action, calling for the update alone, until that is saved", async () => {
+      const { offerId, kept, gone } = await partlySold("p1");
+      assert.deepEqual((await flagged(offerId))?.assistant?.soldElsewhereSetIds, [gone]);
+
+      await removeOfferSetsSoldElsewhere(userId, collectionId, offerId, [gone]);
+
+      // The queue was stopped here: nothing has been saved on Colnect.
+      const row = await flagged(offerId);
+      assert.ok(row, "still on Needs action");
+      assert.ok(row.listingOutOfDate, "as a listing out of date");
+      assert.equal(row.assistant?.remedy?.action, "update");
+      assert.deepEqual(row.assistant?.soldElsewhereSetIds, [], "with nothing more to remove");
+
+      await markOfferListingSynced(userId, collectionId, offerId);
+      assert.equal(await flagged(offerId), undefined, "off it once its update is saved");
+      assert.deepEqual(await setsOf(offerId), [kept]);
+    });
+
+    it("answers a second removal of the same sets as done", async () => {
+      const { offerId, kept, gone } = await partlySold("p2");
+      assert.equal((await removeOfferSetsSoldElsewhere(userId, collectionId, offerId, [gone])).removed, 1);
+      assert.equal((await removeOfferSetsSoldElsewhere(userId, collectionId, offerId, [gone])).removed, 0);
+      assert.deepEqual(await setsOf(offerId), [kept]);
+    });
+
+    it("keeps the set and refuses the removal when the sale was cancelled first", async () => {
+      const { offerId, kept, gone, sale } = await partlySold("p3");
+      await cancel(sale);
+      await assert.rejects(
+        removeOfferSetsSoldElsewhere(userId, collectionId, offerId, [gone]),
+        (e: unknown) => e instanceof OfferActionBlockedError && e.reason === "sold-elsewhere"
+      );
+      assert.deepEqual((await setsOf(offerId)).sort(), [kept, gone].sort());
+      assert.equal(await flagged(offerId), undefined, "nothing about it needs action any more");
+    });
+
+    it("does not bring the set back when the sale is cancelled afterwards, and stays on Needs action", async () => {
+      const { offerId, kept, gone, sale } = await partlySold("p4");
+      await removeOfferSetsSoldElsewhere(userId, collectionId, offerId, [gone]);
+      await cancel(sale);
+      assert.deepEqual(await setsOf(offerId), [kept]);
+      assert.equal((await flagged(offerId))?.assistant?.remedy?.action, "update");
+    });
   });
 });

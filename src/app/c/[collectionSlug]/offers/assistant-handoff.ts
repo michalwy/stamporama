@@ -214,7 +214,8 @@ function photoBlockers(plan: OfferPhotoPlanView) {
  * offers waiting behind the open form, so their photos are made while the collector works. Only when
  * the handoff's own photo step would make them — missing or out of date, no run already queued — and
  * best-effort: a failure here is the handoff's to report when the offer's turn comes, and that step
- * then waits on the run this started instead of starting one.
+ * then waits on the run this started instead of starting one. Queued as wanted soon, not as waited for
+ * (#3681), so ten offers made ahead never go before the open form's own photos.
  *
  * Answers how far the photos are once asked (#3398) — already made, or being made now — so the queue
  * can say how far ahead of the open form it is; null where that is not known (the plan could not be
@@ -230,7 +231,7 @@ export async function prefetchListingPhotos(
   if (photoBlockers(plan).length === 0) return "ready";
   try {
     const { generateOfferPhotosAction } = await import("@/app/actions/offers");
-    const queued = await generateOfferPhotosAction(collectionId, offerId);
+    const queued = await generateOfferPhotosAction(collectionId, offerId, true);
     return queued.status === "error" ? null : "making";
   } catch {
     // The offer's own handoff asks again, and says what went wrong.

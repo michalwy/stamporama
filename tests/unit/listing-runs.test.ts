@@ -89,11 +89,11 @@ describe("the photos made ahead (#2832)", () => {
     runs = patchListingRun(patchListingRun(runs, "a", { status: "done" }), "b", { status: "running" });
     assert.deepEqual(listingRunsToPrefetch(runs, new Set(["b", "c"]), 2), ["d"]);
   });
-  it("runs five offers ahead by default (#2930, the owner on 2026-12-09)", () => {
-    assert.equal(LISTING_PHOTO_LOOKAHEAD, 5);
-    const more = ["e", "f", "g", "h"].map((offerId, i) => ({ offerId, offerNo: 5 + i }));
-    const runs = patchListingRun(enqueueListingRuns([], [a, b, c, d, ...more]), "a", { status: "running" });
-    assert.deepEqual(listingRunsToPrefetch(runs, new Set()), ["b", "c", "d", "e", "f"]);
+  it("runs ten offers ahead by default (#3681, the owner on 2026-12-26)", () => {
+    assert.equal(LISTING_PHOTO_LOOKAHEAD, 10);
+    const more = Array.from({ length: 12 }, (_, i) => ({ offerId: `o${i}`, offerNo: 5 + i }));
+    const runs = patchListingRun(enqueueListingRuns([], [a, ...more]), "a", { status: "running" });
+    assert.deepEqual(listingRunsToPrefetch(runs, new Set()), more.slice(0, 10).map((o) => o.offerId));
   });
   it("asks for nothing once the waiting ones are cancelled", () => {
     let runs = patchListingRun(enqueueListingRuns([], [a, b, c]), "a", { status: "running" });

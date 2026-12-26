@@ -2011,7 +2011,7 @@ function AssistantQueueStrip({
         </Tooltip>
       )}
       {queued > 0 && (
-        <Tooltip content="Drop the offers not started yet — they stay as they were. The one running finishes.">
+        <Tooltip content="Drop the offers not started yet. Sets already removed from the next ones stay removed, and those offers stay on Needs action. The one running finishes.">
           <button type="button" onClick={onCancel} style={LINK_BTN}>
             Cancel queue
           </button>

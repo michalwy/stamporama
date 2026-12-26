@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  assistantRunsToPrefetch,
+  assistantRunsToPrepare,
   cancelQueued,
+  createAssistantPreparation,
   enqueueRuns,
   liveRun,
   nextRun,
@@ -12,6 +13,7 @@ import {
   type AssistantRun,
   type HandoffView,
 } from "@/lib/offer-assistant-runs";
+import { thrownReason } from "@/lib/listing-runs";
 import { prefetchListingPhotos, useAssistantHandoff } from "./assistant-handoff";
 import { useAssistantClose } from "./assistant-close-handoff";
 
@@ -21,7 +23,8 @@ import { useAssistantClose } from "./assistant-close-handoff";
 // (#729) and the listing node in update mode (#462) — driven here one offer after another, because
 // the Assistant handles one marketplace task at a time (#407). A close is followed by the withdrawal
 // the offer's screen makes; an update removes the sets sold elsewhere first (#1835) and then waits
-// for the collector to save the form on Colnect, which is what moves the queue on.
+// for the collector to save the form on Colnect, which is what moves the queue on. While it waits, the
+// next updates are prepared: their sets sold elsewhere removed, then their photos made (#3681).
 //
 // A running run's progress is **read off its node** (`liveRun`) rather than copied into the queue,
 // so an error on the node is the run failing and the next one starting, with nothing to keep in step.
@@ -85,6 +88,33 @@ export function useAssistantRuns(collectionId: string) {
   const runs = useMemo(() => live(stored), [live, stored]);
   const running = runs.find((r) => r.status === "running") ?? null;
 
+  // ── The next updates, prepared ahead (#3080, #3681) ──────────────────────
+  // While the collector fills and saves one form, the sets sold elsewhere come off the next updates and
+  // their photos are made, so the next form does not wait on either. An offer's turn takes over from
+  // there (`turn`). Nothing goes to the marketplace: until its form is saved, a prepared offer is out
+  // of date there and stays on *Needs action*.
+  const [preparing, setPreparing] = useState(false);
+  const preparation = useMemo(
+    () =>
+      createAssistantPreparation({
+        removeSets: async (offerId, setIds) => {
+          const { removeOfferSetsSoldElsewhereAction } = await import("@/app/actions/offers");
+          return removeOfferSetsSoldElsewhereAction(collectionId, offerId, setIds);
+        },
+        makePhotos: (offerId) => prefetchListingPhotos(collectionId, offerId),
+        onRemoved: (offerId, n) =>
+          setRuns((prev) =>
+            prev.some((r) => r.offerId === offerId && r.status === "queued")
+              ? patchRun(prev, offerId, { message: `${n} ${n === 1 ? "set" : "sets"} sold elsewhere removed` })
+              : prev
+          ),
+        onWorking: setPreparing,
+      }),
+    [collectionId]
+  );
+  // Leaving the screen ends the queue, and the preparation with it.
+  useEffect(() => () => preparation.stop(), [preparation]);
+
   // ── Start the next run ────────────────────────────────────────────────────
   const lastCloseAt = useRef(0);
   // The run last started, so an effect run twice over the same queue (React's development double
@@ -120,38 +150,38 @@ export function useAssistantRuns(collectionId: string) {
         });
         return;
       }
-      if (run.removeSetIds.length > 0) {
-        const n = run.removeSetIds.length;
+      const toRemove = await preparation.turn(run);
+      if (toRemove.length > 0) {
+        const n = toRemove.length;
         say(run.offerId, `Removing ${n} ${n === 1 ? "set" : "sets"} sold elsewhere…`);
-        const { removeOfferSetsSoldElsewhereAction } = await import("@/app/actions/offers");
-        const removed = await removeOfferSetsSoldElsewhereAction(collectionId, run.offerId, run.removeSetIds);
-        if (removed.status === "error") {
-          settle(run.offerId, "failed", removed.message ?? "the sets could not be removed.");
+        try {
+          const { removeOfferSetsSoldElsewhereAction } = await import("@/app/actions/offers");
+          const removed = await removeOfferSetsSoldElsewhereAction(collectionId, run.offerId, toRemove);
+          if (removed.status === "error") {
+            settle(run.offerId, "failed", removed.message ?? "the sets could not be removed.");
+            return;
+          }
+        } catch (e) {
+          // A call that throws would leave the queue waiting on this run for ever.
+          settle(run.offerId, "failed", `the sets could not be removed: ${thrownReason(e)}`);
           return;
         }
       }
       void startHandoff(run.offerId, "update");
     })();
-  }, [next, live, collectionId, dismissClose, dismissHandoff, startClose, startHandoff, say, settle]);
+  }, [next, live, collectionId, dismissClose, dismissHandoff, startClose, startHandoff, say, settle, preparation]);
 
-  // ── The next updates' photos, made ahead (#3080) ─────────────────────────
-  // As the Listing queue does (#2832): while the collector fills and saves one form, the photos of
-  // the next updates are made, so the next form does not wait on its own photo run. Asked once per
-  // offer per queue; the update's photo step then finds them made, or waits on the run started here.
-  const asked = useRef(new Set<string>());
-  const ahead = assistantRunsToPrefetch(runs, new Set()).join(",");
+  // Each offer once per queue (`ahead` keeps count), so the effect may run as often as the queue changes.
   useEffect(() => {
-    if (!ahead) return;
-    for (const offerId of ahead.split(",")) {
-      if (asked.current.has(offerId)) continue;
-      asked.current.add(offerId);
-      void prefetchListingPhotos(collectionId, offerId);
-    }
-  }, [ahead, collectionId]);
-  const busy = queueBusy(runs);
+    preparation.ahead(assistantRunsToPrepare(runs));
+  }, [runs, preparation]);
+  const queued = queueBusy(runs);
   useEffect(() => {
-    if (!busy) asked.current.clear();
-  }, [busy]);
+    if (!queued) preparation.stop();
+  }, [queued, preparation]);
+  // A preparation still under way when the queue has ended (it was cancelled) keeps it busy until it is
+  // done: the list is read again once the queue is not, and that reading has to show what it did.
+  const busy = queued || preparing;
 
   // ── A close Colnect confirmed: withdraw the offer here ────────────────────
   // The transition the offer screen's close ends in. Once per close, so a re-render cannot
@@ -182,8 +212,11 @@ export function useAssistantRuns(collectionId: string) {
       setRuns((prev) => enqueueRuns(live(prev), added)),
     [live]
   );
-  /** Drop the runs not yet started; the running one finishes. */
-  const cancel = useCallback(() => setRuns((prev) => cancelQueued(live(prev))), [live]);
+  /** Drop the runs not yet started, and prepare no more of them; the running one finishes. */
+  const cancel = useCallback(() => {
+    preparation.stop();
+    setRuns((prev) => cancelQueued(live(prev)));
+  }, [live, preparation]);
   /** Stop waiting for an update's Save, which nothing else ends — the form stays open on Colnect. */
   const stopWaiting = useCallback(() => {
     if (!running || running.act !== "update") return;
