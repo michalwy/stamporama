@@ -96,6 +96,10 @@ export const otherRoutes: RouteList = {
     refusesOwn: "for an administrator of the installation, which neither account is",
   },
   "POST api/assistant/register": { body: ({ secret }) => ({ regCode: secret("registration") }) },
+  "POST api/browser-errors": {
+    body: () => JSON.stringify({ type: "TypeError", code: null, places: ["static/chunks/a.js:1:1"], path: "/collections" }),
+    refusesOwn: "only there where the installation reports its errors, and it reads nothing but the account",
+  },
   "POST api/feedback": {
     headers: () => ({ "content-length": "100000" }),
     body: ({ of }) =>

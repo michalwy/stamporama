@@ -86,25 +86,63 @@ const CAUSES_SHOWN = 3;
 
 /** An error for a line of the log or of the record of jobs, on one line and without what somebody may have typed. */
 export function errorText(error: unknown): string {
-  const texts: string[] = [];
-  for (let current = error; texts.length <= CAUSES_SHOWN; current = current.cause) {
-    if (!isError(current)) {
-      if (texts.length === 0 || current !== undefined) texts.push(`not an error but ${current === null ? "null" : typeof current}`);
-      break;
-    }
-    texts.push(oneError(current));
+  return withCauses(error)
+    .map((one) => (isError(one) ? oneError(one) : `not an error but ${one === null ? "null" : typeof one}`))
+    .join("; cause: ");
+}
+
+/** The error and what caused it. Something thrown that is no error ends the list. */
+function withCauses(error: unknown): unknown[] {
+  const found: unknown[] = [error];
+  for (let current = error; found.length <= CAUSES_SHOWN && isError(current) && current.cause !== undefined; ) {
+    current = current.cause;
+    found.push(current);
   }
-  return texts.join("; cause: ");
+  return found;
+}
+
+/** What of an error may leave the installation where its administrator says so (`telemetry.ts`, #3674): less
+ *  than the log has. No value at all, not one of a `LoggableError` either, and no names from the database. */
+export interface ErrorFacts {
+  readonly type: string;
+  readonly code: string | null;
+  /** Only when its words are known, with "…" for each value. */
+  readonly message: string | null;
+  /** Nearest first. */
+  readonly places: readonly Place[];
+}
+
+/** An error and its causes, the error first. */
+export function errorFacts(error: unknown): ErrorFacts[] {
+  return withCauses(error).map((one) => {
+    if (!isError(one)) return { type: "not-an-error", code: null, message: null, places: [] };
+    const code = codeOf(fieldsOf(one));
+    return {
+      type: reportWord(one.name),
+      code: code === undefined ? null : reportWord(code),
+      message: typeof one.message === "string" ? knownWords(one.message) : null,
+      places: placesIn(callsOf(one)),
+    };
+  });
+}
+
+/** `logWord` for a report, which takes 60 characters at most. */
+export function reportWord(value: unknown): string {
+  const word = logWord(value);
+  return word.length <= 60 ? word : "other";
 }
 
 /** Also one made in another realm, as those of a test runner or a sandbox are. */
 export const isError = (value: unknown): value is Error =>
   value instanceof Error || Object.prototype.toString.call(value) === "[object Error]";
 
+/** A database and Node.js give a `code`, Allegro, the AI's provider and the sign-in library a `status`, S3 the last. */
+const codeOf = (fields: Record<string, unknown>) =>
+  [fields.code, fields.status, fieldsOf(fields.$metadata).httpStatusCode].find(isSaid);
+
 function oneError(error: Error): string {
   const fields = fieldsOf(error);
-  // A database and Node.js give a `code`, Allegro, the AI's provider and the sign-in library a `status`, S3 this.
-  const code = [fields.code, fields.status, fieldsOf(fields.$metadata).httpStatusCode].find(isSaid);
+  const code = codeOf(fields);
   const whole = loggable in error;
   // One that says itself what is the matter needs no "Error" before it.
   const kind = whole && error.name === "Error" ? "" : logWord(error.name);
@@ -155,7 +193,7 @@ function callsOf({ message, stack }: Error): string {
   return calls < 0 ? "" : stack.slice(calls + 1);
 }
 
-type Place = { readonly at: string; readonly ours: boolean };
+export type Place = { readonly at: string; readonly ours: boolean };
 
 const IN_LIBRARY = /^ +at .*\/node_modules\/((?:@[\w.-]+\/)?[\w.-]+\/[\w./-]+:\d+:\d+)\)?$/;
 // The build of the server, of the worker, and the sources where they run as they are.

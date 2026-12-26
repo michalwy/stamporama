@@ -297,6 +297,8 @@ Stamporama uses [Prisma](https://www.prisma.io/) with the `@prisma/adapter-pg` d
 
 **The words of our own errors:** `src/lib/platform/generated-error-texts.ts` is the third (#3653), made by `scripts/build-error-texts.ts` in the same places and before the unit tests. The server's log writes an error's message only when its words stand there, so nothing that somebody typed gets into the log (`src/lib/platform/server-log.ts`; the rule is in `docs/agents/platform.md`, *The server's log*).
 
+The same script writes `src/lib/platform/generated-page-routes.ts` (#3674), the patterns of the pages somebody signed in opens. A report of an error in a browser names the page by one of them, never by its address.
+
 **Migration workflow:**
 
 | Context | Command | Notes |
@@ -1065,6 +1067,9 @@ A second, **versioned** HTTP surface beside the screen API, for an agentic AI cl
 | `STAMPORAMA_ALLOW_REGISTRATION` | no | `true` lets anyone who reaches the instance create an account. Off by default: only the first account can be created (#2713). Since #2719 it is the **default** only — once an administrator has used the switch at `/admin`, that setting decides |
 | `STAMPORAMA_CLIENT_LINKS_URL` | no | What the links sent to buyers and partners start with (#3632), for example `https://links.example.com`, with no path. Unset, or not such an address (said in the log at the start): the address the collector has open. See *Behind a reverse proxy* |
 | `STAMPORAMA_PRIVACY_POLICY_URL`, `STAMPORAMA_TERMS_URL` | no | The addresses of this installation's privacy policy and terms of use (#3654; `src/lib/policy-links.ts`), each without the other. Linked from the foot of every page opened from a shared link, of the sign-in and registration pages, and of the sidebar; unset, nowhere. `https`, or `http` on a loopback address; anything else stops the start. `{language}` becomes the language of the page, one of `cs`, `da`, `de`, `en`, `es`, `fi`, `fr`, `hu`, `it`, `nl`, `no`, `pl`, `pt`, `ro`, `ru`, `sk`, `sv`, `uk`; the app's own screens, sign-in included, are `en`. All can come on a page shared by link, so an address has to answer for each, if only with the text in another language |
+| `STAMPORAMA_TELEMETRY` | no | `errors` reports this installation's own errors to the address below (#3674; [ADR-0102](../decisions/0102-an-installation-reports-its-errors-where-its-administrator-says.md)). Off by default, and nothing is ever sent to the authors. The next three are needed with it; with one missing or wrong the app runs on, reports nothing and says so in the log |
+| `STAMPORAMA_TELEMETRY_URL`, `STAMPORAMA_TELEMETRY_TOKEN` | with `errors` | Where the reports go, in the form PostHog takes (`<address>/batch/`), and the token of the project there. `https`. There is no default. The second is a secret |
+| `STAMPORAMA_TELEMETRY_UNIT` | with `errors` | A word that says which installation it is: small letters, digits and `-`, 40 at most. It must name nobody |
 | `STAMPORAMA_FEEDBACK` | no | `on` lets people send in-app feedback, stored in this installation and read by its administrators (#3477). Off by default: the app links to the project's issue page instead |
 | `FEEDBACK_NOTIFY_URL`, `FEEDBACK_NOTIFY_TOKEN` | no | A claude.ai routine's API trigger and its token: fired with an empty `{}` body after a feedback report is stored, at most once per 30 s, never blocking the report (#2721). Both or nothing |
 | `STAMPORAMA_IDENTITY_SOURCE` | no | Where accounts come from (#3479; [ADR-0096](../decisions/0096-accounts-from-an-external-identity-provider.md)): `local`, or unset, for accounts of its own; `external` for one OpenID Connect provider, for an installation that belongs to a larger setup. The next five are read only then, and a wrong one stops the start |

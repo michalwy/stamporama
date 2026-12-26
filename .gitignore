@@ -34,8 +34,9 @@ src/generated/prisma/
 # the built MCP views (#3237) — written by scripts/build-mcp-views.ts from mcp-views/
 src/generated/mcp-views.ts
 
-# the words of our own errors (#3653) — written by scripts/build-error-texts.ts from the sources
+# the words of our own errors (#3653) and the patterns of our pages (#3674) — written by scripts/build-error-texts.ts from the sources
 src/lib/platform/generated-error-texts.ts
+src/lib/platform/generated-page-routes.ts
 
 # photo storage data dir (local dev default, #112)
 .data/

@@ -6,6 +6,7 @@ import { auth } from "@/lib/auth";
 import { externalProvider } from "@/lib/auth-source";
 import { allCollectionsHref } from "@/lib/desk-collection";
 import { getCollectionBySlug } from "@/lib/shell/collection-access";
+import { BrowserErrorMarker } from "@/app/browser-error-marker";
 import { QueryProvider } from "@/app/query-provider";
 import { collectionFeedbackAdds } from "@/lib/feedback-server-adds";
 import { feedbackEnabled } from "@/lib/feedback-setting";
@@ -75,6 +76,7 @@ export default async function CollectionLayout({
     // centre (#367) is a query too, and one client is also one cache — a screen and the badge above
     // it read the same collection.
     <QueryProvider>
+      <BrowserErrorMarker />
       <SpecialisedChecklistsProvider collectionId={collection.id} initial={includeSpecialised}>
         {/* #1573's question, asked from whichever screen gives a priced stamp its first variant. */}
         <UmbrellaPricesQuestionProvider>
