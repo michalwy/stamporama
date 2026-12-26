@@ -60,9 +60,10 @@ export function MyFeedbackReport({ reportId, adds }: { reportId: string; adds: F
   const sentence = reporterStatusSentence(report.status, report.comments.some(({ by }) => by === "support"));
   return (
     <>
-      <h2 style={{ margin: "0 0 1.5rem", fontSize: "1.25rem", fontWeight: 600, color: "var(--color-text-primary)" }}>
+      <h2 style={{ margin: 0, fontSize: "1.25rem", fontWeight: 600, color: "var(--color-text-primary)" }}>
         {isFeedbackKind(report.kind) ? FEEDBACK_KIND_LABELS[report.kind] : report.kind} sent on {formatDay(report.createdAt)}
       </h2>
+      <p style={{ ...MUTED, margin: "0.375rem 0 1.5rem", fontSize: "0.875rem" }}>Number {report.number}</p>
       <div
         style={{
           display: "grid",
@@ -155,7 +156,7 @@ function Writing({ report, adds }: { report: Report; adds: FeedbackServerAdds })
           initial={{
             kind: isFeedbackKind(report.kind) ? report.kind : "problem",
             message: followUpMessage({
-              id: report.id,
+              number: report.number,
               excerpt: feedbackExcerpt(report.message),
               sentOn: formatDay(report.createdAt),
             }),

@@ -4,6 +4,7 @@ import { agentOwnReportDetail, agentOwnReportRow, readFeedbackPictures } from ".
 import { isApiError } from "../../src/lib/agent-api/errors";
 import { MAX_MCP_FEEDBACK_BYTES } from "../../src/lib/feedback-attachment-rules";
 import { FEEDBACK_REOPEN_DAYS } from "../../src/lib/feedback-lifecycle";
+import { feedbackNumber } from "../../src/lib/feedback-number";
 
 // A collector's own feedback reports through MCP, the pure half (#3638). The tools themselves are
 // `tests/integration/feedback.test.ts`.
@@ -48,6 +49,7 @@ describe("a report as its sender reads it", () => {
     const row = { ...report, issueUrl: "https://github.com/a/b/issues/1", adminNote: "ours", collectionId: "c1", attachments: [], comments: [] };
     assert.deepEqual(agentOwnReportRow({ ...row, lastCommentBy: null }), {
       id: "r1",
+      number: feedbackNumber("r1"),
       kind: "idea",
       excerpt: "More",
       status: "done",

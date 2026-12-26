@@ -29,7 +29,7 @@ describe("the status of one's own report", () => {
 });
 
 it("a report about an earlier one names it, and leaves room to write", () => {
-  const text = followUpMessage({ id: "cm123", excerpt: feedbackExcerpt("Long ".repeat(700)), sentOn: "1 Nov 2026" });
-  assert.match(text, /^About my report of 1 Nov 2026 \(cm123\): “Long .*”\n\n$/);
+  const text = followUpMessage({ number: "4W8PM", excerpt: feedbackExcerpt("Long ".repeat(700)), sentOn: "1 Nov 2026" });
+  assert.match(text, /^About my report 4W8PM of 1 Nov 2026: “Long .*”\n\n$/);
   assert.ok(text.length < FEEDBACK_MESSAGE_MAX / 4);
 });

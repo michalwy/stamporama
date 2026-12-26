@@ -126,7 +126,7 @@ function ReportRow({ report, href }: { report: MyFeedbackRow; href: string }) {
           <RowTitleLink href={href}>{report.excerpt}</RowTitleLink>
         </div>
         <div style={{ marginTop: "0.25rem", fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
-          Sent {formatInstant(report.createdAt)}
+          Number {report.number} · Sent {formatInstant(report.createdAt)}
           {report.byAssistant && " · by your assistant"}
         </div>
       </td>

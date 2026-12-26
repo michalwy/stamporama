@@ -154,6 +154,19 @@ The triage persona is [`feedback-triage.md`](feedback-triage.md); the panel is [
 - **The two settings belong to the installation's `.env`**; how they get there on the owner's
   instance is the deployment's business, outside this repository (#3016).
 
+## The number
+
+What people call a report (#3687; the owner, 2026-12-26): five characters, `4W8PM`. `feedback-number.ts`, server side.
+
+- **It is worked out from the report's id, never stored or counted**: so old reports have one, and it says nothing of
+  how many there are. People have been told these numbers, so **the rule never changes**; the unit test pins three.
+- **Two reports can share one.** A search shows every match (`listFeedbackReports` with `number`, for the panel and
+  `list_feedback`), and links, routes and tools take the id. The number opens nothing.
+- **It is wherever a person meets a report**: the thanks after sending, *My feedback*, the mail, the panel, and `number`
+  in every tool's answer. A new place that names a report names it so.
+- **A visitor is told the number and never the id** (`POST /api/feedback`). Those thanks are its only place, so they
+  stay until closed (`untilClosed` in `toast-provider.tsx`).
+
 ## My feedback
 
 The sender's own screen (#3640; the owner, 2026-12-25): `/c/<slug>/feedback` and `/<reportId>` under it.
@@ -218,7 +231,10 @@ Built by #3643 (the owner, 2026-12-25; [ADR-0060](../decisions/0060-mail-provide
   the transaction that queues it, also for what is settled without a mail; a report done again is told again,
   because `doneAt` is then later. Everything about one person holds the lock on their `user` row, as the deletion
   does.
-- **Not a word of the report or of the answer** goes into the subject or the text.
+- **It names each report by number, kind and when it was sent, says what happened and links to it** (#3687; the owner,
+  2026-12-26). **Not a word of the report or of the answer** goes into the subject or the text. The time is in the
+  zone stored with the report, otherwise in UTC, and the zone is named. At most `NEWS_REPORTS_NAMED` (10), the newest
+  first; the rest are counted.
 - **It is asked once more before it goes** (`feedbackNewsKeeper`): answered, deleted, turned off, or no room today, and
   it is taken back.
 - **What became of the newest news is `newsMail`, `newsMailAt` and `newsMailReason`** on the report. `no-mails` never says

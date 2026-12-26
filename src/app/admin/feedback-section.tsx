@@ -1,8 +1,9 @@
 "use client";
 
 import { useState, useTransition, type CSSProperties } from "react";
+import { useRouter } from "next/navigation";
 import { baseBtn } from "@/app/button-style";
-import { formControl, multiLineFormControl } from "@/app/control-style";
+import { CONTROL_HEIGHT, formControl, multiLineFormControl } from "@/app/control-style";
 import { DialogActions, DialogBody, DialogFormColumns, DialogShell, FORM_DIALOG_COLUMNS_WIDTH } from "@/app/dialog-shell";
 import { useToast } from "@/app/toast-provider";
 import { TextArea, TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
@@ -25,12 +26,14 @@ import { THUMB_OBJECT_FIT } from "@/app/photo-viewer";
 import { formatAttachmentSize } from "@/lib/conversation-attachment-rules";
 
 // The reports sent with "Send feedback", in the administrator's panel (#2720): the list, narrowed
-// by status, and one report opened with everything sent with it, the conversation with its sender (#3639),
+// by status or to a number (#3687), and one report opened with everything sent with it, the conversation with its sender (#3639),
 // and what an administrator sets — its status, the issue it became, the commit that fixes it, a note. One can
 // be deleted for good, and one whose sender's account is closed says when it goes with it (#3652).
 
 export interface PanelReport {
   id: string;
+  /** What its sender calls it (#3687); two reports can share one. */
+  number: string;
   createdAt: string;
   updatedAt: string;
   source: string;
@@ -155,8 +158,46 @@ function chip(active: boolean): CSSProperties {
   };
 }
 
-export function FeedbackSection({ reports, total }: { reports: PanelReport[]; total: number }) {
-  const [status, setStatus] = useState<FeedbackStatus | "all">("new");
+/** Finds a report by its number, among every report there is and not only those listed (#3687). */
+function NumberSearch({ searched }: { searched: string | null }) {
+  const router = useRouter();
+  const [typed, setTyped] = useState(searched ?? "");
+  const [isPending, startTransition] = useTransition();
+  const show = (number: string) =>
+    startTransition(() => router.push(number ? `/admin?number=${encodeURIComponent(number)}` : "/admin", { scroll: false }));
+
+  return (
+    <form
+      role="search"
+      onSubmit={(event) => {
+        event.preventDefault();
+        show(typed.trim());
+      }}
+      style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}
+    >
+      <TextInput
+        aria-label="Report number"
+        value={typed}
+        onChange={(event) => setTyped(event.target.value)}
+        placeholder="Number, e.g. 4W8PM"
+        maxLength={20}
+        style={{ ...field, width: "12rem" }}
+      />
+      <button type="submit" disabled={isPending} style={{ ...chip(false), minHeight: CONTROL_HEIGHT }}>
+        Find
+      </button>
+      {searched && (
+        <button type="button" disabled={isPending} onClick={() => show("")} style={{ ...chip(false), minHeight: CONTROL_HEIGHT }}>
+          Show all
+        </button>
+      )}
+    </form>
+  );
+}
+
+/** `searched` is the number typed into the search, whose matches `reports` then are. */
+export function FeedbackSection({ reports, total, searched }: { reports: PanelReport[]; total: number; searched: string | null }) {
+  const [status, setStatus] = useState<FeedbackStatus | "all">(searched ? "all" : "new");
   const [openId, setOpenId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const shown = status === "all" ? reports : reports.filter((report) => report.status === status);
@@ -167,9 +208,10 @@ export function FeedbackSection({ reports, total }: { reports: PanelReport[]; to
 
   return (
     <section style={card}>
-      <h2 style={{ margin: "0 0 0.75rem", fontSize: "1.0625rem", fontWeight: 600, color: "var(--color-text-primary)" }}>
-        Feedback reports
-      </h2>
+      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", marginBottom: "0.75rem" }}>
+        <h2 style={{ margin: 0, fontSize: "1.0625rem", fontWeight: 600, color: "var(--color-text-primary)" }}>Feedback reports</h2>
+        <NumberSearch searched={searched} />
+      </div>
       <div role="radiogroup" aria-label="Status" style={{ display: "flex", gap: "0.5rem", marginBottom: "1rem", flexWrap: "wrap" }}>
         {FEEDBACK_STATUSES.map((option) => (
           <button
@@ -194,12 +236,13 @@ export function FeedbackSection({ reports, total }: { reports: PanelReport[]; to
       )}
       {shown.length === 0 ? (
         <p style={{ margin: 0, fontSize: "0.875rem", color: "var(--color-text-muted)" }}>
-          {status === "all" ? "No reports yet." : `No reports in “${FEEDBACK_STATUS_LABELS[status]}”.`}
+          {searched ? `No report has the number “${searched}”.` : status === "all" ? "No reports yet." : `No reports in “${FEEDBACK_STATUS_LABELS[status]}”.`}
         </p>
       ) : (
         <table style={{ width: "100%", borderCollapse: "collapse" }}>
           <thead>
             <tr>
+              <th style={th}>Number</th>
               <th style={th}>Sent</th>
               <th style={th}>Kind</th>
               <th style={th}>Report</th>
@@ -213,6 +256,7 @@ export function FeedbackSection({ reports, total }: { reports: PanelReport[]; to
           <tbody>
             {shown.map((report) => (
               <tr key={report.id}>
+                <td style={{ ...td, whiteSpace: "nowrap" }}>{report.number}</td>
                 <td style={{ ...td, whiteSpace: "nowrap" }}>{when(report.createdAt)}</td>
                 <td style={td}>{kindLabel(report.kind)}</td>
                 <td style={td}>
@@ -256,7 +300,7 @@ export function FeedbackSection({ reports, total }: { reports: PanelReport[]; to
                 </td>
                 <td style={td}>
                   <RowActionsMenu
-                    ariaLabel={`Actions for the report of ${when(report.createdAt)}`}
+                    ariaLabel={`Actions for report ${report.number}`}
                     actions={[
                       {
                         key: "delete",
@@ -304,7 +348,7 @@ function DeleteReportDialog({ report, onClose }: { report: PanelReport; onClose:
           “{feedbackExcerpt(report.message)}”
         </p>
         <p style={{ margin: 0, fontSize: "0.9375rem", lineHeight: 1.6, color: "var(--color-text-primary)" }}>
-          This deletes the report from {sender(report)} with its conversation and its pictures. It cannot be undone.
+          This deletes report {report.number} from {sender(report)} with its conversation and its pictures. It cannot be undone.
         </p>
       </DialogBody>
       <DialogActions
@@ -449,7 +493,7 @@ function ReportDialog({ report, onClose }: { report: PanelReport; onClose: () =>
 
   return (
     <DialogShell
-      title={`${kindLabel(report.kind)} · ${when(report.createdAt)}`}
+      title={`${report.number} · ${kindLabel(report.kind)} · ${when(report.createdAt)}`}
       onClose={onClose}
       maxWidth={FORM_DIALOG_COLUMNS_WIDTH}
       dismissable={!isPending}

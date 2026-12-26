@@ -132,8 +132,9 @@ must not wait for.
 - **It is derived from the rows.** A pass finds who has news that nobody told them and queues one mail for all of
   it, 15 minutes after the oldest. What was told is marked in the same transaction. Rejected: queuing it where a
   comment is written, since a comment or a status can come into the database another way.
-- **It has no word of the report or of the answer**, in the subject neither. It links to *My feedback*, which asks
-  for signing in.
+- **It has no word of the report or of the answer**, in the subject neither. It names each report by its number, its
+  kind and when it was sent, and links to it (#3687; the owner, 2026-12-26); the screen asks for signing in. Until then
+  it only counted them, and its reader could not tell which it was about.
 - **The queue stays a collection's.** The mail is queued for the report's collection while it is the sender's and
   open, otherwise for the first one they have. Somebody without one gets none: rejected was a second queue, or one
   without a collection, for a case that hardly occurs.

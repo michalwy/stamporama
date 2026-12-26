@@ -1,5 +1,5 @@
 import "server-only";
-import { myFeedbackUrl } from "./app-url";
+import { myFeedbackReportUrl, myFeedbackUrl } from "./app-url";
 import { isPlaceholderAddress } from "./auth-placeholder-address";
 import type { DbTransaction } from "./db";
 import { CLOSED_TOO, inTurnFor, instanceTaskDb, personDb, unlessClosed } from "./db-handles";
@@ -42,6 +42,9 @@ const everyQueue = instanceTaskDb("background_work", CLOSED_TOO);
 const REPORT = {
   id: true,
   collectionId: true,
+  kind: true,
+  createdAt: true,
+  timeZone: true,
   status: true,
   doneAt: true,
   doneToldAt: true,
@@ -275,9 +278,17 @@ async function tellPerson(userId: string, { now, mails, room }: Pass): Promise<b
 
     const collection = collections.find(({ id }) => id === oldest.report.collectionId) ?? collections[0];
     const message = composeNewsMail({
-      answers: told.filter(({ news }) => news.answer).length,
-      done: told.filter(({ news }) => news.done).length,
-      url: myFeedbackUrl(collection.slug),
+      reports: told.map(({ report: { id, kind, createdAt, timeZone }, news: { answer, done } }) => ({
+        id,
+        kind,
+        createdAt,
+        timeZone,
+        answer,
+        done,
+      })),
+      now,
+      listUrl: myFeedbackUrl(collection.slug),
+      reportUrl: (id) => myFeedbackReportUrl(collection.slug, id),
     });
     await actFor(collection.id);
     const mailId = await enqueueMail(collection.id, { type: TYPE, ...message }, tx);

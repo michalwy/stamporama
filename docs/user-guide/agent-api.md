@@ -1309,9 +1309,9 @@ is about the app.
 
 - `send_feedback` — sends a **problem**, an **idea** or a **question** in your name, up to 4,000 characters,
   with up to 5 pictures (PNG, JPEG or WebP, 6 MB together; larger ones can be sent from the app). It
-  answers with the report's id.
+  answers with the report's id and its [number](feedback.md#the-number-of-a-report), which is what you and the app call it.
 - `list_my_feedback` — the reports you have sent, from the app or through the assistant, the one that changed
-  last first, where each stands ([what the states mean](feedback.md#what-becomes-of-a-report)) and who wrote last
+  last first, with the number of each, where each stands ([what the states mean](feedback.md#what-becomes-of-a-report)) and who wrote last
   about it, you or support.
   A connection that reaches only some of your collections lists all your reports too.
 - `get_my_feedback` — one of them in full, with the names of its pictures, the conversation about it, and whether
@@ -1338,7 +1338,8 @@ connector also offers tools about the instance rather than a collection. Five ar
 with [Send feedback](feedback.md), and are there only where
 [in-app feedback is turned on](feedback.md#turning-it-on):
 
-- `list_feedback` — everybody's reports, newest first, optionally only those in one status, each with where
+- `list_feedback` — everybody's reports, newest first, optionally only those in one status or with one
+  [number](feedback.md#the-number-of-a-report), each with where
   it came from: the app, a shared page, or an assistant (`mcp`), and who wrote last about it;
 - `get_feedback` — one report with everything sent with it, including a list of the pictures
   attached to it and the conversation with its sender, and, when the sender has deleted their account, from when

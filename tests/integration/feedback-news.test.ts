@@ -8,6 +8,7 @@ import { auth } from "../../src/lib/auth";
 import { placeholderAddress } from "../../src/lib/auth-placeholder-address";
 import { reopenOwnReport, commentOnOwnReport } from "../../src/lib/feedback-conversation";
 import { deleteReportRows } from "../../src/lib/feedback-deletion";
+import { feedbackNumber } from "../../src/lib/feedback-number";
 import { feedbackNewsKeeper, getFeedbackMailSetting, setFeedbackMail, tellFeedbackNews } from "../../src/lib/feedback-news";
 import { NEWS_MAILS_A_DAY } from "../../src/lib/feedback-news-rules";
 import { setMailKeeper } from "../../src/lib/mail/keepers";
@@ -139,8 +140,8 @@ describe("mail about the reports somebody sent (#3643)", () => {
   }
 
   it("tells two answers and a done report within the wait in one mail, and nothing a second time", async () => {
-    const asked = await report();
-    const finished = await report({ ...done(8), collectionId: first });
+    const asked = await report({ timeZone: "Europe/Warsaw", createdAt: new Date("2030-07-01T12:05:00Z") });
+    const finished = await report({ ...done(8), kind: "idea", collectionId: first, createdAt: new Date("2030-07-02T12:05:00Z") });
     await support(asked, 0);
     await support(asked, 5);
     assert.equal(await pass(10), 0);
@@ -152,8 +153,15 @@ describe("mail about the reports somebody sent (#3643)", () => {
     assert.deepEqual(more, []);
     assert.equal(mail!.collectionId, second, "the collection of the report that waited longest");
     assert.equal(mail!.type, "feedback-news");
-    assert.match(mail!.text, /There is an answer to feedback you sent\.\nA report you sent is done\./);
-    assert.ok(mail!.text.includes(`https://stamps.example.com/c/${RUN}-second/feedback\n`));
+    const screen = `https://stamps.example.com/c/${RUN}-second/feedback`;
+    assert.ok(
+      mail!.text.includes(
+        `\n${feedbackNumber(finished)} · Idea, sent on 2 July 2030, 12:05 (UTC) · done\n${screen}/${finished}\n\n` +
+          `${feedbackNumber(asked)} · Problem, sent on 1 July 2030, 14:05 (Europe/Warsaw) · answered\n${screen}/${asked}\n`
+      ),
+      mail!.text
+    );
+    assert.ok(mail!.text.includes(`\n${screen}\n`));
     assert.doesNotMatch(`${mail!.subject} ${mail!.text}`, /secretword|otherword/);
 
     const provider = providerThat("ok");
@@ -369,7 +377,10 @@ describe("mail about the reports somebody sent (#3643)", () => {
 
     assert.equal(await pass(12 * 60 + 1), 1);
     const [mail] = await queue();
-    assert.match(mail!.text, /answers to 2 reports you sent\.\nA report you sent is done\./);
+    assert.match(mail!.text, /^There is news about 2 reports you sent\./);
+    for (const [one, happened] of [[id, "answered and done"], [later, "answered"]]) {
+      assert.match(mail!.text, new RegExp(`\n${feedbackNumber(one)} · Problem, .* · ${happened}\n`));
+    }
     assert.deepEqual(await send(provider, 12 * 60 + 2), ["sent"]);
     for (const one of [id, later]) assert.equal((await became(one))[0], "sent");
   });

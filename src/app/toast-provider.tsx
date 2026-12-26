@@ -87,6 +87,8 @@ export interface ToastInput {
   /** Milliseconds on screen. Defaults to {@link LINGER_MS}, or {@link LINGER_WITH_LINK_MS} when the
    * toast carries a link. Pass one only where the default is genuinely wrong. */
   durationMs?: number;
+  /** Stays until it is closed: it says something the reader may want to note, and says it this once (#3687). */
+  untilClosed?: boolean;
 }
 
 interface Toast extends ToastInput {
@@ -249,10 +251,10 @@ function ToastCard({
     dismiss.current = onDismiss;
   });
   useEffect(() => {
-    if (paused) return;
+    if (paused || toast.untilClosed) return;
     const timer = setTimeout(() => dismiss.current(), duration);
     return () => clearTimeout(timer);
-  }, [paused, duration]);
+  }, [paused, duration, toast.untilClosed]);
 
   return (
     <div

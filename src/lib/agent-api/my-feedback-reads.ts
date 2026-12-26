@@ -19,6 +19,7 @@ import {
   type FeedbackStanding,
   type ReporterStatus,
 } from "../feedback-lifecycle";
+import { feedbackNumber } from "../feedback-number";
 import { feedbackExcerpt } from "../feedback-rules";
 import { parseAttachmentFileSpec } from "./conversation-log-reads";
 import { invalidRequest, type ApiError } from "./errors";
@@ -60,6 +61,8 @@ export interface OwnReportLike extends FeedbackStanding {
 
 interface AgentOwnReport {
   readonly id: string;
+  /** What people call it (#3687). Two can share one, so nothing goes by it. */
+  readonly number: string;
   readonly kind: string;
   readonly status: ReporterStatus;
   readonly createdAt: string;
@@ -80,6 +83,7 @@ function commentBy(author: string): CommentBy {
 function agentOwnReport(report: OwnReportLike, lastCommentBy: string | null): AgentOwnReport {
   return {
     id: report.id,
+    number: feedbackNumber(report.id),
     kind: report.kind,
     status: reporterStatus(report),
     createdAt: report.createdAt.toISOString(),

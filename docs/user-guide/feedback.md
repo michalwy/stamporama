@@ -43,7 +43,8 @@ collection are attached; only what you write and the pictures you add, with thei
 If a report cannot be sent, because a picture is too large or too many were sent within an hour, the dialog says
 why and stays open. What you wrote and the pictures you added are still there.
 
-Once it is sent, **See your report** in the thanks opens it under [My feedback](#my-feedback).
+Once it is sent, the thanks tell you its [number](#the-number-of-a-report), and **See your report** opens it under
+[My feedback](#my-feedback).
 
 ## Adding pictures
 
@@ -73,10 +74,21 @@ by the assistant count together: at most 30 an hour.
 The assistant can also list the reports you have sent, from the app or through it, say where each one
 stands, and answer or reopen one for you: the same as under [My feedback](#my-feedback).
 
+## The number of a report
+
+Every report has a **number** of five characters, such as **4W8PM**: use it when you talk or write about the report. You
+read it in the thanks after sending, in [My feedback](#my-feedback) and in the [mail about it](#mail-about-your-reports),
+and your assistant can tell it. Whoever runs your installation finds the report by it. Reports sent before there were
+numbers have one too.
+
+It has no 0, 1, I, L or O and no vowels, so it is hard to misread, and capital or small letters make no difference. It
+does not count reports, and opens nothing by itself. Very rarely two reports have the same one: their dates tell them
+apart.
+
 ## My feedback
 
 **My feedback**, the icon beside *Send feedback* at the bottom of the sidebar, lists the reports you have sent
-while signed in, the one that changed last first: how each begins and when you sent it, its kind, its status and
+while signed in, the one that changed last first: how each begins, its number and when you sent it, its kind, its status and
 its last change. They are yours and not a collection's, so the list is the same in each of your collections. One
 your assistant sent says so. **Reply** stands beside the status when the last word came from *Support*. Reports
 sent from a shared page without signing in are nobody's and are not in the list.
@@ -84,7 +96,7 @@ sent from a shared page without signing in are nobody's and are not in the list.
 If you sign in to Stamporama through another service, you may use it at more than one address. The list then holds
 the reports you sent from this one, and says so.
 
-Open a report to see all you wrote, the names of the pictures you added, its status and the conversation about it.
+Open a report to see its number, all you wrote, the names of the pictures you added, its status and the conversation about it.
 
 **When there is a question for you**, the report is *Waiting on you*, in amber. The *My feedback* icon shows how
 many wait, and the bell lists them under [Question about your feedback](action-items.md#what-it-reports). Both
@@ -96,8 +108,12 @@ Where your installation [sends mail](email.md), you get one when *Support* has w
 a report is **Done**. It goes to your account's address, 15 to 20 minutes later, so several things in a short time make
 one mail. If you have answered by then, none is sent.
 
-The mail **holds nothing of what you or Support wrote**: only that there is an answer or that a report is done, and a link
-to *My feedback*, where you may have to sign in. No other change of status sends one. On a day with many mails it can
+The mail names each report by its [number](#the-number-of-a-report), its kind and when you sent it, says whether it was
+answered or is done, and links to it; you may have to sign in. For example: *4W8PM · Problem, sent on 24 December,
+14:05 (Europe/Warsaw) · answered*. The time is that of the time zone sent with the report, otherwise UTC. With more
+than ten reports it names the ten you sent last and says how many more there are.
+
+It **holds nothing of what you or Support wrote**. No other change of status sends one. On a day with many mails it can
 come the next day.
 
 To get none, turn off **Email me about my feedback** at the top of *My feedback*. It holds for all your collections. The
@@ -145,6 +161,9 @@ is sent along, and does not ask for an email address.
 The link in your address bar is private to you, so it is **not** stored with the report: the address is
 kept without its secret part, which leaves only which kind of page it was. The list of what is sent along
 shows it that way too.
+
+Without an account you cannot follow the report. The thanks tell you its [number](#the-number-of-a-report) and stay until
+you close them: note it if you may want to ask about the report later.
 
 ## Where reports go
 

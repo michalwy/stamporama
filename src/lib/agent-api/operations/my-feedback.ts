@@ -16,6 +16,7 @@ import {
   SIGNED_IN_LIMIT,
   parseFeedbackSubmission,
 } from "../../feedback-rules";
+import { feedbackNumber } from "../../feedback-number";
 import { ApiError, invalidRequest, notFound } from "../errors";
 import { listResponse, parseListWindow } from "../list";
 import { agentOwnReportDetail, agentOwnReportRow, readFeedbackPictures, reportRefused } from "../my-feedback-reads";
@@ -82,7 +83,7 @@ function answerOf(result: OwnReportWrite) {
   }
 }
 
-const TOO_LATE = `This report is closed, and a report can be reopened with reopen_my_feedback only within ${FEEDBACK_REOPEN_DAYS} days. Send a new one with send_feedback that names this one's id.`;
+const TOO_LATE = `This report is closed, and a report can be reopened with reopen_my_feedback only within ${FEEDBACK_REOPEN_DAYS} days. Send a new one with send_feedback that names this one by its number.`;
 
 export const sendFeedbackOperation: Operation = {
   name: "send_feedback",
@@ -119,7 +120,8 @@ export const sendFeedbackOperation: Operation = {
   ],
   result: {
     kind: "object",
-    description: "The report's `id` and its `status`, `new`. Read it again with get_my_feedback.",
+    description:
+      "The report's `id`, its `number` and its `status`, `new`. Tell the collector the number: it is what the app and its mails call the report. Read it again with get_my_feedback, by the `id`.",
   },
   handler: async (context, params) => {
     const parsed = parseFeedbackSubmission({
@@ -134,7 +136,7 @@ export const sendFeedbackOperation: Operation = {
     if (!counted.ok) throw tooMany(counted.retryAfter, "The report was not sent");
     try {
       const { id } = await sendFeedbackReport({ userId: context.ownerId, through: "mcp" }, parsed.submission, files);
-      return { id, status: reporterStatus({ status: "new", fixCommittedAt: null, doneAt: null }) };
+      return { id, number: feedbackNumber(id), status: reporterStatus({ status: "new", fixCommittedAt: null, doneAt: null }) };
     } catch (error) {
       if (error instanceof FeedbackAttachmentError) throw reportRefused(error.message);
       throw error;
@@ -153,7 +155,7 @@ export const listMyFeedbackOperation: Operation = {
   parameters: [],
   result: {
     kind: "list",
-    description: `Each report's \`id\`, \`kind\`, the start of its message (\`excerpt\`), \`status\`, when it was sent (\`createdAt\`) and last changed (\`updatedAt\`), and who wrote last in its conversation (\`lastCommentBy\`: \`you\` is the collector, \`support\` whoever runs the installation; null while nobody has). Read a report in full with get_my_feedback. ${STATUS_WORDS}.`,
+    description: `Each report's \`id\`, its \`number\` (what the app and its mails call it, such as 4W8PM; two reports can share one, so the tools take the \`id\`), \`kind\`, the start of its message (\`excerpt\`), \`status\`, when it was sent (\`createdAt\`) and last changed (\`updatedAt\`), and who wrote last in its conversation (\`lastCommentBy\`: \`you\` is the collector, \`support\` whoever runs the installation; null while nobody has). Read a report in full with get_my_feedback. ${STATUS_WORDS}.`,
   },
   handler: async (context, params) => {
     const window = parseListWindow(params);
@@ -173,7 +175,7 @@ export const getMyFeedbackOperation: Operation = {
   parameters: [FEEDBACK_ID],
   result: {
     kind: "object",
-    description: `The report with its whole \`message\`, its pictures (\`attachments\`: \`name\`, \`type\`, \`bytes\`; a closed report loses them after 90 days), its \`comments\`, oldest first (\`by\`: \`you\` is the collector, \`support\` whoever runs the installation, whose answers an AI assistant may have written; \`createdAt\`; \`message\`; \`reopened\` on the reason for a reopening), and whether it can be commented on (\`canComment\`) or reopened (\`canReopen\`, \`reopenUntil\`). ${STATUS_WORDS}.`,
+    description: `The report with its \`number\`, its whole \`message\`, its pictures (\`attachments\`: \`name\`, \`type\`, \`bytes\`; a closed report loses them after 90 days), its \`comments\`, oldest first (\`by\`: \`you\` is the collector, \`support\` whoever runs the installation, whose answers an AI assistant may have written; \`createdAt\`; \`message\`; \`reopened\` on the reason for a reopening), and whether it can be commented on (\`canComment\`) or reopened (\`canReopen\`, \`reopenUntil\`). ${STATUS_WORDS}.`,
   },
   handler: async (context, params) => {
     const report = await getOwnFeedbackReport(context.ownerId, requiredString(params, "feedback_id"));

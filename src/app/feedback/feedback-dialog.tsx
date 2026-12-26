@@ -172,13 +172,13 @@ export function FeedbackDialog({
       const response = await fetch("/api/feedback", { method: "POST", headers, body });
       if (response.ok) {
         // Only a signed-in sender is told which report it is, and only inside the app is there a screen
-        // to follow it on (#3640).
-        const { id } = (await response.json().catch(() => ({}))) as { id?: unknown };
+        // to follow it on (#3640). Anywhere else the number is told this once, so it stays (#3687).
+        const { id, number } = (await response.json().catch(() => ({}))) as { id?: unknown; number?: unknown };
         const report =
           place === "app" && adds.collection && typeof id === "string"
             ? { href: `/c/${adds.collection.slug}/feedback/${id}`, linkLabel: "See your report" }
-            : {};
-        toast({ message: labels.sent, ...report });
+            : { untilClosed: typeof number === "string" };
+        toast({ message: typeof number === "string" ? `${labels.sent}. ${labels.number}: ${number}` : labels.sent, ...report });
         onSent?.();
         onClose();
         return;

@@ -90,6 +90,10 @@ the app and from pages shared with customers. It opens on the **new** ones; the 
 switch to *Triaged*, *In progress*, *Waiting on the sender*, *Resolved*, *Dismissed* or *All*. Under a status, *The
 sender wrote last* says that there is something new to read.
 
+**To find the report somebody asks about**, type its [number](feedback.md#the-number-of-a-report), such as 4W8PM, above
+the list and choose **Find**. It looks through every report, whatever its status and however old. If two have the
+same number, you see both. **Show all** goes back to the list.
+
 Click a report to read it in full, with everything that was sent with it (the screen's address, the
 version, the browser, the window, any script errors) and who sent it — the account, or the contact a
 visitor chose to leave. One that [a collector's assistant sent](feedback.md#through-your-assistant) says

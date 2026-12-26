@@ -9,6 +9,7 @@ import { getAdminOverview, getAdminStorage, isAdmin } from "@/lib/admin";
 import { ThemeToggle } from "@/components/theme-toggle";
 import SignOutButton from "../collections/sign-out-button";
 import { listFeedbackReports } from "@/lib/feedback";
+import { feedbackNumber, parseFeedbackNumber } from "@/lib/feedback-number";
 import { feedbackEnabled } from "@/lib/feedback-setting";
 import { accountClosing, type Closing } from "@/lib/shell/closing-rules";
 import { AdminPanel, type PanelClosing } from "./admin-panel";
@@ -29,7 +30,7 @@ function panelClosing(closing: Closing | null): PanelClosing | null {
 
 // The administrator's panel (#2719): instance-level, outside any collection. Anyone who is not an
 // administrator gets a 404 rather than a refusal — the panel's existence is nobody else's business.
-export default async function AdminPage() {
+export default async function AdminPage({ searchParams }: { searchParams: Promise<{ number?: string | string[] }> }) {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) redirect(await signInPath());
   if (!(await isAdmin(session.user.id))) notFound();
@@ -40,10 +41,15 @@ export default async function AdminPage() {
   const storage = getAdminStorage(session.user.id);
   // The newest reports, every status (#2720). The panel narrows them itself; an agent that wants
   // the rest pages through `list_feedback`. None where the installation takes no feedback (#3477);
-  // what is stored stays, and is listed again when it does.
-  const feedback = feedbackEnabled()
-    ? await listFeedbackReports(session.user.id, { limit: FEEDBACK_SHOWN, offset: 0 })
-    : null;
+  // what is stored stays, and is listed again when it does. A number (#3687) is looked for among all of them.
+  const { number: typed } = await searchParams;
+  const searched = (typeof typed === "string" && typed.trim()) || null;
+  const number = searched === null ? undefined : parseFeedbackNumber(searched);
+  const feedback = !feedbackEnabled()
+    ? null
+    : number === null
+      ? { reports: [], total: 0 }
+      : await listFeedbackReports(session.user.id, { number, limit: FEEDBACK_SHOWN, offset: 0 });
   // Background job timing (#3315): the database's figures, read when the page is opened.
   const [jobTiming, jobsNow] = await Promise.all([getJobTimingSummary(session.user.id), getJobsNow(session.user.id)]);
 
@@ -98,9 +104,12 @@ export default async function AdminPage() {
         >
           {feedback && (
             <FeedbackSection
+              key={searched}
+              searched={searched}
               total={feedback.total}
               reports={feedback.reports.map((report) => ({
                 ...report,
+                number: feedbackNumber(report.id),
                 createdAt: report.createdAt.toISOString(),
                 updatedAt: report.updatedAt.toISOString(),
                 closedAt: report.closedAt?.toISOString() ?? null,
