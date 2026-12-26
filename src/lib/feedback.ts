@@ -33,6 +33,7 @@ import {
   type FeedbackStatus,
   type FeedbackSubmission,
 } from "./feedback-rules";
+import { feedbackNumber } from "./feedback-number";
 import {
   parseFeedbackComment,
   parseFeedbackFix,
@@ -312,6 +313,8 @@ export interface FeedbackAttachmentView {
 
 export interface FeedbackListOptions {
   status?: FeedbackStatus;
+  /** Only those with this number (#3687), as `parseFeedbackNumber` reads it. */
+  number?: string;
   limit: number;
   offset: number;
 }
@@ -322,7 +325,12 @@ export async function listFeedbackReports(
   options: FeedbackListOptions
 ): Promise<{ reports: FeedbackReportView[]; total: number }> {
   await assertAdmin(adminId);
-  const where = options.status ? { status: options.status } : {};
+  const where: Prisma.FeedbackReportWhereInput = options.status ? { status: options.status } : {};
+  if (options.number !== undefined) {
+    // It is not stored, so it is worked out for every report there is.
+    const ids = await administration.feedbackReport.findMany({ where, select: { id: true } });
+    where.id = { in: ids.map(({ id }) => id).filter((id) => feedbackNumber(id) === options.number) };
+  }
   const [reports, total] = await Promise.all([
     administration.feedbackReport.findMany({
       where,

@@ -7,6 +7,7 @@ import {
   checkFeedbackFiles,
   type FeedbackPictureProblem,
 } from "@/lib/feedback-attachment-rules";
+import { feedbackNumber } from "@/lib/feedback-number";
 import { feedbackEnabled } from "@/lib/feedback-setting";
 import { isIssuedSharedPageToken } from "@/lib/feedback-shared-page";
 import {
@@ -139,8 +140,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       files.map(async (file) => ({ name: file.name, bytes: Buffer.from(await file.arrayBuffer()) }))
     );
     const { id } = await sendFeedbackReport({ userId }, parsed.submission, inputs);
-    // Somebody signed in can follow it, so they are told which it is (#3640). A visitor cannot.
-    return NextResponse.json(userId ? { ok: true, id } : { ok: true });
+    // Somebody signed in can follow it, so they are told which it is (#3640). A visitor cannot, and gets the
+    // number to name it by, which opens nothing (#3687).
+    const number = feedbackNumber(id);
+    return NextResponse.json(userId ? { ok: true, id, number } : { ok: true, number });
   } catch (error) {
     if (error instanceof FeedbackAttachmentError) return refuse(422, error.message);
     logError("[feedback] could not store a report", error);

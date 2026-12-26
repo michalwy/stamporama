@@ -1,6 +1,14 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { composeNewsMail, dayOf, givenUp, newsOf, type ReportWithNews } from "../../src/lib/feedback-news-rules";
+import {
+  composeNewsMail,
+  dayOf,
+  givenUp,
+  NEWS_REPORTS_NAMED,
+  newsOf,
+  type ReportWithNews,
+  type ToldReport,
+} from "../../src/lib/feedback-news-rules";
 
 // What is news about a report, and what the mail says (#3643). Who gets it is `tests/integration/feedback-news.test.ts`.
 
@@ -54,18 +62,68 @@ describe("the news of a report", () => {
 });
 
 describe("the mail about it", () => {
-  it("says how many and of what kind, where to read them and how to end it", () => {
-    const url = "https://stamps.example.com/c/main/feedback";
-    const one = composeNewsMail({ answers: 1, done: 0, url });
-    assert.equal(one.subject, "An answer to your Stamporama feedback");
-    assert.match(one.text, /^There is an answer to feedback you sent\.\n\n/);
-    assert.ok(one.text.includes(`\n${url}\n`));
-    assert.match(one.text, /turn off “Email me about my feedback”/);
-    assert.equal(composeNewsMail({ answers: 0, done: 2, url }).subject, "Your Stamporama feedback is done");
-    const both = composeNewsMail({ answers: 3, done: 1, url });
-    assert.equal(both.subject, "News about your Stamporama feedback");
-    assert.match(both.text, /^There are answers to 3 reports you sent\.\nA report you sent is done\.\n/);
-    assert.doesNotMatch(composeNewsMail({ answers: 1, done: 0, url: null }).text, /null|http/);
+  const LIST = "https://stamps.example.com/c/main/feedback";
+  const told = (rest: Partial<ToldReport> = {}): ToldReport => ({
+    id: "3f2b8c1e-5d47-4a90-b6e3-9c1d7a0f4e52",
+    kind: "problem",
+    createdAt: new Date("2030-12-24T13:05:00Z"),
+    timeZone: "Europe/Warsaw",
+    answer: true,
+    done: false,
+    ...rest,
+  });
+  const mail = (reports: ToldReport[], { now = new Date("2030-12-26T12:00:00Z"), linked = true } = {}) =>
+    composeNewsMail({ reports, now, listUrl: linked ? LIST : null, reportUrl: (id) => (linked ? `${LIST}/${id}` : null) });
+
+  it("says which report by its number, kind and date, what happened, and links to it", () => {
+    const { subject, text } = mail([told()]);
+    assert.equal(subject, "An answer to your Stamporama feedback");
+    assert.equal(
+      text,
+      "There is news about a report you sent. You may have to sign in to read it.\n\n" +
+        "4W8PM · Problem, sent on 24 December, 14:05 (Europe/Warsaw) · answered\n" +
+        `${LIST}/3f2b8c1e-5d47-4a90-b6e3-9c1d7a0f4e52\n\n` +
+        `All your reports are in My feedback:\n${LIST}\n\n` +
+        "If you do not want these mails, turn off “Email me about my feedback” on that screen.\n"
+    );
+  });
+
+  it("names every report, the newest first, and has a subject for all of them", () => {
+    const { subject, text } = mail([
+      told({ id: "00000000-0000-4000-8000-000000000001", kind: "idea", createdAt: new Date("2030-12-20T08:00:00Z"), answer: false, done: true }),
+      told({ done: true }),
+    ]);
+    assert.equal(subject, "News about your Stamporama feedback");
+    assert.match(text, /^There is news about 2 reports you sent\./);
+    assert.match(text, /\n4W8PM · Problem, [^\n]* · answered and done\n[^]*\nWNHTW · Idea, sent on 20 December, 09:00 \(Europe\/Warsaw\) · done\n/);
+    assert.equal(mail([told({ answer: false, done: true })]).subject, "Your Stamporama feedback is done");
+  });
+
+  it("gives the time in UTC, and says so, where the sender's zone is missing or unknown", () => {
+    for (const timeZone of [null, "", "Mars/Olympus"]) {
+      assert.match(mail([told({ timeZone })]).text, /sent on 24 December, 13:05 \(UTC\)/);
+    }
+  });
+
+  it("adds the year when it is not this one where the sender is", () => {
+    const now = new Date("2030-12-31T23:30:00Z");
+    assert.match(mail([told()], { now }).text, /24 December 2030, 14:05/);
+    assert.match(mail([told({ timeZone: null })], { now }).text, /24 December, 13:05/);
+    assert.match(mail([told({ createdAt: new Date("2030-12-31T23:10:00Z") })], { now }).text, /1 January, 00:10/);
+  });
+
+  it("names the newest ten and counts the rest", () => {
+    const many = Array.from({ length: NEWS_REPORTS_NAMED + 2 }, (_, i) => told({ id: `r${i}`, createdAt: new Date(Date.UTC(2030, 10, i + 1)) }));
+    const { text } = mail(many);
+    assert.equal(text.match(/ · answered\n/g)?.length, NEWS_REPORTS_NAMED);
+    assert.match(text, /\n\nand 2 more\n\n/);
+    assert.ok(text.includes(`${LIST}/r11\n`) && !text.includes(`${LIST}/r1\n`));
+  });
+
+  it("has no link where the installation does not know its address", () => {
+    const { text } = mail([told()], { linked: false });
+    assert.doesNotMatch(text, /null|http/);
+    assert.match(text, /All your reports are in My feedback in Stamporama/);
   });
 
   it("is not known to have gone when nobody answered, and otherwise was not sent, with the provider's reason", () => {

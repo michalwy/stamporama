@@ -45,8 +45,15 @@ export function auctionLotScreenUrl(
 }
 
 /** The absolute address of *My feedback*, or null when {@link appBaseUrl} is unset: what the mail about one's
- * reports links to (#3643). It names no report. */
+ * reports links to (#3643). */
 export function myFeedbackUrl(collectionSlug: string): string | null {
   const base = appBaseUrl();
   return base && `${base}/c/${encodeURIComponent(collectionSlug)}/feedback`;
+}
+
+/** The absolute address of one report's page in *My feedback*, or null when {@link appBaseUrl} is unset (#3687).
+ * It opens for the report's own sender alone, in any collection of theirs. */
+export function myFeedbackReportUrl(collectionSlug: string, reportId: string): string | null {
+  const list = myFeedbackUrl(collectionSlug);
+  return list && `${list}/${encodeURIComponent(reportId)}`;
 }

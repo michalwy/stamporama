@@ -35,6 +35,8 @@ export interface FeedbackLabels {
   sending: string;
   cancel: string;
   sent: string;
+  /** Before the report's number, in the thanks (#3687). */
+  number: string;
   failed: string;
   tooMany: string;
 }
@@ -85,6 +87,7 @@ const LABELS: Record<string, FeedbackLabels> = {
     sending: "Sending…",
     cancel: "Cancel",
     sent: "Thank you — your report was sent",
+    number: "Its number",
     failed: "The report could not be sent. Try again in a moment.",
     tooMany: "Too many reports from this address. Try again later.",
   },
@@ -133,6 +136,7 @@ const LABELS: Record<string, FeedbackLabels> = {
     sending: "Wysyłanie…",
     cancel: "Anuluj",
     sent: "Dziękujemy — zgłoszenie zostało wysłane",
+    number: "Jego numer",
     failed: "Nie udało się wysłać zgłoszenia. Spróbuj ponownie za chwilę.",
     tooMany: "Zbyt wiele zgłoszeń z tego adresu. Spróbuj ponownie później.",
   },
@@ -181,6 +185,7 @@ const LABELS: Record<string, FeedbackLabels> = {
     sending: "Wird gesendet…",
     cancel: "Abbrechen",
     sent: "Danke — Ihre Meldung wurde gesendet",
+    number: "Ihre Nummer",
     failed: "Die Meldung konnte nicht gesendet werden. Versuchen Sie es gleich noch einmal.",
     tooMany: "Zu viele Meldungen von dieser Adresse. Versuchen Sie es später erneut.",
   },

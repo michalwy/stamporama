@@ -8,6 +8,7 @@ import {
   type FeedbackReportView,
 } from "../../feedback";
 import { accountClosing } from "../../shell/closing-rules";
+import { feedbackNumber, parseFeedbackNumber } from "../../feedback-number";
 import { FEEDBACK_MESSAGE_MAX, FEEDBACK_STATUSES, feedbackExcerpt, isFeedbackStatus } from "../../feedback-rules";
 import { forbidden, invalidRequest, notFound } from "../errors";
 import { listResponse, parseListWindow } from "../list";
@@ -35,6 +36,8 @@ async function asAdmin<T>(work: () => Promise<T>, notFoundHint = "Call list_feed
 
 interface AgentFeedbackRow {
   readonly id: string;
+  /** What its sender calls it (#3687). */
+  readonly number: string;
   readonly createdAt: string;
   readonly kind: string;
   readonly status: string;
@@ -53,6 +56,7 @@ function toRow(report: FeedbackReportView): AgentFeedbackRow {
   const last = report.comments.at(-1);
   return {
     id: report.id,
+    number: feedbackNumber(report.id),
     createdAt: report.createdAt.toISOString(),
     kind: report.kind,
     status: report.status,
@@ -88,6 +92,7 @@ function toDetail(report: FeedbackReportView) {
   };
   return {
     id: report.id,
+    number: feedbackNumber(report.id),
     createdAt: report.createdAt.toISOString(),
     updatedAt: report.updatedAt.toISOString(),
     kind: report.kind,
@@ -123,7 +128,7 @@ export const listFeedbackOperation: Operation = {
   method: "GET",
   path: "/admin/feedback",
   description:
-    "Instance administrators only. List the reports people sent with “Send feedback” inside the app, from pages shared with customers and through an assistant, newest first. Pass `status` to narrow them; triage starts with `status=new`.",
+    "Instance administrators only. List the reports people sent with “Send feedback” inside the app, from pages shared with customers and through an assistant, newest first. Pass `status` to narrow them; triage starts with `status=new`. Pass `number` to find the report its sender calls by it.",
   writes: false,
   instance: true,
   parameters: [
@@ -135,20 +140,31 @@ export const listFeedbackOperation: Operation = {
       description: "Only reports in this status. Omit it for every status.",
       values: FEEDBACK_STATUSES,
     },
+    {
+      name: "number",
+      in: "query",
+      type: "string",
+      required: false,
+      description:
+        "Only reports with this number, five characters such as 4W8PM, in either case. Two reports can share one: when there are several, tell them apart by what they say.",
+    },
   ],
   result: {
     kind: "list",
     description:
-      "One row per report: its id, when it was sent, its kind (problem, idea, question), status, source (`app` — a collector in the app; `shared` — a visitor of a shared page; `mcp` — a collector's assistant, through MCP), the start of the message, the issue URL once it has one, and who wrote last in its conversation (`lastCommentBy`: `reporter` or `support`) once anybody has. Read a report in full with get_feedback.",
+      "One row per report: its id, its `number` (what its sender sees and calls it by), when it was sent, its kind (problem, idea, question), status, source (`app` — a collector in the app; `shared` — a visitor of a shared page; `mcp` — a collector's assistant, through MCP), the start of the message, the issue URL once it has one, and who wrote last in its conversation (`lastCommentBy`: `reporter` or `support`) once anybody has. Read a report in full with get_feedback.",
   },
   handler: async (context: OperationContext, params) => {
     const status = optionalString(params, "status");
     if (status !== null && !isFeedbackStatus(status)) {
       throw invalidRequest(`"${status}" is not a report status.`, FEEDBACK_STATUSES);
     }
+    const typed = optionalString(params, "number");
+    const number = typed === null ? undefined : parseFeedbackNumber(typed);
+    if (number === null) throw invalidRequest(`"${typed}" is not a report's number, which is five characters such as 4W8PM.`);
     const window = parseListWindow(params);
     const { reports, total } = await asAdmin(() =>
-      listFeedbackReports(context.ownerId, { status: status ?? undefined, ...window })
+      listFeedbackReports(context.ownerId, { status: status ?? undefined, number, ...window })
     );
     return listResponse(reports.map(toRow), total, window);
   },

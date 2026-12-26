@@ -31,8 +31,8 @@ export function reporterStatusSentence(status: ReporterStatus, supportWrote: boo
 /** Under a conversation, once: who may be writing. */
 export const SUPPORT_MAY_BE_AI = "Answers from Support may be written by an AI assistant.";
 
-/** A new report's text when the one it is about can no longer be reopened: it names that one, by its id
+/** A new report's text when the one it is about can no longer be reopened: it names that one, by its number
  *  for whoever triages and by its own words for the sender. */
-export function followUpMessage(report: { id: string; excerpt: string; sentOn: string }): string {
-  return `About my report of ${report.sentOn} (${report.id}): “${report.excerpt}”\n\n`;
+export function followUpMessage(report: { number: string; excerpt: string; sentOn: string }): string {
+  return `About my report ${report.number} of ${report.sentOn}: “${report.excerpt}”\n\n`;
 }

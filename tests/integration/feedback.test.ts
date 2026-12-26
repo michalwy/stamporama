@@ -35,6 +35,7 @@ import {
   parseFeedbackSubmission,
 } from "../../src/lib/feedback-rules";
 import { CLOSED_FEEDBACK_PICTURE_DAYS, MAX_FEEDBACK_REQUEST_BYTES, MAX_FEEDBACK_TOGETHER_BYTES } from "../../src/lib/feedback-attachment-rules";
+import { feedbackNumber } from "../../src/lib/feedback-number";
 import { sentAlong } from "../../src/lib/feedback-sent-along";
 import { getAppVersion } from "../../src/lib/version";
 import { resetRateLimits } from "../../src/lib/rate-limit-store";
@@ -284,10 +285,11 @@ describe("in-app feedback", () => {
         })
       );
       assert.equal(response.status, 200);
-      assert.deepEqual(await response.json(), { ok: true });
+      const answer = await response.json();
 
       const [report] = (await ownReports()).filter((row) => row.message.includes("anonymous"));
       assert.ok(report);
+      assert.deepEqual(answer, { ok: true, number: feedbackNumber(report.id) });
       assert.equal(report.source, "shared");
       assert.equal(report.sharedPage, "proposal");
       assert.equal(report.route, "/p/[token]");
@@ -914,6 +916,22 @@ describe("in-app feedback", () => {
       assert.ok(!(after.body.items as { id: string }[]).some((item) => item.id === reportId));
     });
 
+    it("find a report by its number, in either case and whatever its status", async () => {
+      const number = feedbackNumber(reportId);
+      const found = async (args: object) =>
+        ((await callTool(adminToken, "list_feedback", { limit: 100, ...args })).body.items as { id: string; number: string }[]);
+      for (const typed of [number, number.toLowerCase()]) {
+        const items = await found({ number: typed });
+        assert.ok(items.some(({ id }) => id === reportId));
+        assert.ok(items.every((item) => item.number === number));
+      }
+      assert.ok(!(await found({ number, status: "dismissed" })).some(({ id }) => id === reportId));
+      const { body } = await callTool(adminToken, "get_feedback", { feedback_id: reportId });
+      assert.equal(body.number, number);
+      const wrong = await callTool(adminToken, "list_feedback", { number: "4W8-PM" });
+      assert.deepEqual([wrong.isError, wrong.body.code], [true, "invalid_request"]);
+    });
+
     it("answer a mistake with a sentence, not a crash", async () => {
       const badStatus = await callTool(adminToken, "list_feedback", { status: "urgent" });
       assert.equal(badStatus.isError, true);
@@ -986,7 +1004,8 @@ describe("in-app feedback", () => {
       });
       const response = await send("trigger down");
       assert.equal(response.status, 200);
-      assert.deepEqual(await response.json(), { ok: true });
+      const { ok } = (await response.json()) as { ok: boolean };
+      assert.equal(ok, true);
       await new Promise((resolve) => setImmediate(resolve));
       assert.equal(fired.length, 1);
       assert.equal((await ownReports()).filter((row) => row.message.includes("trigger down")).length, 1);
@@ -1080,7 +1099,7 @@ describe("in-app feedback", () => {
         assert.equal(sent.isError, false, JSON.stringify(sent.body));
         const [report, ...more] = await stored();
         assert.equal(more.length, 0);
-        assert.deepEqual(sent.body, { id: report.id, status: "new" });
+        assert.deepEqual(sent.body, { id: report.id, number: feedbackNumber(report.id), status: "new" });
         assert.deepEqual(
           [report.source, report.kind, report.message, report.route, report.collectionId, report.sharedPage, report.userAgent],
           ["mcp", "problem", `${RUN} set_offer_price fails`, "/api/mcp", null, null, null]
@@ -1203,7 +1222,7 @@ describe("in-app feedback", () => {
       const items = listed.body.items as Record<string, unknown>[];
       assert.equal(listed.body.total, 2);
       assert.deepEqual(items.map(({ id, status }) => [id, status]), [[fromApp.id, "accepted"], [sent.body.id, "new"]]);
-      assert.deepEqual(Object.keys(items[0]).sort(), ["createdAt", "excerpt", "id", "kind", "lastCommentBy", "status", "updatedAt"]);
+      assert.deepEqual(Object.keys(items[0]).sort(), ["createdAt", "excerpt", "id", "kind", "lastCommentBy", "number", "status", "updatedAt"]);
       assert.equal(items[0].excerpt, `${RUN} from the app`);
       assert.deepEqual((await callTool(readToken, "list_my_feedback")).body, listed.body, "whatever the connection reaches");
       const page = await callTool(everywhereToken, "list_my_feedback", { limit: 1 });
@@ -1216,6 +1235,7 @@ describe("in-app feedback", () => {
       // Everything there is: no issue, no note, no collection, no address.
       assert.deepEqual(rest, {
         id: fromApp.id,
+        number: feedbackNumber(fromApp.id),
         kind: "problem",
         message: `${RUN} from the app`,
         status: "accepted",
@@ -1585,6 +1605,7 @@ describe("in-app feedback", () => {
         const [a, b] = (await Promise.all([here, there].map(tool))).map((body) => ({
           ...body,
           id: null,
+          number: null,
           createdAt: null,
           updatedAt: null,
           comments: (body.comments as Record<string, unknown>[]).map((entry) => ({ ...entry, createdAt: null })),
@@ -1629,18 +1650,19 @@ describe("in-app feedback", () => {
       assert.equal(await notified(), undefined);
     });
 
-    it("tells a signed-in sender which report it is, and a visitor nothing", async () => {
+    it("tells a signed-in sender which report it is, and a visitor its number alone", async () => {
       const sent = await postFeedback(
         feedbackRequest({ kind: "idea", message: `${RUN} just sent`, route: "/c/x" }, "203.0.113.97", { shared: false })
       );
-      const { ok, id } = (await sent.json()) as { ok: boolean; id: string };
-      assert.deepEqual([ok, (await read(id)).message], [true, `${RUN} just sent`]);
+      const { ok, id, number } = (await sent.json()) as { ok: boolean; id: string; number: string };
+      assert.deepEqual([ok, number, (await read(id)).message], [true, feedbackNumber(id), `${RUN} just sent`]);
 
       signedIn = null;
       const visitor = await postFeedback(
         feedbackRequest({ kind: "idea", message: `${RUN} a visitor's`, route: `/p/${PROPOSAL_TOKEN}` }, "203.0.113.97")
       );
-      assert.deepEqual(await visitor.json(), { ok: true });
+      const [stored] = (await ownReports()).filter((row) => row.message === `${RUN} a visitor's`);
+      assert.deepEqual(await visitor.json(), { ok: true, number: feedbackNumber(stored.id) });
     });
 
     it("is not there where the installation takes no feedback", async () => {
