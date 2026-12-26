@@ -214,7 +214,20 @@ shows it, by month or year and by marketplace, always saying how many copies a f
 and how complete one of your collecting goals is — or one line of it — as the **Completeness**
 screen shows it, with the sets closest to complete first. For one sale it can say where the follow-up stands: whether the buyer has
 opened the copy-choice link, picked and confirmed, whether everything is packed, and how the parcel
-goes. It never gives out the link itself, and a **read only** token is enough for all of this.
+goes. A **read only** token is enough for all of this.
+
+**It can give you the buyer's link, when you ask for it.** Ask for the copy-choice link of a sale, or
+for a message to the buyer with the link in it, and it gives the full address, when it expires and the
+language the page opens in — so you do not have to copy it from **Ask the buyer** yourself. A few things
+hold:
+
+- **Only while the buyer can still choose.** For a link not made yet, locked, confirmed or expired, or
+  a sale already packed, sent or cancelled, it gives no address and says why, and what you can do.
+- **Only with a read-and-write token**, although nothing changes: whoever has the address can choose
+  copies in the buyer's place. For the same reason, remember that the address stays in your
+  conversation with the assistant.
+- **Making the link, locking it and withdrawing it stay with you**, and so does sending it. Asking for
+  it does not count as the buyer having opened it.
 
 **A read-and-write token can change things, and there are twelve places where that is now true.**
 

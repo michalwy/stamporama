@@ -36,9 +36,10 @@ import {
 } from "../assistant-token-scope";
 import type { Operation } from "./types";
 
-/** What the check needs of an operation: its name, for the message, whether it writes, and whether a
- * credential that may only read can call it all the same. */
-export type ScopedOperation = Pick<Operation, "name" | "writes" | "readScopeSuffices">;
+/** What the check needs of an operation: its name, for the message, whether it writes, and the two
+ * exceptions — one that writes and takes a credential that may only read (#3638), and one that writes
+ * nothing and refuses it, with the reason (#3678). */
+export type ScopedOperation = Pick<Operation, "name" | "writes" | "readScopeSuffices" | "needsWriteScope">;
 
 /**
  * Refuse a token whose scope does not cover this operation.
@@ -56,10 +57,12 @@ export function assertOperationScope(
   operation: ScopedOperation,
   place: string = LOCAL_ACCESS_PLACE
 ): void {
-  if (!operation.writes || operation.readScopeSuffices || scopeAllowsWrite(scope)) return;
-  const required = scopeRequiredForWrites(operation.writes);
+  if (scopeAllowsWrite(scope)) return;
+  const refused = operation.needsWriteScope !== undefined || (operation.writes && !operation.readScopeSuffices);
+  if (!refused) return;
+  const required = scopeRequiredForWrites(true);
   throw forbidden(
-    `\`${operation.name}\` writes, and this token is \`${scope}\`. It needs a token with the \`${required}\` scope — mint one in ${place}.`,
+    `\`${operation.name}\` ${operation.needsWriteScope ?? "writes"}, and this token is \`${scope}\`. It needs a token with the \`${required}\` scope — mint one in ${place}.`,
     ASSISTANT_TOKEN_SCOPES
   );
 }

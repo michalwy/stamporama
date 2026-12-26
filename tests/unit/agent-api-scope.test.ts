@@ -104,6 +104,14 @@ describe("scope enforcement against an operation", () => {
     assert.equal(refusal("read", { name: "send_feedback", writes: true, readScopeSuffices: true }), null);
   });
 
+  it("refuses a read token on a reading operation that says why it is not for one, and says why (#3678)", () => {
+    const key = { name: "get_key", writes: false, needsWriteScope: "gives somebody's key" };
+    const error = refusal("read", key);
+    assert.equal(error?.code, "forbidden");
+    assert.match(error?.message ?? "", /^`get_key` gives somebody's key, and this token is `read`\. .*`read_write`/);
+    assert.equal(refusal("read_write", key), null);
+  });
+
   it("accepts a read_write token on either", () => {
     assert.equal(refusal("read_write", reading), null);
     assert.equal(refusal("read_write", writing), null);

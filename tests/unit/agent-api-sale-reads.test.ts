@@ -2,11 +2,13 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { isApiError } from "../../src/lib/agent-api/errors";
 import { resolveSeller } from "../../src/lib/agent-api/purchase-reads";
+import type { ShareAddress, ShareAddressRefusal } from "../../src/lib/share-address";
 import {
   AGENT_SALE_STATUSES,
   buyer,
   parseCopyRefs,
   parseSalePrice,
+  buyerChoiceLink,
   buyerLinkState,
   saleFollowUp,
   saleRecord,
@@ -419,5 +421,71 @@ describe("a sale's follow-up state (#2982)", () => {
     assert.equal(followUp.shipping.service, null);
     assert.equal(followUp.shipping.trackingCode, null);
     assert.equal(followUp.buyerRating, null);
+  });
+});
+
+describe("the address of the buyer's copy-choice link (#3678)", () => {
+  const NOW = new Date("2026-12-26T12:00:00.000Z");
+  const TOKEN = "stmps_the-buyers-key";
+  const share = {
+    createdAt: "2026-12-20T08:00:00.000Z",
+    expiresAt: "2026-12-28T20:00:00.000Z" as string | null,
+    lastUsedAt: null,
+    language: "de" as string | null,
+    choiceLockedAt: null as string | null,
+    choiceConfirmedAt: null as string | null,
+    address: { readable: true, token: TOKEN } as ShareAddress,
+  };
+  const sale = { id: "sale-1", saleNo: 12, status: "paid" };
+  const give = (of: Partial<typeof sale>, link: typeof share | null, origin: string | null = "https://stamps.example") =>
+    buyerChoiceLink({ ...sale, ...of }, link, origin, NOW);
+
+  it("is given with its expiry and language while the buyer can still choose", () => {
+    for (const status of ["ordered", "paid"]) {
+      assert.deepEqual(give({ status }, share), {
+        saleId: "sale-1",
+        saleNo: 12,
+        url: `https://stamps.example/s/${TOKEN}`,
+        expiresAt: "2026-12-28T20:00:00.000Z",
+        language: "de",
+      });
+    }
+    const open = give({}, { ...share, expiresAt: null, language: null });
+    assert.deepEqual([open.expiresAt, open.language], [null, null]);
+  });
+
+  it("is a bare path where the installation does not know its own address", () => {
+    assert.equal(give({}, share, null).url, `/s/${TOKEN}`);
+  });
+
+  it("is refused otherwise, each time with its own reason and never with the address", () => {
+    const locked = { ...share, choiceLockedAt: "2026-12-25T10:00:00.000Z" };
+    const unreadable = (reason: ShareAddressRefusal) => ({ ...share, address: { readable: false, reason } as ShareAddress });
+    const cases: [string, () => unknown, RegExp][] = [
+      ["never made", () => give({}, null), /has no copy-choice link/],
+      ["locked", () => give({}, locked), /collector has locked/],
+      ["confirmed", () => give({}, { ...locked, choiceConfirmedAt: "2026-12-25T10:00:00.000Z" }), /buyer has confirmed/],
+      ["expired", () => give({}, { ...share, expiresAt: NOW.toISOString() }), /has expired/],
+      ["packed", () => give({ status: "packed" }, share), /already packed/],
+      ["sent", () => give({ status: "sent" }, share), /already been sent/],
+      ["received", () => give({ status: "received" }, share), /already been sent/],
+      ["cancelled", () => give({ status: "cancelled" }, share), /is cancelled/],
+      ["made before addresses were kept", () => give({}, unreadable("legacy")), /before Stamporama kept a copy/],
+      ["sealed with another key", () => give({}, unreadable("unreadable")), /has changed since/],
+      ["made without a key", () => give({}, unreadable("unconfigured")), /set the key first/],
+    ];
+    for (const [name, call, reason] of cases) {
+      assert.throws(
+        call,
+        (error: unknown) => {
+          assert.ok(isApiError(error), name);
+          assert.equal(error.code, "invalid_request", name);
+          assert.match(error.message, reason, name);
+          assert.ok(!JSON.stringify(error.toBody()).includes(TOKEN), name);
+          return true;
+        },
+        name
+      );
+    }
   });
 });

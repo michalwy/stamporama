@@ -10,7 +10,6 @@ import {
   LabelWithError,
 } from "@/app/dialog-shell";
 import type { SaleShareState } from "@/lib/sales/sale-core";
-import type { ShareAddressRefusal } from "@/lib/share-address";
 import {
   createSaleShareLinkAction,
   revokeSaleShareLinkAction,
@@ -30,7 +29,7 @@ import { ShareLinkVisitsLine } from "@/app/c/[collectionSlug]/shared/share-link-
 import { languageLabel, normalizeLanguage } from "@/lib/languages";
 import { hasSaleShareLabels, SALE_SHARE_LANGUAGES } from "@/lib/sale-share-labels";
 import { renderBuyerInvitation, type BuyerInvitationTemplates } from "@/lib/buyer-invitation-rules";
-import { defaultSaleShareExpiry } from "@/lib/sale-share-rules";
+import { defaultSaleShareExpiry, SALE_SHARE_UNREADABLE_MESSAGE } from "@/lib/sale-share-rules";
 import type { ColnectMessageTarget } from "@/lib/colnect-buyer-message-rules";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { useAssistantPresence } from "../../offers/assistant-handoff";
@@ -217,18 +216,6 @@ const META: React.CSSProperties = {
   fontSize: "0.8125rem",
   color: "var(--color-text-muted)",
   margin: 0,
-};
-
-/** Why an existing link cannot be shown — each sentence ending in the step that follows from it,
- *  because *generate a new one* is right for two of these three and wrong for the third, where it
- *  would break the buyer's address and change nothing else. */
-const UNREADABLE_MESSAGE: Record<ShareAddressRefusal, string> = {
-  legacy:
-    "This link was generated before Stamporama kept a copy it could show you, so its address is gone from here. The buyer's copy still works. Generate a new link to see the address — the old one stops working.",
-  unreadable:
-    "This link cannot be opened with the key this install is running now, which has changed since the link was generated. The buyer's copy still works. Generate a new link to see the address — the old one stops working.",
-  unconfigured:
-    "This link cannot be shown because this install has no STAMPORAMA_SECRET_KEY set, so there is nothing to unlock it with. The buyer's copy still works, and a new link would be just as unreadable — set the key first.",
 };
 
 export function SaleShareDialog({
@@ -487,7 +474,7 @@ export function SaleShareDialog({
                   </p>
                 )}
                 <BuyerMessageHandoffNode message={buyerMessage} />
-                {unreadable && <p style={UNREADABLE}>{UNREADABLE_MESSAGE[unreadable]}</p>}
+                {unreadable && <p style={UNREADABLE}>{SALE_SHARE_UNREADABLE_MESSAGE[unreadable]}</p>}
                 <ShareLinkVisitsLine
                   collectionId={collectionId}
                   kind="sale"

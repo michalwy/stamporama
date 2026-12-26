@@ -1,6 +1,7 @@
 import { SALE_STATUS_ORDER, type SaleStatus } from "./sale-status";
 import { saleShareLabelLanguage, saleShareLabels } from "./sale-share-labels";
 import { formatItemNo } from "./item-number";
+import type { ShareAddressRefusal } from "./share-address";
 
 // **What the buyer's link is allowed to do** (#699; ADR-0013 §7) — the pure half, with no database
 // and no `server-only`, so the rules can be reasoned about and tested on their own.
@@ -252,3 +253,16 @@ export const SALE_CHOICE_HINT = saleShareLabels("en").hint;
 /** What a line the buyer has already answered says. The picture is still the statement; this is the
  *  word beside it. */
 export const SALE_CHOICE_PICKED_LABEL = saleShareLabels("en").picked;
+
+/** Why an existing link cannot be shown — each sentence ending in the step that follows from it,
+ *  because *generate a new one* is right for two of these three and wrong for the third, where it
+ *  would break the buyer's address and change nothing else. Said by the *Ask the buyer* dialog and by
+ *  `get_buyer_choice_link` (#3678), in the same words. */
+export const SALE_SHARE_UNREADABLE_MESSAGE: Record<ShareAddressRefusal, string> = {
+  legacy:
+    "This link was generated before Stamporama kept a copy it could show you, so its address is gone from here. The buyer's copy still works. Generate a new link to see the address — the old one stops working.",
+  unreadable:
+    "This link cannot be opened with the key this install is running now, which has changed since the link was generated. The buyer's copy still works. Generate a new link to see the address — the old one stops working.",
+  unconfigured:
+    "This link cannot be shown because this install has no STAMPORAMA_SECRET_KEY set, so there is nothing to unlock it with. The buyer's copy still works, and a new link would be just as unreadable — set the key first.",
+};

@@ -1465,6 +1465,19 @@ describe("the agent API's operation modules (#1949)", () => {
     }
   });
 
+  it("read the buyer's link with its address from one module, for one operation (#3678)", () => {
+    // `get_sale` reads the link through the sale's own detail and names its fields; the address is
+    // `get_buyer_choice_link`'s alone, which a `read` token is refused.
+    const readers = operationModules().filter((file) =>
+      importedBindings(file).some(({ name }) => name === "readSaleShareLink" || name === "readShareAddress")
+    );
+    assert.deepEqual(readers.map((file) => path.relative(ROOT, file)), ["src/lib/agent-api/operations/sales.ts"]);
+    const source = readFileSync(salesModule, "utf8");
+    assert.equal([...source.matchAll(/readSaleShareLink\(/g)].length, 1);
+    assert.equal([...source.matchAll(/buyerChoiceLink\(/g)].length, 1);
+    assert.equal([...source.matchAll(/needsWriteScope:/g)].length, 1);
+  });
+
   it("record a sale only with the to-review marker, in the write's own transaction", () => {
     const body = exportedFunctionBody(domain, "recordSaleLinesThroughApi");
     const marks = [...body.matchAll(/markSaleWrittenByApi\(tx,/g)].length;

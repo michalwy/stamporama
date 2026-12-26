@@ -163,6 +163,7 @@ describe("agent API OpenAPI document", () => {
     assert.deepEqual(schema.required, ["copyId"]);
     assert.equal(obj(post.requestBody).required, true);
     assert.equal(post["x-stamporama-writes"], true);
+    assert.equal("x-stamporama-needs-write-scope" in post, false);
   });
 
   it("marks a path parameter required whatever the declaration said", () => {

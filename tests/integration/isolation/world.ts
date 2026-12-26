@@ -13,6 +13,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Client } from "pg";
 import sharp from "sharp";
+import { sealShareToken } from "../../../src/lib/share-address";
 import { INSTALLATION_TABLES } from "../../fixtures/table-isolation";
 
 type Cell = string | number | boolean | null | Date | Buffer | readonly string[] | { readonly json: unknown };
@@ -463,7 +464,8 @@ export function rowsOf(world: World): Record<string, Row> {
     sale_supply_line: { quantity: 1 },
     sale_supply_use: { quantity: 1, batchId: id("purchase_supply_line"), lineId: id("sale_supply_line") },
     sale_attachment: { ...file, contentType: "image/jpeg", storageKey: `${id("collection")}/sale.jpg`, fileName: `${mark}.jpg` },
-    sale_share_token: { tokenHash: secret("sale") },
+    // Sealed too, so that the seller's own reads can show the address (#3678).
+    sale_share_token: { tokenHash: secret("sale"), tokenSealed: sealShareToken(`stmps_${mark}`) },
     buyer_invitation_template: { language: "en" },
     platform_proposal_message: { platformId: id("platform.plain"), language: "en" },
     platform_category_lesson: { platformId: id("platform.allegro") },
