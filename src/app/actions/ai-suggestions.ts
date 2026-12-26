@@ -35,6 +35,8 @@ import {
   saveAiApiKey,
   updateAiSuggestionSettings,
 } from "@/lib/ai-suggestions/settings";
+import { countUse } from "@/lib/platform/use-count";
+import { used } from "@/lib/platform/use-events";
 
 // Settings → AI suggestions (#3180; ADR-0089). Every action answers with the page's fresh status —
 // never with the key, which only ever travels the other way — or with a message to show.
@@ -129,6 +131,7 @@ export async function proposeConditionTraitsAction(collectionId: string): Promis
   const session = await getSession();
   try {
     const result = await proposeConditionTraits(session.user.id, collectionId);
+    if (result.ok) countUse(collectionId, used("ai_help_used", { kind: "condition_traits_proposed" }));
     return result.ok ? { status: "success", proposals: result.proposals } : { status: "error", message: result.message };
   } catch (err) {
     return failure(err, "The proposal could not be made.");
@@ -156,6 +159,7 @@ export async function startCatalogueFillAction(collectionId: string, model: stri
   try {
     const started = await startCatalogueFill(session.user.id, collectionId, { model });
     const fill = await getCatalogueFillStatus(session.user.id, collectionId);
+    if (started.ok) countUse(collectionId, used("ai_help_used", { kind: "catalogue_filled" }));
     return started.ok
       ? {
           status: "success",
@@ -266,6 +270,7 @@ export async function startCompareRunAction(collectionId: string, model: string,
   try {
     const started = await startCompareRun(session.user.id, collectionId, { model, tiles });
     const compare = await getCompareStatus(session.user.id, collectionId);
+    if (started.ok) countUse(collectionId, used("ai_help_used", { kind: "models_compared" }));
     return started.ok
       ? {
           status: "success",
@@ -300,6 +305,7 @@ export async function startNoHurrySuggestionsAction(
   const session = await getSession();
   try {
     const started = await startNoHurrySuggestions(session.user.id, collectionId, tileIds);
+    if (started.ok) countUse(collectionId, used("ai_help_used", { kind: "stamps_identified" }));
     return started.ok
       ? {
           status: "success",

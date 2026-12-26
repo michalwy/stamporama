@@ -35,6 +35,8 @@ import { isChecklistKind, type ChecklistKind } from "@/lib/checklist-kind";
 import { readIncludeSpecialised } from "@/lib/specialised-checklists-preference";
 import { getIssueListItem } from "@/lib/shell/issue-reads";
 import type { IssueListItem } from "@/lib/issues";
+import { countUse } from "@/lib/platform/use-count";
+import { used } from "@/lib/platform/use-events";
 
 // Server actions for the checklists editors: an issue's own (#531), scoped to that issue — ADR-0020
 // §7's rule, and the reason those take no anchor the calling screen has already answered — and the
@@ -210,6 +212,7 @@ export async function createChecklistAction(
       translations,
       kind,
     });
+    countUse(collectionId, used("checklist_created"));
     return { status: "success", checklistId };
   } catch (err) {
     return {
@@ -397,6 +400,7 @@ export async function createSpanningChecklistAction(
       translations,
       kind,
     });
+    countUse(collectionId, used("checklist_created"));
     return { status: "success", checklistId };
   } catch (err) {
     return {

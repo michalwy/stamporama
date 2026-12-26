@@ -127,6 +127,7 @@ import {
   type OperationContext,
   type OperationView,
   type ParameterSpec,
+  type ParsedParams,
 } from "./types";
 import { validateViews, type McpView } from "./views";
 
@@ -368,6 +369,9 @@ export interface McpDispatchOptions {
    * would be a second thing to keep right.
    */
   readonly assertScope: (operation: ScopedOperation) => void;
+  /** Told of each tool that did its work: the operation, the collection it acted on, its answer and what it was
+   *  called with. Counts the use of features (#3685); it must not throw. */
+  readonly onDone?: (operation: Operation, collectionId: string, result: unknown, params: ParsedParams) => void;
   /**
    * The views this endpoint offers as `ui://` resources (#3237, ADR-0091). Passed in, as the
    * operations are, so the built documents stay out of this module and a test can serve its own.
@@ -785,7 +789,9 @@ export async function callOperationTool(
       query: raw.query,
       body: operation.method === "GET" ? undefined : raw.body,
     });
-    return toolResult(await operation.handler(context, params), operation);
+    const result = await operation.handler(context, params);
+    options.onDone?.(operation, context.collectionId, result, params);
+    return toolResult(result, operation);
   } catch (error) {
     if (isApiError(error)) return toolError(error.toBody(), error.message);
     throw error;

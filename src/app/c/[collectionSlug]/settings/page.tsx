@@ -54,6 +54,7 @@ import { describeScanSheetTtl } from "@/lib/scan-sheet-cleanup-rules";
 import { instanceScanSheetTtlMs } from "@/lib/scan-sheet-retention";
 import { describeDepartedCopyPhotoTtl } from "@/lib/departed-copy-photo-rules";
 import { instanceDepartedCopyPhotoTtlMs } from "@/lib/departed-copy-photo-retention";
+import { installationCountsUse } from "@/lib/platform/use-count";
 import { SettingsScreen } from "./settings-screen";
 import { Screen } from "@/app/screen";
 
@@ -191,6 +192,7 @@ export default async function SettingsPage({ params, searchParams }: SettingsPag
           baseCurrency={collection.baseCurrency}
           defaultLanguage={collection.defaultLanguage}
           homeMarket={collection.homeMarket}
+          countUse={installationCountsUse() ? collection.countUse : null}
           bidFloorPercent={collection.bidFloorPercent}
           bidCeilingPercent={collection.bidCeilingPercent}
           bidFallbackPercent={collection.bidFallbackPercent}

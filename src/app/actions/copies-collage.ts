@@ -14,6 +14,8 @@ import {
 import { normalizeCollagePackaging } from "@/lib/copies-collage-rules";
 import { parseOfferPhotoConfigInput, readPhotoConfigFields } from "@/lib/offer-photo-config";
 import { logError } from "@/lib/platform/server-log";
+import { countUse } from "@/lib/platform/use-count";
+import { used } from "@/lib/platform/use-events";
 
 // The one-off collage of ticked copies (#2052). A refusal the collector can act on — no template, no
 // platform — comes back as a message; anything else is reported as a failure to make it.
@@ -60,15 +62,14 @@ export async function makeCopiesCollageAction(
   const itemIds = formData.getAll("itemId").filter((v): v is string => typeof v === "string" && v !== "");
   if (itemIds.length === 0) return { status: "error", message: "Tick the copies to make a collage of." };
   try {
-    return {
-      status: "success",
-      result: await makeCopiesCollage(session.user.id, collectionId, {
-        itemIds,
-        platformId: str("platformId"),
-        packaging: normalizeCollagePackaging(str("packaging")),
-        config: parsed.value,
-      }),
-    };
+    const result = await makeCopiesCollage(session.user.id, collectionId, {
+      itemIds,
+      platformId: str("platformId"),
+      packaging: normalizeCollagePackaging(str("packaging")),
+      config: parsed.value,
+    });
+    countUse(collectionId, used("collage_made"));
+    return { status: "success", result };
   } catch (err) {
     return failure(err, "Failed to make the collage.");
   }

@@ -24,6 +24,8 @@ import {
   type SettleResult,
 } from "@/lib/replacements";
 import type { ReplacementSide } from "@/lib/replacement-rules";
+import { countUse } from "@/lib/platform/use-count";
+import { used } from "@/lib/platform/use-events";
 
 // Server actions for replacement pairs (#1936, ADR-0070). Thin wrappers over `replacements.ts`,
 // which holds every rule.
@@ -80,6 +82,7 @@ export async function recordReplacementAction(
   const session = await getSession();
   try {
     await recordReplacement(session.user.id, collectionId, input);
+    countUse(collectionId, used("replacement_recorded"));
     return { status: "success" };
   } catch (e) {
     return failure(e, "The replacement could not be recorded.");

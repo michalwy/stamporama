@@ -65,6 +65,8 @@ import {
   type CertificateVerdict,
   type CopyCertificateDetails,
 } from "@/lib/certificate-details";
+import { countUse } from "@/lib/platform/use-count";
+import { used } from "@/lib/platform/use-events";
 
 export type ItemActionState =
   | { status: "idle" }
@@ -403,6 +405,7 @@ export async function createItemAction(
       ...data,
       candidateStampIds: parseCandidateStampIds(formData),
     });
+    countUse(collectionId, used("copies_added", { how_many: 1 }));
     if (changeSet) {
       await applyPhotoChangeSet(session.user.id, collectionId, item.id, changeSet);
     }
@@ -463,6 +466,7 @@ export async function createItemForOfferAction(
   const changeSet = parsePhotoChangeSet(formData);
   try {
     const created = await createItem(session.user.id, collectionId, data);
+    countUse(collectionId, used("copies_added", { how_many: 1 }));
     if (changeSet) {
       await applyPhotoChangeSet(session.user.id, collectionId, created.id, changeSet);
     }

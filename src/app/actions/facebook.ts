@@ -42,6 +42,8 @@ import { createFacebookPostPreviewToken, revokeFacebookPostPreviewToken } from "
 import { patchOffer } from "@/lib/offers/update";
 import { withdrawPhonePostLots } from "@/lib/phone-post-close";
 import { assertCollectionOwner } from "@/lib/collection-owner";
+import { countUse } from "@/lib/platform/use-count";
+import { used } from "@/lib/platform/use-events";
 
 // Settings → Facebook (#1543; ADR-0061): the groups under the Facebook platform. The platform's own
 // settings are `platforms.ts`' (#1955).
@@ -165,6 +167,7 @@ export async function createFacebookPostAction(
   try {
     const { postId, postNo } = await createFacebookPost(session.user.id, collectionId, offerIds, title);
     kickOfferPhotoWorker(); // a captioned post's lot photos were queued (#1861)
+    countUse(collectionId, used("facebook_post_created"));
     return { status: "success", postId, postNo };
   } catch (err) {
     return failure(err, "Failed to put the offers into one post.");
@@ -179,6 +182,7 @@ export async function createEmptyFacebookPostAction(
   const session = await getSession();
   try {
     const { postId, postNo } = await createEmptyFacebookPost(session.user.id, collectionId, values);
+    countUse(collectionId, used("facebook_post_created"));
     return { status: "success", postId, postNo };
   } catch (err) {
     return failure(err, "Failed to make the post.");
@@ -411,6 +415,7 @@ export async function createFacebookPostPreviewLinkAction(
   const session = await getSession();
   try {
     const { token } = await createFacebookPostPreviewToken(session.user.id, collectionId, postId);
+    countUse(collectionId, used("link_created", { kind: "facebook_post" }));
     return { status: "success", token };
   } catch (err) {
     return failure(err, "Failed to create the link. Please try again.");

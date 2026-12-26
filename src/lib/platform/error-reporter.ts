@@ -1,6 +1,7 @@
 import type { ErrorFacts } from "./error-text";
+import type { UsedFeature, UseSurface } from "./use-events";
 
-// Who reports the errors of this process (#3674; ADR-0102). `telemetry.ts` sets it where the installation asks for
+// Who reports the errors of this process (#3674; ADR-0102) and the use of its features (#3685; ADR-0103). `telemetry.ts` sets it where the installation asks for
 // reports; without that every function here does nothing. Apart from it, so that the log, which every module
 // may use, and a page's bundle do not bring along how a report is sent.
 
@@ -15,6 +16,9 @@ export interface Reporter {
   readonly error: (error: unknown, place: ErrorPlace) => void;
   /** An error of somebody's browser, as `browser-error-rules.ts` reads it. */
   readonly browserError: (facts: ErrorFacts, place: ErrorPlace) => void;
+  /** One use of a feature in a collection, which is told under a pseudonym. Absent where the installation does
+   *  not count use. Whether this collection is counted is for the caller to know (`use-count.ts`). */
+  readonly use?: (collectionId: string, used: UsedFeature, surface: UseSurface) => void;
   /** Resolves when nothing is on its way, or after `withinMs`. Never rejects. */
   readonly sent: (withinMs: number) => Promise<void>;
 }

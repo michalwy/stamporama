@@ -225,6 +225,7 @@
   "src/app/actions/collections.ts#createCollectionAction": ["_prev: { message: string; status: \"error\" } | { status: \"idle\" }","formData: Form{baseCurrency, name, seedDemoData}"],
   "src/app/actions/collections.ts#updateCollectionBidPercentsAction": ["collectionId: string","patch: { bidCeilingPercent?: number; bidFallbackPercent?: number; bidFloorPercent?: number }"],
   "src/app/actions/collections.ts#updateCollectionClosedOfferPhotoTtlAction": ["collectionId: string","setting: null | string"],
+  "src/app/actions/collections.ts#updateCollectionCountUseAction": ["collectionId: string","countUse: boolean"],
   "src/app/actions/collections.ts#updateCollectionDefaultLanguageAction": ["collectionId: string","language: string"],
   "src/app/actions/collections.ts#updateCollectionDepartedCopyPhotoTtlAction": ["collectionId: string","setting: null | string"],
   "src/app/actions/collections.ts#updateCollectionHomeMarketAction": ["collectionId: string","market: string"],

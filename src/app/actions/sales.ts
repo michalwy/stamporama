@@ -75,6 +75,8 @@ import {
   type SaleShippingRaw,
 } from "@/lib/sale-header-input";
 import { assertCollectionOwner } from "@/lib/collection-owner";
+import { countUse } from "@/lib/platform/use-count";
+import { used } from "@/lib/platform/use-events";
 
 export type { SaleHeaderRaw, SaleShippingRaw };
 
@@ -137,6 +139,7 @@ export async function createSaleAction(
       commission: header.commission,
       shipping: header.shipping,
     }, offerCurrency ? { offerCurrency } : {});
+    countUse(collectionId, used("sale_created"));
     return { status: "success", id };
   } catch (e) {
     return fail(e, "Failed to start this sale. Please try again.");
@@ -154,6 +157,7 @@ export async function sellOfferFromPhoneAction(
   try {
     const today = new Date().toISOString().slice(0, 10);
     const result = await sellPhoneOffer(session.user.id, collectionId, offerId, input, today);
+    if (result.ok) countUse(collectionId, used("sale_created"));
     return result.ok ? { status: "success", id: result.saleId } : { status: "error", message: result.message };
   } catch (e) {
     return fail(e, "Failed to record this sale. Please try again.");
@@ -171,7 +175,9 @@ export async function sellPhonePostLotsAction(
   const session = await getSession();
   try {
     const today = new Date().toISOString().slice(0, 10);
-    return await sellPhonePostLots(session.user.id, collectionId, postId, offerIds, input, today);
+    const result = await sellPhonePostLots(session.user.id, collectionId, postId, offerIds, input, today);
+    if (result.ok && result.created) countUse(collectionId, used("sale_created"));
+    return result;
   } catch (e) {
     return { ok: false, message: fail(e, "Failed to record this sale. Please try again.").message };
   }
@@ -816,6 +822,7 @@ export async function createSaleShareLinkAction(
       expiresAt: expiry.value,
       language,
     });
+    countUse(collectionId, used("link_created", { kind: "sale" }));
     return { status: "success", token };
   } catch (e) {
     return fail(e, "Failed to create the link. Please try again.");

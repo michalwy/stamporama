@@ -155,6 +155,19 @@ A route of `src/app/api` that caught an error it does not know returns `routeErr
 - A file goes through `missingFileAsNotFound` (`src/lib/storage/missing-file.ts`) first: one that is missing is
   not there, and a storage that failed is a fault.
 
+## Counts of use
+
+ADR-0103 (#3685). Only with `STAMPORAMA_TELEMETRY=all`, and only of a collection that has not switched it off.
+
+- **A new feature brings its event, or the reason for having none.** The event is a line of `USE_EVENTS`
+  (`src/lib/platform/use-events.ts`), counted with `countUse(collectionId, used("…"))` where a server action has kept its
+  work, or by a line of `OPERATION_USES` for an agent operation. The reason is a line of
+  `tests/fixtures/uncounted-use.json`. Two tests fail on a feature that has neither.
+- **Beside an event stand only words of its list**, never a name, an address, a title, an amount or an identifier. A
+  new kind of word there is a decision of the owner's, not of a task. The issue of a feature names its event.
+- **Never count what the browser extension or somebody with a link does**: neither was told that it is counted.
+- `countUse` is not awaited and never throws. It is for the server alone.
+
 ## Module boundaries
 
 `tests/unit/module-boundary.test.ts` (#3299, ADR-0092) reads the runtime import graph of `src/`

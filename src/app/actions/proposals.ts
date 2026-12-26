@@ -22,6 +22,8 @@ import { makePhonePostProposal } from "@/lib/phone-post-proposal";
 import { createProposalShareToken, revokeProposalShareToken, setProposalLanguage } from "@/lib/proposal-handout";
 import { swapProposalLotCopy } from "@/lib/listed-elsewhere";
 import { parseProposalLotPacking, type ProposalDeletion, type ProposalMove } from "@/lib/proposal-rules";
+import { countUse } from "@/lib/platform/use-count";
+import { used } from "@/lib/platform/use-events";
 
 // Proposals (#2287; ADR-0075). Every action reports a message rather than throwing: a refusal — a
 // closed proposal, an offer not on Direct — is the collector's to read.
@@ -44,7 +46,9 @@ export async function createProposalAction(
 ): Promise<{ status: "success"; proposalId: string; proposalNo: number } | { status: "error"; message: string }> {
   const session = await getSession();
   try {
-    return { status: "success", ...(await createProposal(session.user.id, collectionId, contactId)) };
+    const made = await createProposal(session.user.id, collectionId, contactId);
+    countUse(collectionId, used("proposal_created"));
+    return { status: "success", ...made };
   } catch (err) {
     return failure(err, "Failed to make the proposal.");
   }
@@ -58,7 +62,9 @@ export async function createProposalFromPostAction(
 ): Promise<{ status: "success"; proposalId: string; proposalNo: number } | { status: "error"; message: string }> {
   const session = await getSession();
   try {
-    return { status: "success", ...(await createProposalFromPost(session.user.id, collectionId, postId, contactId)) };
+    const made = await createProposalFromPost(session.user.id, collectionId, postId, contactId);
+    countUse(collectionId, used("proposal_created"));
+    return { status: "success", ...made };
   } catch (err) {
     return failure(err, "Failed to make the proposal.");
   }
@@ -73,7 +79,9 @@ export async function makePhonePostProposalAction(
 ): Promise<{ status: "success"; proposalId: string; proposalNo: number } | { status: "error"; message: string }> {
   const session = await getSession();
   try {
-    return { status: "success", ...(await makePhonePostProposal(session.user.id, collectionId, postId, contact)) };
+    const made = await makePhonePostProposal(session.user.id, collectionId, postId, contact);
+    countUse(collectionId, used("proposal_created"));
+    return { status: "success", ...made };
   } catch (err) {
     return failure(err, "Failed to make the proposal.");
   }
@@ -178,7 +186,9 @@ export async function convertProposalToSaleAction(
 ): Promise<({ status: "success" } & ProposalSaleResult) | { status: "error"; message: string }> {
   const session = await getSession();
   try {
-    return { status: "success", ...(await convertProposalToSale(session.user.id, collectionId, proposalId, input)) };
+    const made = await convertProposalToSale(session.user.id, collectionId, proposalId, input);
+    countUse(collectionId, used("sale_created"));
+    return { status: "success", ...made };
   } catch (err) {
     return failure(err, "Failed to turn the proposal into a sale.");
   }
@@ -212,6 +222,7 @@ export async function createProposalShareLinkAction(
   const session = await getSession();
   try {
     const { token } = await createProposalShareToken(session.user.id, collectionId, proposalId);
+    countUse(collectionId, used("link_created", { kind: "proposal" }));
     return { status: "success", token };
   } catch (err) {
     return failure(err, "Failed to create the link. Please try again.");

@@ -421,6 +421,20 @@ auction house or platform has no [market](contacts.md#market) set counts as sold
 so nothing changes until you start telling Stamporama where results come from. See
 [Markets — which results count](#markets--which-results-count).
 
+## Counting of use
+
+Whoever runs your Stamporama can have it count which features are used, to learn what is worth working
+on. Only then does **Settings → Collection** carry a **Counting of use** switch. It starts **on**; switch it
+**off** and nothing done in this collection is counted from that moment.
+
+A count says what was done and roughly how much, such as *offers were prepared, 6 to 20 of them*, and
+whether you did it in the app or an assistant did it for you. It never holds a name, a title, a price or
+anything else you typed, and the collection stands in it under a code instead of its name. The code is
+the same each time, so the counts of one collection can be told from another's.
+
+The switch is for one collection. It does not cover reports of errors, or counts that belong to no
+collection.
+
 ## Organizing collecting areas
 
 Areas are managed on the **Areas** screen, in the sidebar's **Catalog** section, where they form a tree: an area can have sub-areas nested underneath it. Two options control how that tree behaves. (Areas used to live under Settings, and then in the **Collection** section; the screen's address never changed with the second move, and the old Settings address still works and takes you to the screen.)

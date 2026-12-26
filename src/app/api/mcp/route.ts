@@ -17,6 +17,8 @@ import {
 import { REPORTER_OPERATIONS, operationsForMcpCaller } from "@/lib/agent-api/admin-registry";
 import { MCP_VIEWS } from "@/lib/agent-api/view-registry";
 import { getAppVersion } from "@/lib/version";
+import { usesOf } from "@/lib/agent-api/operation-uses";
+import { countUse } from "@/lib/platform/use-count";
 import { credentialCalls } from "@/lib/credential-rate-limit";
 import { MCP_LIMIT } from "@/lib/endpoint-rate-limits";
 import { logWord } from "@/lib/platform/error-text";
@@ -182,6 +184,9 @@ export async function POST(request: NextRequest): Promise<NextResponse | Respons
       // is deliberately in that file rather than here: the request it has to make needs a real
       // offer and a real platform, which is that suite's fixture and not this one's.
       assertScope: (operation) => assertAgentApiScope(caller, operation),
+      onDone: (operation, collectionId, result, params) => {
+        for (const use of usesOf(operation.name, result, params)) countUse(collectionId, use, "mcp");
+      },
     }, headers);
 
     // A notification gets no reply at all, which is what the specification asks for and what

@@ -123,6 +123,8 @@ interface SettingsScreenProps {
   defaultLanguage: string;
   /** The collection's home market (#1634). */
   homeMarket: string;
+  /** Whether the use of features is counted here (#3685), or null where the installation counts none. */
+  countUse: boolean | null;
   collectionSlug: string;
   initialAreas: CollectionAreaData[];
   /** Listing languages in use across the collection's platforms (#293); drives the per-language
@@ -776,6 +778,7 @@ function SettingsEntryBody({
   baseCurrency,
   defaultLanguage,
   homeMarket,
+  countUse,
   collectionSlug,
   initialAreas,
   titleLanguages,
@@ -841,6 +844,7 @@ function SettingsEntryBody({
           baseCurrency={baseCurrency}
           defaultLanguage={defaultLanguage}
           homeMarket={homeMarket}
+          countUse={countUse}
         />
       );
     case "storage":

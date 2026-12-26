@@ -61,4 +61,4 @@ There is no queue: a report is worth less than what it would cost to keep.
   no source maps are published.
 - A place that nobody can read because the message was changed after the error was made is left out.
 - An error that stops the process before the settings are read, such as a wrong sign-in setting, is in the log only.
-- Counting how the app is used is not part of this.
+- Counting how the app is used is not part of this; ADR-0103 has it.

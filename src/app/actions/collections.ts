@@ -9,6 +9,9 @@ import { GRANT_COOKIE, GRANT_REFUSALS } from "@/lib/auth-grant-rules";
 import { externalProvider } from "@/lib/auth-source";
 import { createCollection } from "@/lib/shell/collection-setup";
 import { createGrantedCollection } from "@/lib/shell/granted-collection";
+import { setCollectionCountUse } from "@/lib/shell/count-use-setting";
+import { countUse } from "@/lib/platform/use-count";
+import { used } from "@/lib/platform/use-events";
 import { setCollectionBidPercents, type BidPercentPatch } from "@/lib/auctions/bid-percent-settings";
 import { setCollectionClosedOfferPhotoTtl } from "@/lib/offers/closed-offer-photo-ttl-setting";
 import { setCollectionDefaultLanguage } from "@/lib/catalog/default-language-setting";
@@ -55,15 +58,15 @@ export async function createCollectionAction(
 
   const seedDemo = formData.get("seedDemoData") === "on";
 
-  let slug: string;
+  let made: { id: string; slug: string };
   try {
     if (provider && grant) {
       const created = await createGrantedCollection(provider, session.user.id, grant, { name, baseCurrency, seedDemo });
       if (!created.ok) return { status: "error", message: GRANT_REFUSALS[created.reason] };
       (await cookies()).delete(GRANT_COOKIE);
-      slug = created.collection.slug;
+      made = created.collection;
     } else {
-      slug = (await createCollection(session.user.id, name, baseCurrency, { seedDemo })).slug;
+      made = await createCollection(session.user.id, name, baseCurrency, { seedDemo });
     }
   } catch {
     return {
@@ -72,7 +75,8 @@ export async function createCollectionAction(
     };
   }
 
-  redirect(`/c/${slug}`);
+  countUse(made.id, used("collection_created"));
+  redirect(`/c/${made.slug}`);
 }
 
 export type DefaultLanguageState =
@@ -118,6 +122,20 @@ export async function updateCollectionHomeMarketAction(
       status: "error",
       message: e instanceof Error ? e.message : "Failed to save the home market.",
     };
+  }
+}
+
+export type CountUseState = { status: "success" } | { status: "error"; message: string };
+
+/** Switch the counting of use on or off for this collection (#3685) from Settings → Collection. */
+export async function updateCollectionCountUseAction(collectionId: string, countUse: boolean): Promise<CountUseState> {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session) redirect(await signInPath());
+  try {
+    await setCollectionCountUse(session.user.id, collectionId, countUse);
+    return { status: "success" };
+  } catch (e) {
+    return { status: "error", message: e instanceof Error ? e.message : "Failed to save the switch." };
   }
 }
 

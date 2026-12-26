@@ -65,6 +65,8 @@ import {
   type UmbrellaPricesAnswer,
   type UmbrellaPricesQuestionState,
 } from "@/lib/umbrella-prices-question";
+import { countUse } from "@/lib/platform/use-count";
+import { used } from "@/lib/platform/use-events";
 
 export async function getChecklistPriceDetailsAction(
   collectionId: string,
@@ -335,6 +337,8 @@ export async function createIssueAction(
       translations: parseTranslationValues(formData, ISSUE_TRANSLATION_FIELDS),
       autoCreateStamps,
     });
+    countUse(collectionId, used("issues_created", { how_many: 1 }));
+    countUse(collectionId, used("stamps_created", { how_many: result.stampIds.length }));
     // The tags typed into the dialog (#1192), created and attached once the issue exists. Its own
     // failure is said in its own words: the issue is already there, and *failed to create* would
     // send the collector back to Save and a second issue.
@@ -552,6 +556,7 @@ export async function addStampToIssueAction(
       umbrellaPrices: umbrellaPricesPolicyFrom(formData.get(UMBRELLA_PRICES_FIELD)),
       parentCanBeMainType,
     });
+    countUse(collectionId, used("stamps_created", { how_many: 1 }));
     // Direct photo upload in add mode (#137): apply the dialog's staged change-set to the
     // freshly created stamp, mirroring how `createItemAction` attaches copy photos on add.
     const photoChangeSet = parsePhotoChangeSet(formData);
@@ -740,10 +745,11 @@ export async function addStampRangeToIssueAction(
   const checklistId = ((formData.get("checklistId") as string | null) ?? "").trim() || null;
 
   try {
-    await addStampRangeToIssue(session.user.id, collectionId, issueId, built.input, {
+    const stampIds = await addStampRangeToIssue(session.user.id, collectionId, issueId, built.input, {
       sizePresetId,
       checklistId,
     });
+    countUse(collectionId, used("stamps_created", { how_many: stampIds.length }));
     return { status: "success", issueId };
   } catch {
     return { status: "error", message: "Failed to add stamps. Please try again." };
@@ -806,6 +812,7 @@ export async function addVariantRangeAction(
       umbrellaPrices: umbrellaPricesPolicyFrom(formData.get(UMBRELLA_PRICES_FIELD)),
       parentCanBeMainType: parseParentCanBeMainType(formData),
     });
+    countUse(collectionId, used("stamps_created", { how_many: stampIds.length }));
     return { status: "success", issueId, stampIds };
   } catch (e) {
     const question = umbrellaPricesQuestion(e);
@@ -875,10 +882,11 @@ export async function addVariantTreeAction(
     );
     if (blockMessage) return { status: "error", message: blockMessage };
 
-    await addVariantTreeToStamp(session.user.id, collectionId, issueId, stampId, {
+    const stampIds = await addVariantTreeToStamp(session.user.id, collectionId, issueId, stampId, {
       ...input,
       umbrellaPrices: umbrellaPricesPolicyFrom(input.umbrellaPrices),
     });
+    countUse(collectionId, used("stamps_created", { how_many: stampIds.length }));
     return { status: "success", issueId };
   } catch (e) {
     const question = umbrellaPricesQuestion(e);

@@ -23,6 +23,8 @@ import {
 } from "@/lib/allegro-sale";
 import { resolveSaleHeader, type SaleHeaderRaw } from "@/lib/sale-header-input";
 import { parsePrice } from "@/lib/sale-rules";
+import { countUse } from "@/lib/platform/use-count";
+import { used } from "@/lib/platform/use-events";
 
 // Settings → Allegro (#355, #476): this instance's own connection to the collector's Allegro account
 // through the public API. The Allegro platform's own settings are `platforms.ts`' (#1955).
@@ -91,7 +93,9 @@ export async function pollAllegroDeviceFlowAction(
 ): Promise<AllegroDeviceResult> {
   const session = await getSession();
   try {
-    return await pollAllegroDeviceFlow(session.user.id, collectionId);
+    const result = await pollAllegroDeviceFlow(session.user.id, collectionId);
+    if (result.status === "connected") countUse(collectionId, used("marketplace_connected", { marketplace: "allegro" }));
+    return result;
   } catch (err) {
     return {
       status: "failed",
@@ -238,6 +242,7 @@ export async function recordAllegroOrderSaleAction(
       header,
       priced
     );
+    if (result.created) countUse(collectionId, used("sale_created"));
     // After the sale, and never at its expense: a detail that cannot be saved is not a reason to
     // report a recorded sale as failed.
     if (header.buyerId && (buyerDetails.email || buyerDetails.fullName)) {

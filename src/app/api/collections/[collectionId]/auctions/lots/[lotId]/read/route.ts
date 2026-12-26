@@ -12,6 +12,8 @@ import {
   isLotPhotoType,
   type LotPhoto,
 } from "@/lib/ai-suggestions/lot-read-rules";
+import { countUse } from "@/lib/platform/use-count";
+import { used } from "@/lib/platform/use-events";
 
 // **Read lot** (#3266; ADR-0089 §11): one lot read by the AI, answered as a proposal of lines. Writes
 // nothing but the ledger row. Two callers, told apart by the body:
@@ -74,5 +76,6 @@ export async function POST(
 
   const answer = await readAuctionLotWithAi(ownerId, collectionId, lotId, { description, photos });
   if (!answer.ok) return NextResponse.json({ error: answer.message }, { status: 409 });
+  countUse(collectionId, used("ai_help_used", { kind: "auction_lot_read" }));
   return NextResponse.json(answer.proposal);
 }

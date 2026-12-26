@@ -15,6 +15,8 @@ import {
 } from "@/lib/allegro-publish";
 import type { AllegroPublishBlocker, AllegroPublicationStatus } from "@/lib/allegro-publish-rules";
 import { AllegroApiError } from "@/lib/allegro-api";
+import { countUse } from "@/lib/platform/use-count";
+import { used } from "@/lib/platform/use-events";
 
 // Publishing an offer to Allegro (#477; ADR-0027) — the three calls the offer's own screen makes.
 //
@@ -97,6 +99,7 @@ export async function publishOfferToAllegroAction(
     const result = await publishOfferToAllegro(session.user.id, collectionId, offerId, {
       publication,
     });
+    if (publication === "ACTIVE") countUse(collectionId, used("offers_published", { marketplace: "allegro" }));
     revalidatePath(`/c/${collectionSlug}/offers/${offerId}`);
     return { status: "success", result };
   } catch (err) {
@@ -113,6 +116,7 @@ export async function activateAllegroDraftAction(
   const session = await getSession();
   try {
     const result = await activateAllegroDraft(session.user.id, collectionId, offerId);
+    countUse(collectionId, used("offers_published", { marketplace: "allegro" }));
     revalidatePath(`/c/${collectionSlug}/offers/${offerId}`);
     return { status: "success", result };
   } catch (err) {

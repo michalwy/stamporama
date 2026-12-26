@@ -75,6 +75,8 @@ import {
   umbrellaPricesPolicyFrom,
   type UmbrellaPricesQuestionState,
 } from "@/lib/umbrella-prices-question";
+import { countUse } from "@/lib/platform/use-count";
+import { used } from "@/lib/platform/use-events";
 
 export type StampActionState =
   | { status: "idle" }
@@ -151,6 +153,7 @@ export async function quickSetCatalogPricesAction(
   }
   try {
     await quickSetCatalogPrices(session.user.id, collectionId, stampId, conditionId, certificateStatusId, parsed);
+    countUse(collectionId, used("catalogue_prices_set", { how_many: parsed.length }));
     return { status: "success" };
   } catch (e) {
     return {
@@ -250,6 +253,7 @@ export async function quickSetCatalogPricesBulkAction(
     return { status: "error", message: "Enter at least one catalog value.", savedRows: 0 };
   }
   let savedRows = 0;
+  let savedPrices = 0;
   for (const { row, entries } of parsed) {
     try {
       // A stamp's row is `quickSetCatalogPrices`' own; a checklist run's unsettled row (#3214) goes
@@ -263,7 +267,9 @@ export async function quickSetCatalogPricesBulkAction(
         entries
       );
       savedRows += 1;
+      savedPrices += entries.length;
     } catch (e) {
+      countUse(collectionId, used("catalogue_prices_set", { how_many: savedPrices }));
       return {
         status: "error",
         message: e instanceof Error ? e.message : "Failed to set the catalog prices.",
@@ -271,6 +277,7 @@ export async function quickSetCatalogPricesBulkAction(
       };
     }
   }
+  countUse(collectionId, used("catalogue_prices_set", { how_many: savedPrices }));
   return { status: "success", savedRows };
 }
 
@@ -344,6 +351,7 @@ export async function createStampAction(
   if (error) return { status: "error", message: error };
   try {
     await createStamp(session.user.id, collectionId, { name, issuedDay, issuedMonth, issuedYear });
+    countUse(collectionId, used("stamps_created", { how_many: 1 }));
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to create stamp. Please try again." };
@@ -361,6 +369,7 @@ export async function createVariantAction(
   if (error) return { status: "error", message: error };
   try {
     await createVariant(session.user.id, collectionId, parentId, { name, issuedDay, issuedMonth, issuedYear });
+    countUse(collectionId, used("stamps_created", { how_many: 1 }));
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to create variant. Please try again." };

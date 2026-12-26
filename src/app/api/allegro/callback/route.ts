@@ -6,6 +6,8 @@ import {
 } from "@/lib/allegro-connection";
 import { collectionDb } from "@/lib/db-handles";
 import { auth } from "@/lib/auth";
+import { countUse } from "@/lib/platform/use-count";
+import { used } from "@/lib/platform/use-events";
 
 // Where Allegro sends the collector back after the authorization code flow (#476; ADR-0023).
 //
@@ -79,6 +81,7 @@ export async function GET(request: NextRequest) {
 
   try {
     const completed = await completeAllegroCodeFlow(state, code, sessionId);
+    countUse(completed.collectionId, used("marketplace_connected", { marketplace: "allegro" }));
     return back(request, completed.collectionId, { allegro: "connected" });
   } catch (err) {
     return back(request, collectionId, {

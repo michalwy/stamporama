@@ -91,6 +91,7 @@ export const shellActions: readonly ActionList[] = [
     entries: {
       updateCollectionDefaultLanguageAction: ({ id }) => [id("collection"), "pl"],
       updateCollectionHomeMarketAction: ({ id }) => [id("collection"), "DE"],
+      updateCollectionCountUseAction: ({ id }) => [id("collection"), false],
       updateCollectionClosedOfferPhotoTtlAction: ({ id }) => [id("collection"), "30"],
       updateCollectionScanSheetTtlAction: ({ id }) => [id("collection"), "30"],
       updateCollectionDepartedCopyPhotoTtlAction: ({ id }) => [id("collection"), "30"],

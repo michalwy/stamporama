@@ -2,10 +2,12 @@
 
 import { useState, useTransition, type ReactNode } from "react";
 import { DialogSecondaryButton } from "@/app/dialog-shell";
+import { Segmented } from "@/app/c/[collectionSlug]/shared/segmented";
 import {
   clearCollectionStorageCacheAction,
   updateCollectionBidPercentsAction,
   updateCollectionClosedOfferPhotoTtlAction,
+  updateCollectionCountUseAction,
   updateCollectionDefaultLanguageAction,
   updateCollectionHomeMarketAction,
   updateCollectionScanSheetTtlAction,
@@ -40,6 +42,8 @@ interface CollectionSettingsPanelProps {
   defaultLanguage: string;
   /** The country whose auction results anchor valuations unless an area says otherwise (#1634). */
   homeMarket: string;
+  /** Whether the use of features is counted here (#3685), or null where the installation counts none. */
+  countUse: boolean | null;
 }
 
 interface StorageSettingsPanelProps {
@@ -358,7 +362,7 @@ function StorageCacheCard({
 }
 
 /** Settings → Collection (#1469): what holds for the whole collection. */
-export function CollectionSettingsPanel({ collectionId, baseCurrency, defaultLanguage, homeMarket }: CollectionSettingsPanelProps) {
+export function CollectionSettingsPanel({ collectionId, baseCurrency, defaultLanguage, homeMarket, countUse }: CollectionSettingsPanelProps) {
   const [isPending, startTransition] = useTransition();
 
   const [language, setLanguage] = useState(defaultLanguage);
@@ -376,6 +380,22 @@ export function CollectionSettingsPanel({ collectionId, baseCurrency, defaultLan
       if (result.status === "error") {
         setMarket(previous);
         setMarketError(result.message);
+      }
+    });
+  }
+
+  const [counted, setCounted] = useState(countUse);
+  const [countedError, setCountedError] = useState<string | null>(null);
+
+  function handleCountedChange(next: boolean) {
+    const previous = counted;
+    setCounted(next);
+    setCountedError(null);
+    startTransition(async () => {
+      const result = await updateCollectionCountUseAction(collectionId, next);
+      if (result.status === "error") {
+        setCounted(previous);
+        setCountedError(result.message);
       }
     });
   }
@@ -445,6 +465,28 @@ export function CollectionSettingsPanel({ collectionId, baseCurrency, defaultLan
           ))}
         </select>
       </SettingsFieldCard>
+
+      {/* Counting of use (#3685; ADR-0103): only where the installation counts it, so the search does
+          not list it. */}
+      {counted !== null && (
+        <SettingsFieldCard
+          label="Counting of use"
+          hint="Tells whoever runs this installation which features are used."
+          tooltip="An event says what was done, such as “offers were prepared, 6 to 20 of them”. It never holds a name, a title, a price or anything you typed, and the collection stands in it under a code, not by its name."
+          status="This switch is for this collection. Reports of errors, and counts that belong to no collection, go on without it."
+          error={countedError}
+        >
+          <Segmented<"on" | "off">
+            label="Counting of use"
+            value={counted ? "on" : "off"}
+            onChange={(next) => handleCountedChange(next === "on")}
+            options={[
+              { value: "on", label: "On" },
+              { value: "off", label: "Off" },
+            ]}
+          />
+        </SettingsFieldCard>
+      )}
     </SettingsFieldGrid>
   );
 }

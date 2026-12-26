@@ -15,6 +15,8 @@ import { isConversationChannel, isConversationDirection } from "@/lib/conversati
 import { draftBuyerReply, translateBuyerMessage, type BuyerMessageResult } from "@/lib/ai-suggestions/buyer-message";
 import type { DraftReply, MessageTranslation } from "@/lib/ai-suggestions/buyer-message-rules";
 import { ConversationAttachmentError, removeConversationAttachment } from "@/lib/conversation-attachments";
+import { countUse } from "@/lib/platform/use-count";
+import { used } from "@/lib/platform/use-events";
 
 // Server actions for the *Conversation* card (#2149): the collector adds, corrects and deletes
 // entries by hand, and removes a file attached to one (#2150 — attaching is the upload route's).
@@ -67,6 +69,7 @@ export async function createConversationEntryAction(
   if (typeof input === "string") return { status: "error", message: input };
   try {
     await createConversationEntries(session.user.id, collectionId, contactId, [input], "collector");
+    countUse(collectionId, used("conversation_recorded", { how_many: 1 }));
     return { status: "success" };
   } catch (e) {
     return failure(e, "Failed to add the entry. Please try again.");
@@ -122,7 +125,9 @@ export async function translateBuyerMessageAction(
 ): Promise<BuyerMessageResult<MessageTranslation>> {
   const session = await getSession();
   try {
-    return await translateBuyerMessage(session.user.id, collectionId, entryId);
+    const result = await translateBuyerMessage(session.user.id, collectionId, entryId);
+    if (result.ok) countUse(collectionId, used("ai_help_used", { kind: "message_translated" }));
+    return result;
   } catch (err) {
     return { ok: false, message: err instanceof Error ? err.message : "Failed to translate the message." };
   }
@@ -136,7 +141,9 @@ export async function draftBuyerReplyAction(
 ): Promise<BuyerMessageResult<DraftReply>> {
   const session = await getSession();
   try {
-    return await draftBuyerReply(session.user.id, collectionId, entryId, instruction);
+    const result = await draftBuyerReply(session.user.id, collectionId, entryId, instruction);
+    if (result.ok) countUse(collectionId, used("ai_help_used", { kind: "reply_drafted" }));
+    return result;
   } catch (err) {
     return { ok: false, message: err instanceof Error ? err.message : "Failed to draft a reply." };
   }

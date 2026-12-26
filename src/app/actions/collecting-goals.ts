@@ -50,6 +50,8 @@ import {
   type GoalAlbumSheets,
 } from "@/lib/goal-albums";
 import { ReplacementError } from "@/lib/replacements";
+import { countUse } from "@/lib/platform/use-count";
+import { used } from "@/lib/platform/use-events";
 
 // Server actions for collecting goals (#3124; ADR-0087) and for the copy's *keep this one* marker.
 //
@@ -89,6 +91,7 @@ export async function createCollectingGoalAction(
   const session = await getSession();
   try {
     await createCollectingGoal(session.user.id, collectionId, input);
+    countUse(collectionId, used("goal_created"));
     return { status: "success" };
   } catch (err) {
     return toErrorState(err, "Failed to create the goal. Please try again.");
