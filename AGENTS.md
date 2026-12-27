@@ -85,9 +85,10 @@ part (#2979):
   conflict or when it carries a migration**, then re-verified, in that order; `--force-with-lease`, never
   bare `--force` (#984).
 - **The author merges its own pull request** (rebase merge; there are no reviewer threads, and the owner
-  does not review: 2026-11-22, #2700) when CI is green — waited for with **one call**,
-  `scripts/ci/wait-for-checks.sh <PR>` — and the guardrail checklist is clear and **recorded in the pull
-  request**. **It never merges one that goes beyond its issue, or that crosses a hard
+  does not review: 2026-11-22, #2700) when CI is green — waited for **never in a loop of model turns**
+  (`scripts/ci/wait-for-checks.sh <PR>`; [`collaboration.md`](docs/agents/collaboration.md) § *Waiting*) —
+  and the guardrail checklist is clear and **recorded in the pull request**. **It never merges one that goes
+  beyond its issue, or that crosses a hard
   guardrail — weakens tests, thresholds or strictness; weakens required checks or rulesets; changes
   secrets handling, deployment credentials or deploy triggers; adds a destructive Prisma migration;
   changes what is sent to or published on an external marketplace or service — unless its issue records

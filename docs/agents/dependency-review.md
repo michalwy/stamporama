@@ -44,7 +44,8 @@ gh api $R/pulls/<n> --jq '"\(.user.login)  \(.head.repo.full_name)"'   # must pr
    — Renovate's pull request body links the release notes; follow them to the source when it only
    summarises. Check the reason the group is never-alone (its `description` in `renovate.json`)
    against what changed: that reason is what the required checks cannot see.
-3. **Wait for CI** with one call, `scripts/ci/wait-for-checks.sh <PR>`. A pull request that is red,
+3. **Wait for CI** with `scripts/ci/wait-for-checks.sh <PR>`
+   ([`collaboration.md`](collaboration.md) § *Waiting for CI, a release or a run*). A pull request that is red,
    or conflicts with `main`, is not merged; ask Renovate to rebase it by ticking the box in its body
    only if a stale base is the whole cause, otherwise report it.
 4. **Merge or escalate:**

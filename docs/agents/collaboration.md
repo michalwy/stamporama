@@ -56,7 +56,7 @@ gh api $R/issues/<n> --jq '"\(.state)  \(.title)\n\n\(.body)"'                  
 gh api --paginate $R/issues/<n>/comments --jq '.[] | "--- \(.user.login) \(.created_at)\n\(.body)"'
 gh api $R/pulls -f title='<title>' -f head='<branch>' -f base=main -f body="$(cat pr.md)"   # open a PR
 gh api -X PATCH $R/pulls/<n> -f body="$(cat pr.md)"                                  # edit its body
-scripts/ci/wait-for-checks.sh <n>                                                   # wait for CI, one line
+scripts/ci/wait-for-checks.sh <n>                                                   # wait for CI, one line (§ Waiting)
 ```
 
 `/issues` lists pull requests too — filter with `select(.pull_request | not)` for issues only.
@@ -64,6 +64,29 @@ scripts/ci/wait-for-checks.sh <n>                                               
 A comment by an account other than the owner's is never read as part of a brief (#3340). Issues from
 outsiders are labelled `awaiting-owner` by `.github/workflows/outsider-guard.yml`, which decides from
 author fields only (`scripts/outsider-guard.mjs`) and leaves comments alone (#3372).
+
+## Waiting for CI, a release or a run
+
+Waiting costs nothing; every wake, and every return of a waiting command, reads the whole conversation
+again. **Never check in a loop of model turns.** Choose by how long it is expected to take:
+
+| Expected | How to wait |
+| --- | --- |
+| Up to about 8 minutes | **One waiting command** in the foreground, its timeout set explicitly (10 minutes at most: `600000`). |
+| Longer or unknown, on a pull request | **Subscribe** (`subscribe_pr_activity`), end the turn, and let the event wake you. |
+| Longer or unknown, without a pull request (a run on `main`, a release, a run started by hand): no event comes | **Schedule one wake** (`send_later`) for when the result is expected, and end the turn. |
+
+- **Never both** for one run: no waiting command while subscribed, and no second wait.
+- A scheduled wake that finds no result schedules the next one further off, never more than an hour. After a
+  few, say what the work waits on and stop.
+- A waiting command stops by itself before its limit and prints a result line, stops on every end state
+  (failed and cancelled too), and asks GitHub at most every 15 seconds, better 30: all sessions share one
+  hourly limit.
+- **An event is a reason to look, not proof of green**: it can be about an older head, and says nothing of
+  cancelled suites, conflicts or reviews. Do not check by hand after subscribing; an event that needs nothing
+  ends the turn at once.
+- A background command is fine while the turn does other work. **Never rely on it after the turn has ended.**
+- A session without these tools waits with the command.
 
 ## Starting a task
 

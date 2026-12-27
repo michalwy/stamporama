@@ -79,7 +79,8 @@ which holds for every thread:
 - it **asks the owner nothing**: an undecided point gets the most reasonable reading, recorded under that
   heading; a domain rule the issue does not settle is reported in its reply, not invented;
 - GraphQL is blocked (`gh issue`, `gh pr`, `gh run`, `gh release`, auto-merge): `gh api` or the built-in
-  GitHub tools; it waits for CI with **one call**, `scripts/ci/wait-for-checks.sh <PR>`;
+  GitHub tools; it **never checks CI or a run in a loop** (`docs/agents/collaboration.md`,
+  *Waiting for CI, a release or a run*);
 - it **merges its own pull request** per `docs/agents/merge-checklist.md`, reads `main`'s run and closes the
   issue; if a guardrail is crossed without the owner's decision recorded in the issue, it does not merge and
   reports to you;
