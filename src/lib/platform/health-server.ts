@@ -5,7 +5,7 @@ import { logError } from "./server-log";
 // What a process that serves nothing else answers on a port of its own: the two health addresses (#3459;
 // ADR-0094 decisions 3 and 5), as the app's own routes do (`src/app/api/health/`), and `/metrics`, what
 // the queues hold (#3540; ADR-0097 decision 10). The app has no address for the latter: whoever can
-// reach the app must not be able to read it.
+// reach the app must not be able to read it. Its own figures are on another port (`metrics-server.ts`).
 //
 // Pure on purpose: whether the process is ready and what there is to count are parameters, so the unit
 // suite can answer for them.

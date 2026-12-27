@@ -83,6 +83,8 @@ services:
       STAMPORAMA_TELEMETRY_TOKEN: ${STAMPORAMA_TELEMETRY_TOKEN:-}
       STAMPORAMA_TELEMETRY_UNIT: ${STAMPORAMA_TELEMETRY_UNIT:-}
       STAMPORAMA_TELEMETRY_KEY: ${STAMPORAMA_TELEMETRY_KEY:-}
+      # Figures of the MCP tools on a port of their own (#3695), inside the container only; none unless set.
+      STAMPORAMA_METRICS_PORT: ${STAMPORAMA_METRICS_PORT:-}
       # Mail to the collector (#1372), off unless the developer's environment names a provider.
       STAMPORAMA_MAIL_PROVIDER: ${STAMPORAMA_MAIL_PROVIDER:-}
       STAMPORAMA_RESEND_API_KEY: ${STAMPORAMA_RESEND_API_KEY:-}

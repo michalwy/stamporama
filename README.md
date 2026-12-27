@@ -394,8 +394,27 @@ that each job on pictures has use for several cores. It is 0 when there is nothi
 - All workers say the same, so take the highest answer, never the sum. The figures are read anew every five
   seconds at most, however often you ask.
 
-They name nobody, and only workers have the address, `app` does not. There is no reason to let anyone outside
-reach a worker's port.
+They name nobody, and only workers have these figures; `app` can have [others](#figures-of-the-mcp-endpoint).
+There is no reason to let anyone outside reach a worker's port.
+
+### Figures of the MCP endpoint
+
+A monitoring system that reads Prometheus' format can see how the tools do that a connected assistant calls. Give
+`app` a port for it in `.env`, `STAMPORAMA_METRICS_PORT=9464`, and it answers `/metrics` there. Without the
+setting there is no such port and nothing is counted. The figures are sent nowhere: something of yours has to read
+them.
+
+| Figure | What it says |
+|---|---|
+| `mcp_tool_calls_total`, for each `tool`, `outcome` and `reason` | How many calls have ended, and how. `ok`: the tool did what was asked. `refused`: it said no, for the `reason` beside it, such as `invalid-input`. `failed`: anything else, and worth a look at the server's log |
+| `mcp_tool_call_duration_seconds`, for each `tool` | How long they took, as a histogram |
+| `mcp_requests_refused_total`, for each `reason` | How many requests were turned away before any tool: `no-token`, `wrong-token`, `too-many-calls`, `not-post`, `unavailable` when the app could not check the token, and `other` |
+
+- Each process counts for itself and begins at 0 when it starts, so add up the answers of several copies of `app`.
+- A tool that does not exist, or that the caller may not use, is `other`.
+- They hold no name, no collection and nothing that anybody sent. Where few people use your installation, a count
+  and its time can still point to one of them.
+- Do not publish the port: who reaches it needs no sign-in. Something in the same Docker network can read it as it is.
 
 ### Several copies, and updates nobody notices
 

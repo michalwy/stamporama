@@ -1,6 +1,7 @@
 import "server-only";
 import { isAdmin } from "../admin-access";
 import { feedbackEnabled } from "../feedback-setting";
+import { LIST_COLLECTIONS_TOOL } from "./mcp-reach";
 import { OPERATIONS } from "./registry";
 import {
   commentFeedbackOperation,
@@ -73,3 +74,9 @@ export async function operationsForMcpCaller(ownerId: string): Promise<readonly 
     : ADMIN_OPERATIONS.filter((operation) => !FEEDBACK_OPERATIONS.includes(operation));
   return [...offered, ...forAdmin];
 }
+
+/** The name of every tool that `/api/mcp` can offer to anybody: what the figures of its calls start with (#3695). */
+export const MCP_TOOL_NAMES: readonly string[] = [
+  ...[...OPERATIONS, ...VIEW_ONLY_OPERATIONS, ...REPORTER_OPERATIONS, ...ADMIN_OPERATIONS].map(({ name }) => name),
+  LIST_COLLECTIONS_TOOL,
+];

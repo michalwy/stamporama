@@ -5,7 +5,7 @@
 // which costs a noticeable fraction of a second and several megabytes the first time a process
 // evaluates it. `route-auth.ts` is imported by every API route and needs only `pinnedReach` and the
 // two types, so it takes them from here, and the SDK stays in the one route that speaks the
-// protocol. `mcp.ts` re-exports all three, so everything else goes on importing them from there.
+// protocol. `mcp.ts` re-exports all three, and the name of its own tool (#3695), so everything else goes on importing them from there.
 // `tests/unit/agent-api-mcp.test.ts` fails if a second module under `src/` starts importing `mcp.ts`.
 //
 // What a reach means, and how a call chooses within one, is in `mcp.ts` § *Which collection a call
@@ -29,3 +29,6 @@ export interface McpReach {
 export function pinnedReach(collection: McpCollection): McpReach {
   return { all: false, collections: [collection] };
 }
+
+/** The tool that lists what a credential reaches, which `mcp.ts` serves itself. */
+export const LIST_COLLECTIONS_TOOL = "list_collections";

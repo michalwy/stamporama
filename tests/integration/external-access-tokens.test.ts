@@ -542,6 +542,8 @@ describe("the provider's keys", () => {
     const token = await tokenFor(ned);
     const counts = await import("../../src/lib/rate-limit-store");
     counts.resetRateLimits();
+    const figures = await import("../../src/lib/agent-api/call-figures");
+    figures.startCallFigures([]);
     await provider.stop();
     try {
       for (const response of [await mcp(token, "tools/list"), await api(token, "/contacts")]) {
@@ -549,7 +551,11 @@ describe("the provider's keys", () => {
         assert.equal(response.headers.get("retry-after"), "30");
         assert.equal(((await response.json()) as { error: { code: string } }).error.code, "unavailable");
       }
+      // For the monitoring it is our own fault, and not a wrong token (#3695).
+      const refused = figures.callFiguresText().split("\n").filter((line) => /^mcp_requests.* [1-9]/.test(line));
+      assert.deepEqual(refused, ['mcp_requests_refused_total{reason="unavailable"} 1']);
     } finally {
+      figures.stopCallFigures();
       await provider.start();
     }
     assert.ok(log.mock.calls.every((call) => String(call.arguments[0]).includes("keys cannot be read")));
