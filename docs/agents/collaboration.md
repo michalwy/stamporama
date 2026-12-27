@@ -77,6 +77,10 @@ again. **Never check in a loop of model turns.** Choose by how long it is expect
 | Longer or unknown, without a pull request (a run on `main`, a release, a run started by hand): no event comes | **Schedule one wake** (`send_later`) for when the result is expected, and end the turn. |
 
 - **Never both** for one run: no waiting command while subscribed, and no second wait.
+- **A fallback wake only where the event may not come** (a conflict, a cancelled run) or where nobody would
+  notice the stall (overnight work that other work depends on): one, deleted once it is not needed.
+- **No "still running" messages or progress updates between wakes.** A result, a blocker, a question, a delay
+  the owner should know of or an answer to him is still said at once.
 - A scheduled wake that finds no result schedules the next one further off, never more than an hour. After a
   few, say what the work waits on and stop.
 - A waiting command stops by itself before its limit and prints a result line, stops on every end state
