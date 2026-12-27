@@ -74,6 +74,15 @@ describe("what moves a report", () => {
     assert.equal(standingAfter(closed, { status: "triaged" }, clock(day(2))).closedAt, null);
   });
 
+  it("is closed again, as of the answer, once a question asked on a closed report is answered", () => {
+    for (const status of ["resolved", "dismissed"] as const) {
+      const closed = standingAfter(NEW, { status }, clock(day(1)));
+      const waiting = standingAfter(closed, { status: "waiting" }, clock(day(2)));
+      const answered = standingAfterAnswer(waiting, clock(day(4)));
+      assert.deepEqual([answered.status, answered.closedAt], [status, day(4)], status);
+    }
+  });
+
   it("is done at once without a fix, with one this build has, and where the build does not know", () => {
     assert.deepEqual(standingAfter(NEW, { status: "resolved" }, clock(day(12), day(1))).doneAt, day(12));
     assert.equal(resolvedWithFix(day(9)).doneAt, null);
