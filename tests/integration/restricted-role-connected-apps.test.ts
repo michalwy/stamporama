@@ -9,6 +9,7 @@ runsAsTheRestrictedRole("connected apps", [
   "agent-api-auth.test.ts",
   "agent-api-issue-formats.test.ts",
   "agent-api-job-timing.test.ts",
+  "agent-api-mcp-figures.test.ts",
   "agent-api-mcp.test.ts",
   "agent-api-rate-limit.test.ts",
   "agent-api-use-events.test.ts",

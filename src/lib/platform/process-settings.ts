@@ -8,12 +8,18 @@ import { logWarning } from "./server-log";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
-function wholeNumber(env: Env, name: string, fallback: number, least: number, most: number): number {
+function wholeNumber<Fallback extends number | null>(
+  env: Env,
+  name: string,
+  fallback: Fallback,
+  least: number,
+  most: number
+): number | Fallback {
   const raw = env[name]?.trim();
   if (!raw) return fallback;
   const value = /^\d+$/.test(raw) ? Number(raw) : NaN;
   if (value >= least && value <= most) return value;
-  logWarning(`[settings] ${name}=${raw} is not a whole number from ${least} to ${most}; using ${fallback}`);
+  logWarning(`[settings] ${name}=${raw} is not a whole number from ${least} to ${most}; using ${fallback ?? "none"}`);
   return fallback;
 }
 
@@ -35,4 +41,10 @@ export const DEFAULT_WORKER_PORT = 3001;
 /** The port the worker answers its health addresses on; 0 is any free one, for a test. */
 export function workerPort(env: Env = process.env): number {
   return wholeNumber(env, "STAMPORAMA_WORKER_PORT", DEFAULT_WORKER_PORT, 0, 65_535);
+}
+
+/** The port the process that serves the app answers `/metrics` on (#3695), or none, which is the default. 0 is any
+ *  free one, for a test. The worker has its own and does not read this. */
+export function metricsPort(env: Env = process.env): number | null {
+  return wholeNumber(env, "STAMPORAMA_METRICS_PORT", null, 0, 65_535);
 }

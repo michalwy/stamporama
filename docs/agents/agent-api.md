@@ -445,6 +445,18 @@ the same heading in the history.
 - **One token, one parser, one scope check** (two credentials since #2715; a named collection since #2728): **the same `Bearer stmpa_…` token as REST** through `resolveAgentApiCaller`; **the same parser** (MCP's single `arguments` object is put back into path, query and body before `parseParameters`; **unknown keys go to the query bucket on purpose** so they are refused with the accepted names); **the same scope check** (the route binds `assertAgentApiScope`; the wrapper derives and checks nothing).
 - `tests/integration/agent-api-mcp.test.ts` drives the route with real `Request`s, a real hashed token and real Postgres; **it does not establish that a client library has spoken to it over a socket**. **Nor has any view been drawn in a host** (#3237): `tests/unit/agent-api-mcp-views.test.ts` serves a fixture view through the wrapper and `tests/integration/agent-api-view-pictures.test.ts` holds the pictures, and that is the whole claim.
 
+## Figures of the calls (#3695)
+
+- **`/metrics` on `STAMPORAMA_METRICS_PORT`, in the process that serves the app, and nothing without it**
+  ([ADR-0104](../decisions/0104-an-installation-can-read-figures-of-its-mcp-calls.md)): `mcp_tool_calls_total`,
+  `mcp_tool_call_duration_seconds` and `mcp_requests_refused_total`. `/api/v1` is not counted. The pure
+  `call-figures.ts` counts, on `globalThis`; `mcp-metrics.ts` starts it; `mcp.ts` tells of each ended call
+  (`onToolCall`) and the route of each request it refuses.
+- **A new tool needs nothing**: `MCP_TOOL_NAMES` (`admin-registry.ts`) is made of the lists there are. A fourth list
+  of tools goes in there, and a new way for the route to refuse a request calls `countRefusedRequest`.
+- **A label comes from a list in the code, never from a request**, and a new `ApiErrorCode` gets its word in
+  `REASON_OF`. The names of the figures and labels are read from outside: do not rename them.
+
 ## The document
 
 - **The document**: `GET /api/v1/openapi.json`, generated, OpenAPI 3.1, **requiring the same token as every operation**. `validateOperations` runs from `buildOpenApiDocument`, so a malformed entry fails the first request. The operation count and which issue added which operation are in the history; the registry is the source of truth.

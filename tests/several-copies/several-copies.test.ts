@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import sharp from "sharp";
 import { Bucket } from "../fixtures/outside/bucket";
-import { Collector, Installation, until, wait, type Copy } from "./fixtures/installation";
+import { Collector, Installation, freePort, until, wait, type Copy } from "./fixtures/installation";
 
 // Two copies that serve pages and two that do background work, on one database and one bucket, each
 // with a disk of its own (#3460; ADR-0094). Each step of it has tests of its own; what is seen here is
@@ -16,12 +16,14 @@ describe("an installation of several copies (#3460)", () => {
   let a: Copy;
   let b: Copy;
   let collector: Collector;
+  let metricsPort: number;
 
   before(async () => {
     bucket = await new Bucket().open();
     installation = await Installation.create("several", { ...bucket.env, STAMPORAMA_ALLOW_REGISTRATION: "true" });
     await installation.migrate();
-    [a, b] = await Promise.all([installation.web("web a"), installation.web("web b"), installation.worker("worker 1")]);
+    metricsPort = await freePort();
+    [a, b] = await Promise.all([installation.web("web a", { STAMPORAMA_METRICS_PORT: String(metricsPort) }), installation.web("web b"), installation.worker("worker 1")]);
     await Promise.all(installation.copies.map((copy) => copy.untilReady()));
     collector = await Collector.signUp(installation, a);
   });
@@ -44,6 +46,17 @@ describe("an installation of several copies (#3460)", () => {
     for (const copy of installation.copies) await until(`${copy.name} says as whom`, () => copy.connectedAs() !== null);
     assert.deepEqual(new Set(installation.copies.map((copy) => copy.connectedAs())), new Set([installation.role]));
     assert.deepEqual(await installation.accounts(), [installation.role]);
+  });
+
+  it("counts its MCP calls on a port of its own where it is given one, and there alone", async () => {
+    // The route that counts and the start that opens the port are built apart (#3695), which only a built app shows.
+    const metrics = async () => (await fetch(`http://127.0.0.1:${metricsPort}/metrics`)).text();
+    const refused = /^mcp_requests_refused_total\{reason="no-token"\} (\d+)$/m;
+    assert.equal(refused.exec(await metrics())?.[1], "0");
+    for (const copy of [a, b]) assert.equal((await copy.ask("/api/mcp", { method: "POST", body: "{}" })).status, 401);
+    assert.equal(refused.exec(await metrics())?.[1], "1");
+    assert.doesNotMatch(await (await a.ask("/metrics")).text(), /mcp_requests/);
+    assert.doesNotMatch(b.log, /\[metrics\]/);
   });
 
   it("counts a limit together", async () => {

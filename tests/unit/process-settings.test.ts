@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
-import { databasePoolSize, workerPort } from "../../src/lib/platform/process-settings";
+import { databasePoolSize, metricsPort, workerPort } from "../../src/lib/platform/process-settings";
 
 // What one process of an installation is set up with (#3459): the default without a word, a usable
 // number as it is, and anything else the default with a line in the log.
@@ -34,5 +34,16 @@ describe("the worker's port", () => {
     assert.equal(workerPort({ STAMPORAMA_WORKER_PORT: "8080" }), 8080);
     assert.equal(workerPort({ STAMPORAMA_WORKER_PORT: "70000" }), 3001);
     assert.equal(warnings.length, 1);
+  });
+});
+
+describe("the port of the app's figures", () => {
+  it("is none, unless set to one that can be used", () => {
+    assert.deepEqual([metricsPort({}), metricsPort({ STAMPORAMA_METRICS_PORT: " " })], [null, null]);
+    assert.equal(metricsPort({ PORT: "3000", STAMPORAMA_WORKER_PORT: "3001" }), null);
+    assert.equal(metricsPort({ STAMPORAMA_METRICS_PORT: "9464" }), 9464);
+    assert.deepEqual(warnings, []);
+    assert.equal(metricsPort({ STAMPORAMA_METRICS_PORT: "on" }), null);
+    assert.match(warnings[0], /STAMPORAMA_METRICS_PORT=on is not a whole number from 0 to 65535; using none/);
   });
 });

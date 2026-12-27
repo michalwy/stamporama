@@ -4,6 +4,7 @@ import { externalProvider } from "@/lib/auth-source";
 import { appBaseUrl } from "@/lib/app-url";
 import { mcpChallenge, oauthBaseUrl } from "@/lib/oauth-rules";
 import { mcpCredentialSentence } from "@/lib/agent-api/access-place";
+import { countRefusedRequest, countToolCall } from "@/lib/agent-api/call-figures";
 import { errorResponseBody, isApiError, unauthorized } from "@/lib/agent-api/errors";
 import { apiErrorResponse } from "@/lib/agent-api/http";
 import {
@@ -13,6 +14,7 @@ import {
   handleMcpMessage,
   jsonRpcErrorResponse,
   readRequestId,
+  type McpOutcome,
 } from "@/lib/agent-api/mcp";
 import { REPORTER_OPERATIONS, operationsForMcpCaller } from "@/lib/agent-api/admin-registry";
 import { MCP_VIEWS } from "@/lib/agent-api/view-registry";
@@ -83,6 +85,7 @@ import { logError, logWarning } from "@/lib/platform/server-log";
  * whatever was wrong with the token.
  */
 function unauthenticated(request: NextRequest, credentialRefused: boolean): NextResponse {
+  countRefusedRequest(credentialRefused ? "wrong-token" : "no-token");
   const { status, body } = errorResponseBody(
     unauthorized(mcpCredentialSentence(externalProvider()))
   );
@@ -95,6 +98,7 @@ function unauthenticated(request: NextRequest, credentialRefused: boolean): Next
 }
 
 function tooManyRequests(retryAfter: number): NextResponse {
+  countRefusedRequest("too-many-calls");
   return NextResponse.json(
     { error: "Too many requests. Wait a moment and try again." },
     { status: 429, headers: { "Retry-After": String(retryAfter) } }
@@ -112,6 +116,7 @@ export async function POST(request: NextRequest): Promise<NextResponse | Respons
   try {
     resolved = await resolveMcpCaller(request);
   } catch (error) {
+    countRefusedRequest("unavailable");
     // Whether the token is good cannot be told now. A `401` would make a client drop it, and the
     // call is counted for nobody.
     if (isApiError(error)) return apiErrorResponse(error, request, "api/mcp");
@@ -133,6 +138,7 @@ export async function POST(request: NextRequest): Promise<NextResponse | Respons
   try {
     message = await request.json();
   } catch {
+    countRefusedRequest("other");
     return NextResponse.json(
       jsonRpcErrorResponse(
         null,
@@ -146,6 +152,8 @@ export async function POST(request: NextRequest): Promise<NextResponse | Respons
   // (#3670). What it is handed below holds none of them either.
   if (resolved.kind === "reporter" && callsToolOutside(REPORTER_OPERATIONS, message)) return refuse(true);
 
+  // For the figures (#3695): a request is either a call of a tool or, where it is refused, one that never got to one.
+  let reachedATool = false;
   try {
     // The headers 2026-07-28 mirrors out of the body. Reading them is the transport's job; what
     // they must say, and which era a request is in, is the SDK's to decide, behind the pure module
@@ -187,12 +195,19 @@ export async function POST(request: NextRequest): Promise<NextResponse | Respons
       onDone: (operation, collectionId, result, params) => {
         for (const use of usesOf(operation.name, result, params)) countUse(collectionId, use, "mcp");
       },
+      onToolCall: (call) => {
+        reachedATool = true;
+        // Whoever has gone before the answer broke it off, and how it would have ended says nothing about the tool.
+        if (!request.signal.aborted) countToolCall(call);
+      },
     }, headers);
 
     // A notification gets no reply at all, which is what the specification asks for and what
     // `notifications/initialized` needs: a body here would be a response to a message that carried
     // no id to answer.
     if (outcome.kind === "accepted") return new Response(null, { status: 202 });
+
+    if (!reachedATool && refusedOutright(outcome)) countRefusedRequest("other");
 
     if (outcome.refusedRevision !== undefined) {
       // **The specification requires the `400` behind this, and this line is the staleness alarm.**
@@ -229,6 +244,7 @@ export async function POST(request: NextRequest): Promise<NextResponse | Respons
     // a maintainer reading a log, and putting it in front of an agent spends context on a sentence
     // it cannot act on (#706).
     logError("[api/mcp] unhandled", error);
+    if (!reachedATool) countRefusedRequest("other");
     return NextResponse.json(
       jsonRpcErrorResponse(
         readRequestId(message),
@@ -237,6 +253,11 @@ export async function POST(request: NextRequest): Promise<NextResponse | Respons
       )
     );
   }
+}
+
+/** Whether a message was turned down as a whole: by the status, or as none (a batch, say), which goes with a `200`. */
+function refusedOutright({ status, body }: Extract<McpOutcome, { kind: "response" }>): boolean {
+  return status >= 400 || body.error?.code === JSON_RPC.invalidRequest;
 }
 
 /** No server-initiated stream, so there is nothing for a `GET` to open. */
@@ -250,6 +271,7 @@ export async function DELETE(): Promise<NextResponse> {
 }
 
 function methodNotAllowed(method: string): NextResponse {
+  countRefusedRequest("not-post");
   return NextResponse.json(
     jsonRpcErrorResponse(
       null,

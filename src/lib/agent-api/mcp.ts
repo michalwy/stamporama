@@ -113,9 +113,10 @@ import {
   type ListToolsResult,
   type SdkLogger,
 } from "@modelcontextprotocol/server";
-import { forbidden, invalidRequest, isApiError } from "./errors";
+import { INVALID_INPUT, endOfError, type CallEnd, type EndedCall } from "./call-figures";
+import { forbidden, invalidRequest, isApiError, type ApiErrorCode } from "./errors";
 import { listParameters } from "./list";
-import type { McpCollection, McpReach } from "./mcp-reach";
+import { LIST_COLLECTIONS_TOOL, type McpCollection, type McpReach } from "./mcp-reach";
 import { parameterSchema, validateOperations } from "./openapi";
 import { parseParameters } from "./params";
 import type { ScopedOperation } from "./scope";
@@ -372,6 +373,9 @@ export interface McpDispatchOptions {
   /** Told of each tool that did its work: the operation, the collection it acted on, its answer and what it was
    *  called with. Counts the use of features (#3685); it must not throw. */
   readonly onDone?: (operation: Operation, collectionId: string, result: unknown, params: ParsedParams) => void;
+  /** Told once of each `tools/call` that has ended, however it did: refused ones, failed ones and those of a tool that
+   *  is not there among them (#3695). A request that never got as far is not one. It must not throw. */
+  readonly onToolCall?: (call: EndedCall) => void;
   /**
    * The views this endpoint offers as `ui://` resources (#3237, ADR-0091). Passed in, as the
    * operations are, so the built documents stay out of this module and a test can serve its own.
@@ -399,11 +403,10 @@ export interface McpDispatchOptions {
 // re-exported here. `route-auth.ts` builds one for every credential and is imported by every API
 // route, and since #3235 this module loads the MCP SDK; importing the three from here would make
 // every route pay for a library only `/api/mcp` uses.
-export { pinnedReach, type McpCollection, type McpReach } from "./mcp-reach";
+export { LIST_COLLECTIONS_TOOL, pinnedReach, type McpCollection, type McpReach } from "./mcp-reach";
 
-/** The name of the argument every collection tool gains, and of the tool that lists the choices. */
+/** The name of the argument every collection tool gains. `LIST_COLLECTIONS_TOOL` lists the choices. */
 export const COLLECTION_ARGUMENT = "collection";
-export const LIST_COLLECTIONS_TOOL = "list_collections";
 
 const COLLECTION_ARGUMENT_SCHEMA = {
   type: "string",
@@ -737,11 +740,14 @@ function toolError(body: unknown, message: string): Record<string, unknown> {
  * **It throws a `ProtocolError` for what is the client's fault and not the agent's** — an unknown
  * tool, a call with no name — which the SDK answers as a JSON-RPC error with the code and `data`
  * given here. Anything else it throws is a defect, and `guarded` keeps it out of the answer.
+ *
+ * `onRefused` hears the code of a tool error, which the answer holds only as text.
  */
 export async function callOperationTool(
   options: McpDispatchOptions,
   toolName: unknown,
-  rawArguments: unknown
+  rawArguments: unknown,
+  onRefused?: (code: ApiErrorCode) => void
 ): Promise<Record<string, unknown>> {
   if (typeof toolName !== "string" || toolName.length === 0) {
     throw new ProtocolError(
@@ -793,8 +799,9 @@ export async function callOperationTool(
     options.onDone?.(operation, context.collectionId, result, params);
     return toolResult(result, operation);
   } catch (error) {
-    if (isApiError(error)) return toolError(error.toBody(), error.message);
-    throw error;
+    if (!isApiError(error)) throw error;
+    onRefused?.(error.code);
+    return toolError(error.toBody(), error.message);
   }
 }
 
@@ -950,6 +957,7 @@ function buildServer(options: McpDispatchOptions, defects: unknown[]): McpServer
       ) as unknown as ListToolsResult["tools"],
     }))
   );
+  let refusal: CallEnd | undefined;
   product.server.setRequestHandler("tools/call", (request) =>
     guarded(
       defects,
@@ -957,11 +965,49 @@ function buildServer(options: McpDispatchOptions, defects: unknown[]): McpServer
         (await callOperationTool(
           options,
           request.params.name,
-          request.params.arguments
+          request.params.arguments,
+          (code) => (refusal = endOfError(code))
         )) as CallToolResult
     )
   );
+  if (options.onToolCall) tellOfToolCalls(product, options, options.onToolCall, () => refusal);
   return product;
+}
+
+/**
+ * Tells of each call of a tool as it ends (#3695), **from around the SDK's own handling of it**: the SDK refuses a
+ * call without a name, or with `arguments` that are no object, before the handler above runs.
+ */
+function tellOfToolCalls(
+  product: McpServer,
+  options: McpDispatchOptions,
+  tell: (call: EndedCall) => void,
+  refusal: () => CallEnd | undefined
+): void {
+  product.server.use("tools/call", async (request, ctx, next) => {
+    const startedAt = performance.now();
+    const tool = offeredTool(options, isRecord(request.params) ? request.params.name : undefined);
+    const ended = (end: CallEnd) =>
+      tell({
+        tool,
+        end: tool === null ? { outcome: "refused", reason: "unknown-tool" } : end,
+        seconds: (performance.now() - startedAt) / 1000,
+      });
+    try {
+      const result = await next(request, ctx);
+      ended(refusal() ?? { outcome: "ok" });
+      return result;
+    } catch (error) {
+      ended(error instanceof ProtocolError && error.code === JSON_RPC.invalidParams ? INVALID_INPUT : { outcome: "failed" });
+      throw error;
+    }
+  });
+}
+
+/** The name of the tool a call asks for, from the list this caller is offered, or `null` when it is not in it. */
+function offeredTool({ operations, reach }: McpDispatchOptions, name: unknown): string | null {
+  if (reach !== null && name === LIST_COLLECTIONS_TOOL) return LIST_COLLECTIONS_TOOL;
+  return operations.find((operation) => operation.name === name)?.name ?? null;
 }
 
 /**

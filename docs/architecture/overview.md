@@ -1084,6 +1084,7 @@ A second, **versioned** HTTP surface beside the screen API, for an agentic AI cl
 | `STAMPORAMA_BACKGROUND_JOBS` | no | `off` keeps a process out of the background work, which another one then has to do (#3314, #3450). Unset or `on`: it takes a share of it, with every other process that does (#3538). `node build/worker.mjs` always does |
 | `STAMPORAMA_WORKERS` | no | How many workers `docker-compose.worker.yml` starts (#3541; default `1`). Read by Docker Compose, not by the app |
 | `STAMPORAMA_WORKER_PORT` | no | The port the worker answers its health addresses and `/metrics` on (#3459, #3540; default `3001`) |
+| `STAMPORAMA_METRICS_PORT` | no | A port on which the process that serves the app answers `/metrics`: the calls of the MCP endpoint's tools, how they end and how long they take (#3695; [ADR-0104](../decisions/0104-an-installation-can-read-figures-of-its-mcp-calls.md)). No default: unset, nothing listens and nothing is counted. The worker does not read it |
 | `STAMPORAMA_DATABASE_POOL_SIZE` | no | How many database connections one process may have open at once (#3459; default `10`). A process that takes part in the background work has one more, which it listens on |
 | `POSTGRES_PASSWORD` | yes (db) | Password for the `stamporama` database user |
 | `TAG` | prod only | Image tag to pull (default: `latest`) |

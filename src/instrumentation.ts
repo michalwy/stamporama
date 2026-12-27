@@ -33,6 +33,12 @@ export async function register(): Promise<void> {
     // Only where the installation asks for it, and a wrong setting stops nothing (#3674).
     const { startTelemetry } = await import("./lib/platform/telemetry");
     startTelemetry("app");
+    // Nor does this one stop anything (#3695). Before the background work, whose start may wait for the storage.
+    const { metricsPort } = await import("./lib/platform/process-settings");
+    if (metricsPort() !== null) {
+      const { startMcpMetrics } = await import("./lib/agent-api/mcp-metrics");
+      await startMcpMetrics();
+    }
     const { start } = await import("./instrumentation-node");
     await start();
   }
