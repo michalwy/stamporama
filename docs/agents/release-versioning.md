@@ -122,6 +122,16 @@ branch, so nothing refreshes the copy on disk.
    gh api -X POST "$R/actions/runs/<release run>/rerun-failed-jobs"
    ```
 
+   **A re-run that comes too late refuses, and writes nothing** (#3693): each job that writes a name asks
+   [`scripts/ci/may-write-names.sh`](../../scripts/ci/may-write-names.sh) first, because `Gate` does not run
+   again. It says no when a newer Release is published, since `latest`, `X.Y` and the "latest" mark would go
+   back, and when the number's tag is on another commit, since the published images would be overwritten.
+   The older number then stays a gap. A run uses the workflow and scripts of its own commit, so one that
+   started before #3693 has no such check: do not re-run it once either has happened. One gap the check cannot
+   see: while another run stands between its images and its tag, nothing newer is published yet. **So finish the newest
+   stopped run first, and never re-run an older one beside it.** `tests/unit/release-repeat.test.ts` stops the
+   publishing jobs before and after every write and runs them again; a new write there needs its stops.
+
    A re-run builds the same commit. When the cause is in the code, the fix is a new commit and a new
    dispatch: with the same number if there is no tag yet. **A failed extension run does not touch the
    release**; report it. Its job's conclusion does not say what it did: read its notice — see

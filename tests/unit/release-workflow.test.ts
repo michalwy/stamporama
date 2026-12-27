@@ -62,6 +62,8 @@ describe("release workflow", () => {
 
     const steps = (name: string) => job(name).filter((line) => /^ {6}- name: /.test(line)).map((line) => line.slice(14));
     assert.deepEqual(steps("release"), [
+      "Check out repository",
+      "Check that this run may still write the version's names",
       "Create the annotated tag",
       "Publish the GitHub Release",
       "Start the extension's submission on the tag",

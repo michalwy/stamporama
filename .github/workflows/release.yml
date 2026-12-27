@@ -25,7 +25,9 @@ name: Release
 # fails: that is how v1.56.0 was lost.
 #
 # **A run that stopped is finished by re-running its failed jobs**, wherever it stopped. Every step
-# finds what an earlier attempt left and goes on from there.
+# finds what an earlier attempt left and goes on from there. **A re-run that comes too late refuses**: a job
+# that writes a name first asks whether the number was released from another commit, or a newer version is
+# out (`scripts/ci/may-write-names.sh`, #3693). `Gate` cannot tell, since a green job does not run again.
 #
 # **The no-downgrade guard.** This run refuses a version that is not newer than the latest published
 # release before it creates anything.
@@ -337,6 +339,12 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Check that this run may still write the version's names
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: scripts/ci/may-write-names.sh "$VERSION" "$GITHUB_SHA"
+
       - name: Download digests
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -406,6 +414,15 @@ jobs:
       NOTES: ${{ inputs.notes }}
 
     steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # This job may write: what it runs talks to GitHub through `gh` alone.
+          persist-credentials: false
+
+      - name: Check that this run may still write the version's names
+        run: scripts/ci/may-write-names.sh "$VERSION" "$GITHUB_SHA"
+
       - name: Create the annotated tag
         run: |
           set -euo pipefail
