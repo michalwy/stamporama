@@ -128,8 +128,10 @@ installation built without the time of its own commit, is done at once. The send
 dismissed report within 30 days, with a reason. It is then *New* again, and its fix is forgotten.
 
 A report you close — *Resolved* or *Dismissed* — **keeps its pictures for 90 days** and then loses
-them; the report, its status, link and note stay. The clock runs from the last change to the report,
-so editing its note or link later starts it again. A report that is still open keeps its
+them; the report, its status, link and note stay. The clock runs from the day you closed it;
+editing its note or link later does not change that. If the report is opened again it keeps its pictures, and the
+90 days start anew when it is next closed. For a report closed in a version that did not yet record the closing
+date, they run from its last change. A report that is still open keeps its
 pictures however old it is.
 
 An agent connected to the instance as an administrator can do the same through the admin tools

@@ -28,6 +28,7 @@ import {
   purgeClosedFeedbackPictures,
   updateFeedbackReport,
 } from "../../src/lib/feedback";
+import { commentOnOwnReport } from "../../src/lib/feedback-conversation";
 import {
   ANONYMOUS_PER_ADDRESS,
   FEEDBACK_SHARED_PAGE_HEADER,
@@ -712,9 +713,10 @@ describe("in-app feedback", () => {
       const past = new Date(now.getTime() - (CLOSED_FEEDBACK_PICTURE_DAYS + 1) * dayMs);
       const recent = new Date(now.getTime() - (CLOSED_FEEDBACK_PICTURE_DAYS - 1) * dayMs);
       for (const id of [oldClosed, oldDismissed, oldOpen]) {
-        await prisma.$executeRaw`UPDATE "feedback_report" SET "updatedAt" = ${past} WHERE "id" = ${id}`;
+        const closedAt = id === oldOpen ? null : past;
+        await prisma.$executeRaw`UPDATE "feedback_report" SET "updatedAt" = ${past}, "closedAt" = ${closedAt} WHERE "id" = ${id}`;
       }
-      await prisma.$executeRaw`UPDATE "feedback_report" SET "updatedAt" = ${recent} WHERE "id" = ${youngClosed}`;
+      await prisma.$executeRaw`UPDATE "feedback_report" SET "updatedAt" = ${recent}, "closedAt" = ${recent} WHERE "id" = ${youngClosed}`;
 
       const doomed = await prisma.feedbackAttachment.findMany({
         where: { feedbackReportId: { in: [oldClosed, oldDismissed] } },
@@ -752,6 +754,86 @@ describe("in-app feedback", () => {
         0,
         "a second pass finds nothing more of these"
       );
+    });
+
+    it("counts the 90 days from the closing, not from the last change (#3703)", async () => {
+      const now = new Date();
+      const daysAgo = (days: number) => new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
+      const past = daysAgo(CLOSED_FEEDBACK_PICTURE_DAYS + 1);
+      const recent = daysAgo(CLOSED_FEEDBACK_PICTURE_DAYS - 1);
+      const report = async (label: string) =>
+        (
+          await createFeedbackReport(
+            { userId: collectorId },
+            submission({ kind: "problem", message: `${RUN} ${label}`, route: "/c/x" }),
+            [{ name: "a.png", bytes: await picture(60, 40) }]
+          )
+        ).id;
+      const age = (id: string, closedAt: Date | null, updatedAt: Date) =>
+        prisma.$executeRaw`UPDATE "feedback_report" SET "closedAt" = ${closedAt}, "updatedAt" = ${updatedAt} WHERE "id" = ${id}`;
+      const row = (id: string) => prisma.feedbackReport.findUniqueOrThrow({ where: { id } });
+
+      // Changed long after the closing: by an administrator's note, and by the sender's comment while the fix waits.
+      const noted = await report("noted later");
+      await updateFeedbackReport(adminId, noted, { status: "dismissed" });
+      await age(noted, past, past);
+      await updateFeedbackReport(adminId, noted, { adminNote: "looked at again" });
+      const commented = await report("commented later");
+      await updateFeedbackReport(adminId, commented, { status: "resolved" });
+      await age(commented, past, past);
+      await prisma.feedbackReport.update({ where: { id: commented }, data: { fixCommitSha: "abcdef0", fixCommittedAt: past, doneAt: null } });
+      assert.equal((await commentOnOwnReport(collectorId, commented, "One more thing.")).outcome, "written");
+      for (const id of [noted, commented]) {
+        const { closedAt, updatedAt } = await row(id);
+        assert.deepEqual(closedAt, past, "a change after the closing leaves its date");
+        assert.ok(updatedAt > recent, "and is a change");
+      }
+
+      // Closed long ago, opened again, and closed again: by an administrator, and by an answered question.
+      const closedAgain = await report("closed again");
+      await updateFeedbackReport(adminId, closedAgain, { status: "resolved" });
+      await age(closedAgain, past, past);
+      await updateFeedbackReport(adminId, closedAgain, { status: "triaged" });
+      await updateFeedbackReport(adminId, closedAgain, { status: "resolved" });
+      const answered = await report("asked after the closing");
+      await updateFeedbackReport(adminId, answered, { status: "dismissed" });
+      await age(answered, past, past);
+      await updateFeedbackReport(adminId, answered, { comment: "Which browser?" });
+      const asked = await report("asked and not answered");
+      await updateFeedbackReport(adminId, asked, { status: "dismissed" });
+      await age(asked, past, past);
+      await updateFeedbackReport(adminId, asked, { comment: "Which browser?" });
+      assert.equal((await commentOnOwnReport(collectorId, answered, "Firefox.")).outcome, "written");
+      for (const id of [closedAgain, answered]) assert.ok((await row(id)).closedAt! >= now, "it has a new closing date");
+      assert.equal((await row(asked)).closedAt, null, "a report that waits for an answer is open");
+      await age(asked, null, past);
+
+      // Closed before the date was written down: the last change counts.
+      const undatedOld = await report("no date, old");
+      const undatedYoung = await report("no date, changed later");
+      for (const id of [undatedOld, undatedYoung]) await updateFeedbackReport(adminId, id, { status: "resolved" });
+      await age(undatedOld, null, past);
+      await age(undatedYoung, null, recent);
+
+      // Closed within the period, by a day and by a second; the date of the last change is not asked.
+      const young = await report("closed 89 days ago");
+      const nearly = await report("closed a second short of 90 days ago");
+      for (const id of [young, nearly]) await updateFeedbackReport(adminId, id, { status: "resolved" });
+      await age(young, recent, past);
+      await age(nearly, new Date(daysAgo(CLOSED_FEEDBACK_PICTURE_DAYS).getTime() + 1000), past);
+
+      // Open however old, also with a closing date that a version before #3639 left on it.
+      const open = await report("open");
+      await age(open, null, past);
+      const openWithDate = await report("open with a date left on it");
+      await age(openWithDate, past, past);
+
+      await purgeClosedFeedbackPictures(now);
+      const pictures = (id: string) => prisma.feedbackAttachment.count({ where: { feedbackReportId: id } });
+      for (const [name, id] of Object.entries({ noted, commented, undatedOld })) assert.equal(await pictures(id), 0, `${name} loses its picture`);
+      for (const [name, id] of Object.entries({ closedAgain, answered, asked, undatedYoung, young, nearly, open, openWithDate })) {
+        assert.equal(await pictures(id), 1, `${name} keeps its picture`);
+      }
     });
 
     it("serves a picture to an administrator only", async () => {
