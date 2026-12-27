@@ -31,8 +31,9 @@ branch, so nothing refreshes the copy on disk.
    conversation and stop rather than deciding either way.
 3. **Read `main`'s own CI run for the commit you are about to release — its colour *and* its job
    conclusions.** The run must have completed and be green: **the release does not run the suites a
-   second time on files somebody has tested** (#3568, #3611, the owner, 2026-12-22 and 2026-12-23). Wait for one still going before you
-   dispatch; the release does not wait, it stops, because a job that only waits holds a runner.
+   second time on files somebody has tested** (#3568, #3611, the owner, 2026-12-22 and 2026-12-23). Wait for
+   one still going ([`collaboration.md`](collaboration.md) § *Waiting*) before you dispatch; the release
+   does not wait, it stops, because a job that only waits holds a runner.
 
    ```bash
    git rev-parse origin/main
@@ -101,7 +102,8 @@ branch, so nothing refreshes the copy on disk.
    tags*): a failed check leaves no tag and the number stays free (#3525). There is no moving `latest` git
    tag (#3375, the owner, 2026-12-18): `install.sh`, `update.sh` and the README one-liners resolve the
    newest published Release.
-5. **Read the run, in the background, and report it**, and which way it took: `Check the commit` is
+5. **Wait for the run by a scheduled wake** (about 10 minutes; [`collaboration.md`](collaboration.md) § *Waiting
+   for CI, a release or a run*), **then read it and report it**, and which way it took: `Check the commit` is
    `skipped` when somebody had tested the files. Then the extension's run on the tag, the one `ci.yml` run whose
    `head_branch` is the tag; every suite in it is `skipped`:
 

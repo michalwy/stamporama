@@ -4,17 +4,22 @@ From the open pull request to the closed issue. The owner does not review pull r
 no reviewer threads** (the owner, 2026-11-22, #2700). Every command is REST (`gh api`). Throughout,
 `R=repos/michalwy/stamporama` and `N` is the pull request's number.
 
-## 1. Wait for CI — one call
+## 1. Wait for CI
 
 ```bash
-scripts/ci/wait-for-checks.sh N      # run in the background, or with a long timeout
+scripts/ci/wait-for-checks.sh N      # in the foreground, with the command timeout at 600000
 ```
 
-It prints **one line** — `green <sha>`, `red <sha>` with each failing check and its URL, or `timeout` —
-and exits 0, 1 or 2. Do not poll by hand. **Green** means each of the five required checks completed with
-`success`, or was `skipped` for a suite because `Detect changes` succeeded and found the diff inside its
-safe list (#798); of a check listed twice the latest `started_at` counts; `failure`, `cancelled`,
-`timed_out` or a missing check is not green. On red, fix, push and wait again.
+**How to wait** is [`collaboration.md`](collaboration.md) § *Waiting for CI, a release or a run*. CI on a
+pull request that changes code takes about 15 minutes, so subscribe; a documentation change is one command.
+`timeout` (still pending after 9 minutes) means subscribe and end the turn. After an event, run the script
+once with `WAIT_TIMEOUT=0`: it checks the head as it stands now.
+
+It prints **one line** — `green <sha>`, `red <sha>` with each failing check and its URL, or `timeout` — and
+exits 0, 1 or 2. **Green** means each of the five required checks completed with `success`, or was `skipped`
+for a suite because `Detect changes` succeeded and found the diff inside its safe list (#798); of a check
+listed twice the latest `started_at` counts; `failure`, `cancelled`, `timed_out` or a missing check is not
+green. On red, fix, push and wait again.
 
 **Closing references.** `Closing reference check` re-runs on every body or title edit
 (`closing-refs.yml`, #935): after an edit, its newest run must have started after the edit before its
@@ -102,11 +107,11 @@ gh api "$R/actions/workflows/ci.yml/runs?branch=main&head_sha=<full-sha>" \
 gh api --paginate "$R/actions/runs/<id>/jobs?per_page=100" --jq '.jobs[] | "\(.conclusion)  \(.name)"'
 ```
 
-Wait for it to complete (in the background, not by polling turn after turn). **Suites that are `skipped`
-in a green run are fine**: the change was documentation, or your pull request's run tested the very same
-files (#3611; the notice of `Detect changes` names it). A branch that was behind `main` when it merged is
-tested here. **A red `main` goes to the project conversation at once**
-([`collaboration.md`](collaboration.md) § *When `main` turns red*).
+No event comes for `main`: if it is still going, schedule one wake ([`collaboration.md`](collaboration.md) §
+*Waiting for CI, a release or a run*). **Suites that are `skipped` in a green run are fine**: the change was
+documentation, or your pull request's run tested the very same files (#3611; the notice of `Detect changes`
+names it). A branch that was behind `main` when it merged is tested here. **A red `main` goes to the project
+conversation at once** ([`collaboration.md`](collaboration.md) § *When `main` turns red*).
 
 ## 6. Close the issue
 

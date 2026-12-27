@@ -4,8 +4,10 @@
 #
 # A thread used to poll CI by hand, one `gh api …/check-runs` every minute or so, and every poll was
 # a model turn. This script does the polling itself, prints nothing while it waits, and ends with a
-# single result line, so the wait costs one tool call. Run it in the background (Claude Code's Bash
-# `run_in_background`) or with a long timeout; CI takes several minutes.
+# single result line, so the wait costs one tool call. Run it in the foreground with the command's
+# timeout at 10 minutes (600000 ms): by default it stops itself before that. When to use it, and when
+# to subscribe instead: docs/agents/collaboration.md, "Waiting for CI, a release or a run".
+# WAIT_TIMEOUT=0 checks once.
 #
 #   scripts/ci/wait-for-checks.sh <PR>
 #
@@ -24,7 +26,7 @@
 # twice (a re-run) counts by its latest `started_at`.
 #
 # Environment: GH_REPO_PATH (default michalwy/stamporama), WAIT_INTERVAL (seconds between polls,
-# default 30), WAIT_TIMEOUT (default 1800), RULESET (default .github/rulesets/main.json).
+# default 30), WAIT_TIMEOUT (default 540), RULESET (default .github/rulesets/main.json).
 
 set -uo pipefail
 
@@ -36,7 +38,7 @@ fi
 
 repo=${GH_REPO_PATH:-michalwy/stamporama}
 interval=${WAIT_INTERVAL:-30}
-limit=${WAIT_TIMEOUT:-1800}
+limit=${WAIT_TIMEOUT:-540}
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 ruleset=${RULESET:-$root/.github/rulesets/main.json}
 
