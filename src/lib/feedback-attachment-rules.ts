@@ -50,9 +50,9 @@ export const CLOSED_FEEDBACK_PICTURE_DAYS = 90;
 export const CLOSED_FEEDBACK_STATUSES = ["resolved", "dismissed"] as const satisfies readonly FeedbackStatus[];
 
 /**
- * The moment before which a closed report loses its pictures. There is no closing date of its own, so
- * the clock reads the report's `updatedAt`: closing is the last change a report normally gets, and any
- * later change (a note, a link) only restarts the clock, which errs on keeping.
+ * The moment before which a report must have been closed (`closedAt`) to lose its pictures now (#3703). A
+ * report closed before that date was written down (#3639) has none: its last change stands in for it,
+ * which is never earlier than its closing.
  */
 export function closedFeedbackPictureCutoff(now: Date): Date {
   return new Date(now.getTime() - CLOSED_FEEDBACK_PICTURE_DAYS * 24 * 60 * 60 * 1000);

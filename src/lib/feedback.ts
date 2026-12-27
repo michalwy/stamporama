@@ -617,7 +617,7 @@ const CLOSED_PICTURE_PURGE_BATCH = 500;
 
 /**
  * Delete the pictures of reports closed longer ago than the period (#3365; the owner, 2026-12-17:
- * 90 days). Run hourly from `instrumentation-node.ts`. **Bytes first, then the row**: a picture whose
+ * 90 days), counted from the closing, whatever was changed since (#3703). Run hourly from `instrumentation-node.ts`. **Bytes first, then the row**: a picture whose
  * bytes could not be deleted keeps its row and is tried again on the next pass, so a row never
  * outlives its bytes by more than a failure. The report itself is not touched — its message, status,
  * issue link and note stay, and it simply shows no pictures.
@@ -625,11 +625,12 @@ const CLOSED_PICTURE_PURGE_BATCH = 500;
 export async function purgeClosedFeedbackPictures(
   now: Date = new Date()
 ): Promise<{ reports: number; pictures: number; bytes: number }> {
+  const cutoff = closedFeedbackPictureCutoff(now);
   const rows = await administration.feedbackAttachment.findMany({
     where: {
       report: {
         status: { in: [...CLOSED_FEEDBACK_STATUSES] },
-        updatedAt: { lt: closedFeedbackPictureCutoff(now) },
+        OR: [{ closedAt: { lt: cutoff } }, { closedAt: null, updatedAt: { lt: cutoff } }],
       },
     },
     select: { id: true, feedbackReportId: true, storageBackend: true, storageKey: true, thumbKey: true, sizeBytes: true },

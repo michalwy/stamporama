@@ -74,9 +74,10 @@ The triage persona is [`feedback-triage.md`](feedback-triage.md); the panel is [
   (*Deleting a report*, below). **A closed report loses its pictures after 90
   days** (#3365; the owner, 2026-12-17): `purgeClosedFeedbackPictures` (`feedback.ts`), hourly from
   `instrumentation-node.ts`, deletes the bytes and thumbnail and then the row of every picture whose
-  report is `resolved` or `dismissed` and was last updated before `closedFeedbackPictureCutoff`
-  (`feedback-attachment-rules.ts`, `CLOSED_FEEDBACK_PICTURE_DAYS`). There is no closing date, so
-  `updatedAt` is the clock — a later note or link restarts it, which errs on keeping; a picture whose
+  report is `resolved` or `dismissed` and was closed before `closedFeedbackPictureCutoff`
+  (`feedback-attachment-rules.ts`, `CLOSED_FEEDBACK_PICTURE_DAYS`). **The clock is `closedAt`** (#3703), so a
+  later note, link or comment does not restart it, and closing the report again does; one closed before
+  #3639 has no such date and counts from `updatedAt`. A picture whose
   bytes could not be deleted keeps its row for the next pass. The report is untouched. A constant,
   not a setting, like the visit sweep's. The panel shows them through
   `/api/admin/feedback-attachments/<id>` (an administrator's session, `404` for anyone else);
@@ -214,7 +215,7 @@ Built by #3639; the rules are pure, in `feedback-lifecycle.ts`, and every writer
   the same. `markDeliveredFixes` sets it: `feedback-fixes-at-start`, once when a process begins to work, and
   `feedback-fixes`, hourly. It is not taken back on an older build.
 - **The 30 days run from `doneAt`, or from `closedAt` for a dismissed report.** One closed by a version before
-  #3639 has neither and cannot be reopened. The picture sweep keeps its own clock, `updatedAt`.
+  #3639 has neither and cannot be reopened. The pictures' 90 days always run from `closedAt`.
 - **What is resolved and then is not forgets its fix**: when its sender reopens it, and when an administrator sets
   another status, unless they name a fix with it. A question only interrupts, and keeps it.
 
