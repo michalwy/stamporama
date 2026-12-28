@@ -676,7 +676,7 @@ describe("chunked card scan upload (#590)", () => {
       data: { updatedAt: new Date(Date.now() - 24 * 60 * 60 * 1000) },
     });
 
-    const freed = await gcStaleScanUploads();
+    const freed = await gcStaleScanUploads(Date.now(), { collectionId });
     assert.ok(freed.uploads >= 1);
     assert.ok(freed.bytes > 0);
     assert.equal(await prisma.scanUpload.count({ where: { id: stale.id } }), 0);
@@ -705,7 +705,7 @@ describe("chunked card scan upload (#590)", () => {
       data: { updatedAt: old },
     });
 
-    await gcStaleScanUploads();
+    await gcStaleScanUploads(Date.now(), { collectionId });
     // Waiting in the queue: safe, parts and all.
     assert.equal(await prisma.scanUpload.count({ where: { id: queued.id } }), 1);
     assert.equal(await stagingExists(queued.id), true);
@@ -773,7 +773,7 @@ describe("chunked card scan upload (#590)", () => {
       where: { id: { in: [half.id, waiting.id] } },
       data: { updatedAt: new Date(Date.now() - 48 * 60 * 60 * 1000) },
     });
-    await gcStaleScanUploads();
+    await gcStaleScanUploads(Date.now(), { collectionId });
     assert.equal(await prisma.scanUpload.count({ where: { id: { in: [half.id, waiting.id] } } }), 2);
 
     await abortScanUpload(userId, collectionId, half.id);
