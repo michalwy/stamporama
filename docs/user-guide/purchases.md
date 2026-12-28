@@ -307,7 +307,8 @@ become a copy's.
 Once a purchase has a photo, a **Photos** card on its screen shows them. Hover one to see it larger,
 click it to open it full size and step through the others. **Add photos** on the card — or the header's
 **⋮ → Add photos** while it has none — picks pictures from your computer (JPEG, PNG or WebP), as
-many as you like. To remove one, open it and click **Remove photo**; the photo is deleted, and nothing
+many as you like. Three upload at a time, and the card shows the speed and the time left of each and of
+all of them. To remove one, open it and click **Remove photo**; the photo is deleted, and nothing
 else about the purchase changes.
 
 ## A document's note
@@ -794,10 +795,8 @@ the bottom right corner of the window, over the page, on **every screen** — th
 other — for as long as something is on its way. Each file has a row there: its name, the order it
 belongs to (a link back to it), where it is, and the bar while it uploads.
 
-- **Uploading…**, with a bar and a percentage on the file's row.
-  That is real: it counts the pieces of the file the app has actually taken, not what your browser
-  has handed to the network. You can move around the app while it uploads; **keep the browser tab
-  open** — closing or reloading it stops the upload, and the browser asks first.
+- **Uploading…**, with a bar, a percentage, the speed and the time left on the file's row. You can move
+  around the app while it uploads; **keep the browser tab open** — closing or reloading it stops the upload, and the browser asks first.
 - **Preparing the scan…**, on the same row. The bytes are all in; what is happening now is the app opening a very large image and making the working copy the
   cut editor draws. On a big card that can take a few minutes, so it happens **in the background**:
   from the moment the row says so **the scan is safe**, and you can go anywhere in the app, reload
@@ -851,17 +850,23 @@ A sitting at the scanner makes many cards. Choose **all of their files at once**
 scans** — or drag them from your desktop onto the **Card scans** section — and leave them to it:
 
 - **Each file becomes a card of its own**, a front, numbered in the order you chose them.
-- They **upload one after another**, and each is prepared as soon as it has arrived, so the first can
-  be cut while the next is still uploading.
+- **Three upload at the same time**, and the next begins as soon as one is in. Each is prepared as soon
+  as it has arrived, so the first can be cut while others are still uploading. A small file may arrive
+  before a large one chosen earlier; the cards are still numbered in the order you chose them.
 - Each file has its own row in the panel of scans being added, saying where it is: **Waiting to
-  upload**, **Uploading…** with its percentage, then **Waiting its turn to be prepared**, **Preparing
+  upload**, **Uploading…** with its percentage, its speed and the time left (*42% · 3.2 MB/s · 15 s
+  left*), then **Waiting its turn to be prepared**, **Preparing
   the scan…** — and then it leaves the panel and is the batch itself in the **Card scans** section,
   ready to cut. The section shows no upload cards.
-- **What is being worked on stays at the top of the panel**: the file uploading and the scan being
+- **All of them together** have a line of their own under the panel's heading, with the same three: how
+  much of the batch is in, how fast it goes and how long it will still take. The speed is that of the last
+  ten seconds, so both follow your connection.
+- **What is being worked on stays at the top of the panel**: the files uploading and the scan being
   prepared, then files that failed or were not accepted, then those waiting to upload. A scan that is
   uploaded and only waits its turn to be prepared moves to the bottom. This is only how the panel
   lists them; your cards keep the order you chose the files in.
-- **The panel folds to one line** — *Uploading 3 of 12 · Preparing 1* — with its heading. Folded
+- **The panel folds to its heading** — *Uploading, 2 of 12 done · Preparing 1* — and the line for the
+  whole batch. Folded
   once, it stays folded: the next batch, after a reload and on another screen it appears folded until
   you unfold it, and unfolded the other way round. It **closes by itself** when nothing is left in
   progress.

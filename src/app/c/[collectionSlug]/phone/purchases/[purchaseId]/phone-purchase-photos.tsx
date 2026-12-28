@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { addPurchasePhotosAction } from "@/app/actions/purchases";
 import { photoFullUrl, photoThumbUrl } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
 import { stagePhoto } from "@/app/c/[collectionSlug]/shared/stage-photo";
+import { UploadsProgress } from "@/app/c/[collectionSlug]/shared/uploads-progress";
+import { useUploads } from "@/app/c/[collectionSlug]/shared/use-uploads";
 import { THUMB_OBJECT_FIT } from "@/app/photo-viewer";
 import { PhoneCameraButton } from "../phone-camera-button";
 
@@ -23,26 +25,22 @@ export function PhonePurchasePhotos({
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
-  const [uploading, setUploading] = useState(false);
+  const uploads = useUploads();
   const [error, setError] = useState<string | null>(null);
-  const busy = uploading || isPending;
+  const busy = uploads.view !== null || isPending;
 
   async function takePhoto(file: File) {
     setError(null);
-    setUploading(true);
-    let uploadId: string;
-    try {
-      uploadId = (await stagePhoto(collectionId, file)).id;
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "The photo could not be uploaded.");
+    const [result] = await uploads.send([file], (f, onProgress) => stagePhoto(collectionId, f, onProgress));
+    if ("error" in result) {
+      setError(result.error);
       return;
-    } finally {
-      setUploading(false);
     }
+    const uploadId = result.value.id;
     startTransition(async () => {
-      const result = await addPurchasePhotosAction(collectionId, purchaseId, [uploadId]);
-      if (result.status === "success") router.refresh();
-      else if (result.status === "error") setError(result.message);
+      const added = await addPurchasePhotosAction(collectionId, purchaseId, [uploadId]);
+      if (added.status === "success") router.refresh();
+      else if (added.status === "error") setError(added.message);
     });
   }
 
@@ -59,7 +57,8 @@ export function PhonePurchasePhotos({
           ))}
         </div>
       )}
-      {busy && <p style={NOTE}>Adding the photo…</p>}
+      <UploadsProgress uploads={uploads.view} />
+      {isPending && <p style={NOTE}>Adding the photo…</p>}
       {error && (
         <p role="alert" style={ERROR}>
           {error}

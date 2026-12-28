@@ -205,6 +205,30 @@ describe("files on conversation log entries (#2150)", () => {
       );
     });
 
+    it("keeps at most that many of files sent side by side, in the order they were chosen (#3725)", async () => {
+      const [entryId] = await createConversationEntries(userId, collectionId, annaId, [entry("Sent at once")], "collector");
+      await addConversationAttachments(
+        userId,
+        collectionId,
+        entryId,
+        Array.from({ length: MAX_ATTACHMENTS_PER_ENTRY - 2 }, (_, i) => ({ name: `scan-${i}.pdf`, bytes: PDF })),
+        new Date(Date.now() - 60_000)
+      );
+      const chosen = Date.now() - 1_000;
+      const results = await Promise.allSettled(
+        [2, 1, 0].map((i) =>
+          addConversationAttachments(userId, collectionId, entryId, [{ name: `late-${i}.pdf`, bytes: PDF }], new Date(chosen + i))
+        )
+      );
+      assert.equal(results.filter((r) => r.status === "rejected").length, 1);
+      const view = await readConversationLog(userId, collectionId, annaId, null);
+      const names = view!.entries.find((e) => e.id === entryId)!.attachments.map((a) => a.fileName);
+      assert.equal(names.length, MAX_ATTACHMENTS_PER_ENTRY);
+      const late = names.slice(-2);
+      assert.deepEqual(late, [...late].sort());
+      assert.ok(late.every((name) => name.startsWith("late-")));
+    });
+
     it("deletes the bytes when a file is removed, when its entry is deleted, and when the contact is", async () => {
       const [first, second] = await createConversationEntries(userId, collectionId, annaId, [entry("One"), entry("Two")], "collector");
       const [removed] = await addConversationAttachments(userId, collectionId, first, [{ name: "a.png", bytes: await picture(10) }]);

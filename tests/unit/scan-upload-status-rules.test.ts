@@ -134,12 +134,16 @@ describe("the panel of scans being added (#2099)", () => {
   it("folds to one line, each part only when it counts", () => {
     assert.equal(
       scanProgressSummary({
-        uploading: { position: 3, of: 12 },
+        uploading: { done: 2, of: 12 },
         waiting: 9,
         notUploaded: 0,
         preparing: 1,
       }),
-      "Uploading 3 of 12 · Preparing 1"
+      "Uploading, 2 of 12 done · Preparing 1"
+    );
+    assert.equal(
+      scanProgressSummary({ uploading: { done: 0, of: 1 }, waiting: 0, notUploaded: 0, preparing: 0 }),
+      "Uploading"
     );
     assert.equal(
       scanProgressSummary({ uploading: null, waiting: 0, notUploaded: 0, preparing: 2 }),

@@ -19,6 +19,8 @@ import { turnBy, type QuarterTurn } from "@/lib/tile-turn";
 import { PHOTO_SOURCE_MAX_LENGTH } from "@/lib/photo-source";
 import { derivePhotoChangeSet } from "./photo-change-set";
 import { stagePhoto } from "@/app/c/[collectionSlug]/shared/stage-photo";
+import { transferText, type Transfer } from "@/app/c/[collectionSlug]/shared/upload-progress";
+import { useUploads } from "@/app/c/[collectionSlug]/shared/use-uploads";
 import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
 import {
   PhotoScalePicker,
@@ -74,10 +76,6 @@ interface Entry {
   sourceUrl: string;
   status: EntryStatus;
   errorMsg?: string;
-  /** Upload progress 0..1 (staged uploads only; committed photos are always 1). */
-  progress: number;
-  /** File size in bytes — weights this upload's share of the aggregate bar. */
-  size: number;
   /** A quarter-turn to apply on Save (#1006) — staged uploads only. Previewed here by turning the
    * card's picture and written to the bytes by the save, so turning back and forth costs nothing. */
   turn: QuarterTurn;
@@ -169,8 +167,6 @@ function committedToEntry(
     title: p.title ?? "",
     sourceUrl: p.sourceUrl ?? "",
     status: "done",
-    progress: 1,
-    size: 0,
     turn: 0,
   };
 }
@@ -270,21 +266,23 @@ export function PhotoEditor({
     objectUrls.current.add(url);
   }, []);
 
-  // --- Upload a file; patches the matching entry's progress/status as it goes ---
-  const uploadFile = useCallback(
-    (file: File, localId: string) => {
-      const patch = (change: Partial<Entry>) =>
-        setEntries((es) => es.map((e) => (e.localId === localId ? { ...e, ...change } : e)));
-      stagePhoto(collectionId, file, (progress) =>
-        setEntries((es) =>
-          es.map((e) => (e.localId === localId && e.status === "uploading" ? { ...e, progress } : e))
-        )
-      ).then(
-        (staged) => patch({ uploadId: staged.id, status: "done", progress: 1 }),
-        (err: Error) => patch({ status: "error", errorMsg: err.message })
-      );
+  // --- Upload the files, a few at a time (#3725); each entry's status is patched as its file ends, and
+  // how far the ones on their way are is `uploads`' own ---
+  const { view: uploads, send: sendFiles, drop: dropUpload } = useUploads();
+  const uploadFiles = useCallback(
+    (files: File[], localIds: string[]) => {
+      void sendFiles(files, (file, onProgress) => stagePhoto(collectionId, file, onProgress), {
+        keys: localIds,
+        onEach: (result, i) => {
+          const change: Partial<Entry> =
+            "value" in result
+              ? { uploadId: result.value.id, status: "done" }
+              : { status: "error", errorMsg: result.error };
+          setEntries((es) => es.map((e) => (e.localId === localIds[i] ? { ...e, ...change } : e)));
+        },
+      });
     },
-    [collectionId]
+    [collectionId, sendFiles]
   );
 
   const addFiles = useCallback(
@@ -295,7 +293,6 @@ export function PhotoEditor({
         const localId = nextLocalId();
         const previewUrl = URL.createObjectURL(file);
         markPreviewUrl(previewUrl);
-        uploadFile(file, localId);
         return {
           localId,
           source: "staged" as const,
@@ -305,11 +302,10 @@ export function PhotoEditor({
           title: "",
           sourceUrl: "",
           status: "uploading" as const,
-          progress: 0,
-          size: file.size,
           turn: 0 as const,
         };
       });
+      uploadFiles(files, fresh.map((e) => e.localId));
       setEntries((es) => {
         // Auto-fill the reserved slots in order (front→back, or just main): each fresh photo
         // takes the next still-empty slot; the rest are extras.
@@ -325,12 +321,16 @@ export function PhotoEditor({
         return [...es, ...withRoles];
       });
     },
-    [markPreviewUrl, uploadFile, slots]
+    [markPreviewUrl, uploadFiles, slots]
   );
 
-  const removeEntry = useCallback((localId: string) => {
-    setEntries((es) => es.filter((e) => e.localId !== localId));
-  }, []);
+  const removeEntry = useCallback(
+    (localId: string) => {
+      dropUpload(localId);
+      setEntries((es) => es.filter((e) => e.localId !== localId));
+    },
+    [dropUpload]
+  );
 
   /** A quarter to the right, on a photo being added (#1006). Round the clock and back to upright on
    * the fourth press, so there is one control rather than two. */
@@ -380,18 +380,6 @@ export function PhotoEditor({
     });
   }, []);
 
-  // Aggregate upload progress across everything still in flight, weighted by file size so a big
-  // photo doesn't get the same say as a tiny one. Falls back to a plain average if sizes are
-  // unknown (0). The bar shows only while at least one upload is running.
-  const uploadingEntries = entries.filter((e) => e.status === "uploading");
-  const totalBytes = uploadingEntries.reduce((s, e) => s + e.size, 0);
-  const aggregateFraction =
-    uploadingEntries.length === 0
-      ? 0
-      : totalBytes > 0
-        ? uploadingEntries.reduce((s, e) => s + e.size * e.progress, 0) / totalBytes
-        : uploadingEntries.reduce((s, e) => s + e.progress, 0) / uploadingEntries.length;
-
   return (
     <div>
       {/* The upload's progress rides the heading's row (#2879), shown only while one is in flight:
@@ -414,17 +402,17 @@ export function PhotoEditor({
             gap: "0.5rem",
             fontSize: "0.75rem",
             color: "var(--color-text-secondary)",
-            visibility: uploadingEntries.length > 0 ? "visible" : "hidden",
+            visibility: uploads ? "visible" : "hidden",
+            fontVariantNumeric: "tabular-nums",
           }}
-          aria-hidden={uploadingEntries.length === 0}
+          aria-hidden={!uploads}
         >
           <span>
-            Uploading {uploadingEntries.length}{" "}
-            {uploadingEntries.length === 1 ? "photo" : "photos"}…{" "}
-            {Math.round(aggregateFraction * 100)}%
+            {uploads &&
+              `${uploads.whole.files > 1 ? `Uploading, ${uploads.whole.sent} of ${uploads.whole.files} done` : "Uploading"} · ${transferText(uploads.whole)}`}
           </span>
           <div style={{ width: "6rem" }}>
-            <ProgressBar fraction={aggregateFraction} />
+            <ProgressBar fraction={uploads?.whole.fraction ?? 0} />
           </div>
         </div>
       </div>
@@ -451,6 +439,7 @@ export function PhotoEditor({
               <PhotoCard
                 key={entry.localId}
                 entry={entry}
+                transfer={uploads?.files.find((f) => f.key === entry.localId) ?? null}
                 disabled={disabled}
                 slots={slots}
                 onToggleRole={(role) => toggleRole(entry.localId, role)}
@@ -526,6 +515,7 @@ export function PhotoEditor({
 
 function PhotoCard({
   entry,
+  transfer,
   disabled,
   slots,
   onToggleRole,
@@ -541,6 +531,8 @@ function PhotoCard({
   onDropOn,
 }: {
   entry: Entry;
+  /** How far its upload is; null while it waits for its turn, and once it is in. */
+  transfer: Transfer | null;
   disabled: boolean;
   slots: SlotRole[];
   onToggleRole: (role: SlotRole) => void;
@@ -615,9 +607,9 @@ function PhotoCard({
         />
         {entry.status === "uploading" && (
           <>
-            <div style={STATUS_OVERLAY}>{Math.round(entry.progress * 100)}%</div>
+            <div style={STATUS_OVERLAY}>{transfer ? transferText(transfer) : "Waiting to upload"}</div>
             <div style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}>
-              <ProgressBar fraction={entry.progress} rounded={false} />
+              <ProgressBar fraction={transfer?.fraction ?? 0} rounded={false} />
             </div>
           </>
         )}

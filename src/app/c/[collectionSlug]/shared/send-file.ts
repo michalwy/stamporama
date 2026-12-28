@@ -1,6 +1,8 @@
 import type { OtherWay } from "@/lib/browser-uploads";
 import type { FilePlan } from "@/lib/file-uploads";
 import { PICTURE_HEAD_BYTES, pictureMimeOf } from "@/lib/photos/picture-mime";
+import { onConnection } from "./upload-limits";
+import type { OnProgress } from "./upload-progress";
 
 /**
  * Send a file to storage by itself, in parts (#3579). Where a part goes is what the server says of it: an
@@ -16,6 +18,9 @@ import { PICTURE_HEAD_BYTES, pictureMimeOf } from "@/lib/photos/picture-mime";
  * **A way that passes nothing is changed** (#3592): a proxy may refuse the size of a part, and a bucket may
  * not allow this page's address. So until one part has got through, the first is sent alone, and when it
  * fails the server is asked for another way, which later files of this page then take from the start.
+ *
+ * **Other files may be on their way beside it** (#3725), so each part waits for one of the page's connections
+ * (`upload-limits.ts`), and what another file has learnt of the way counts for this one.
  */
 
 const PARTS_AT_ONCE = 3;
@@ -49,13 +54,13 @@ export type Sent = { done: true } | { done: false; scan: Extract<OtherWay, { thr
 
 /**
  * Send everything of `file` that is missing. `done: false` when it has to go through the app instead.
- * `onProgress` is told how much of it is there, from 0 to 1.
+ * `onProgress` is told how much of it is there, first of all what was there before.
  */
 export async function sendFile(input: {
   collectionId: string;
   uploadId: string;
   file: File;
-  onProgress?: (fraction: number) => void;
+  onProgress?: OnProgress;
 }): Promise<Sent> {
   const { file, onProgress } = input;
   const base = `/api/collections/${input.collectionId}/uploads/${input.uploadId}`;
@@ -76,12 +81,12 @@ export async function sendFile(input: {
   const take = (next: FilePlan) => {
     plan = next;
     missing = new Map(next.missing.map(({ part, url }) => [part, url]));
-    tell();
+    tell(true);
   };
-  const tell = () => {
+  const tell = (alreadyThere = false) => {
     let left = 0;
     for (const part of missing.keys()) left += blobOf(part).size - (going.get(part) ?? 0);
-    onProgress?.(file.size > 0 ? 1 - left / file.size : 1);
+    onProgress?.(file.size > 0 ? 1 - left / file.size : 1, alreadyThere);
   };
 
   /** One question for all the parts that failed together. */
@@ -91,11 +96,14 @@ export async function sendFile(input: {
   /** True once the part is there; false when it never got through. */
   async function send(part: number, attempts: number): Promise<boolean> {
     for (let attempt = 1; ; attempt++) {
-      const url = missing.get(part);
-      if (url === undefined) return true;
-      const answer = await put(url, blobOf(part), (loaded) => {
-        going.set(part, loaded);
-        tell();
+      const answer = await onConnection(async () => {
+        // Read once it is its turn: the addresses may have been asked for again meanwhile.
+        const url = missing.get(part);
+        if (url === undefined) return "stored";
+        return put(url, blobOf(part), (loaded) => {
+          going.set(part, loaded);
+          tell();
+        });
       });
       going.delete(part);
       if (answer === "stored") {
@@ -121,6 +129,8 @@ export async function sendFile(input: {
       wayIsOpen = true;
       break;
     }
+    // Another file's part got through meanwhile, so this one only had bad luck.
+    if (wayIsOpen) break;
     if (!mayChange) throw new SendFileError(DROPPED);
     mayChange = false;
     const before = plan.partBytes;

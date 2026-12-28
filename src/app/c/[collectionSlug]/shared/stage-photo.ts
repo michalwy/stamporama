@@ -2,6 +2,8 @@ import type { StagedUpload } from "@/lib/photos";
 import type { PictureJobAnswer } from "@/lib/picture-jobs";
 import { settledPictureJob } from "./picture-job";
 import { ask, pictureTypeOf, Refused, sendFile } from "./send-file";
+import { onConnection } from "./upload-limits";
+import type { OnProgress } from "./upload-progress";
 
 const FAILED = "Upload failed.";
 
@@ -16,10 +18,10 @@ const stopped = new Map<string, string>();
 export async function stagePhoto(
   collectionId: string,
   file: File,
-  onProgress?: (fraction: number) => void
+  onProgress?: OnProgress
 ): Promise<StagedUpload> {
   const sent = sendToStorage(collectionId, file, onProgress).then(
-    (answer) => answer ?? send(collectionId, file, onProgress)
+    (answer) => answer ?? onConnection(() => send(collectionId, file, onProgress))
   );
   const answer = await settledPictureJob(collectionId, sent);
   if (answer.status === "error") throw new Error(answer.message);
@@ -30,7 +32,7 @@ export async function stagePhoto(
 async function sendToStorage(
   collectionId: string,
   file: File,
-  onProgress?: (fraction: number) => void
+  onProgress?: OnProgress
 ): Promise<PictureJobAnswer<StagedUpload> | null> {
   const mime = await pictureTypeOf(file);
   if (!mime) throw new Error("Unsupported image type. Use JPEG, PNG, or WebP.");
@@ -71,7 +73,7 @@ async function sendToStorage(
 function send(
   collectionId: string,
   file: File,
-  onProgress?: (fraction: number) => void
+  onProgress?: OnProgress
 ): Promise<PictureJobAnswer<StagedUpload>> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();

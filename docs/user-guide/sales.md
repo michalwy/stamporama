@@ -1377,7 +1377,7 @@ colours.
 - **An entry can keep files** — a payment confirmation, a photo of a damaged stamp, a scan of a
   certificate, a screenshot of what was agreed. **Attach files** in the entry's **⋮** menu adds
   pictures (JPEG, PNG or WebP) and PDFs, several at a time and up to 20 on one entry, each as large
-  as a photo may be (200 MB). They are shown under the entry: a picture as a thumbnail that
+  as a photo may be (200 MB). Three upload at a time, with their speed and the time left. They are shown under the entry: a picture as a thumbnail that
   enlarges when clicked, a PDF by its name, which opens it in a new tab. The **×** on a file removes
   it. Files are kept as they came, belong to their entry alone — they never become offer photos —
   and are deleted with it. An assistant can attach them too.
@@ -1393,7 +1393,8 @@ the posting receipt, a tracking slip. They are what settles a dispute about a lo
 parcel, so they are kept with the sale rather than somewhere on your phone.
 
 - **⋮ → Add attachments** in the sale's header picks files: pictures (JPEG, PNG or WebP) and PDFs,
-  as many as you need and several at a time, each as large as a photo may be (200 MB). Once the
+  as many as you need and several at a time, each as large as a photo may be (200 MB). Three
+  upload at a time, with the speed and the time left of each and of all of them. Once the
   sale has one, an **Attachments** card shows them under the header, with its own **Add
   attachments** button.
 - **A picture** is a thumbnail that enlarges when you hover it; a click opens it full size, where the

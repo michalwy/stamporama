@@ -91,14 +91,15 @@ function requestsTo(server: Server) {
 
 describe("sending a file to storage (#3579)", () => {
   let page = 0;
+  let sendFile: typeof import("../../src/app/c/[collectionSlug]/shared/send-file").sendFile;
   let send: (server: Server) => Promise<Sent>;
   let progress: number[];
 
   beforeEach(async () => {
     // A page of its own for each test, since a page remembers.
-    const { sendFile } = (await import(
+    ({ sendFile } = (await import(
       `../../src/app/c/[collectionSlug]/shared/send-file.ts?page=${page++}`
-    )) as typeof import("../../src/app/c/[collectionSlug]/shared/send-file");
+    )) as typeof import("../../src/app/c/[collectionSlug]/shared/send-file"));
     const { setTimeout } = globalThis;
     // Nobody waits here between two attempts.
     mock.method(globalThis, "setTimeout", (work: () => void, ms: number) => setTimeout(work, ms < 60_000 ? 0 : ms));
@@ -124,6 +125,41 @@ describe("sending a file to storage (#3579)", () => {
     assert.deepEqual([server.asked.addresses, server.asked.otherWay], [1, 0]);
     assert.deepEqual([progress[0], progress.at(-1)], [0, 1]);
     assert.ok(progress.every((fraction, i) => i === 0 || fraction >= progress[i - 1]), "never backwards");
+  });
+
+  it("takes no more than five connections for all the files on their way (#3725)", async () => {
+    // One storage for the three, told apart by the name of the upload: the connections are counted together.
+    const servers = [0, 1, 2].map(() => new Server(39 * MB));
+    const serverOf = (url: string) => servers[Number(/upload-(\d)/.exec(url)![1])];
+    let going = 0;
+    let most = 0;
+    mock.method(globalThis, "fetch", async (url: string) => {
+      const answer = await serverOf(url).fetch(url);
+      const text = (await answer.text()).replaceAll("storage.example/", `storage.example/${/upload-\d/.exec(url)![0]}/`);
+      return new Response(text, { headers: { "content-type": "application/json" } });
+    });
+    (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = class extends EventTarget {
+      status = 0;
+      upload = new EventTarget();
+      private url = "";
+      open(_method: string, url: string) {
+        this.url = url;
+      }
+      setRequestHeader() {}
+      send(body: Blob) {
+        most = Math.max(most, ++going);
+        setImmediate(() => {
+          going--;
+          this.status = serverOf(this.url).put(this.url.replace(/upload-\d\//, ""), body.size);
+          this.dispatchEvent(new Event("loadend"));
+        });
+      }
+    };
+    const file = new File([new Uint8Array(39 * MB)], "card.jpg");
+    const sent = servers.map((_, i) => sendFile({ collectionId: "c", uploadId: `upload-${i}`, file }));
+    assert.deepEqual(await Promise.all(sent), [{ done: true }, { done: true }, { done: true }]);
+    assert.deepEqual(servers.map((s) => s.held.size), [10, 10, 10]);
+    assert.equal(most, 5);
   });
 
   it("sends a part that failed to a new address, and none that is there", async () => {

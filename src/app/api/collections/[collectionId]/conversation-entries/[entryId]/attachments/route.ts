@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { collectionDb } from "@/lib/db-handles";
 import { MAX_UPLOAD_BYTES } from "@/lib/photos/process";
-import { attachmentTooLargeMessage } from "@/lib/conversation-attachment-rules";
+import { attachmentChosenAt, attachmentTooLargeMessage } from "@/lib/conversation-attachment-rules";
 import { ConversationAttachmentError, addConversationAttachments } from "@/lib/conversation-attachments";
 import { logError } from "@/lib/platform/server-log";
 
@@ -45,7 +45,8 @@ export async function POST(
       session.user.id,
       collectionId,
       entryId,
-      await Promise.all(files.map(async (file) => ({ name: file.name, bytes: Buffer.from(await file.arrayBuffer()) })))
+      await Promise.all(files.map(async (file) => ({ name: file.name, bytes: Buffer.from(await file.arrayBuffer()) }))),
+      attachmentChosenAt(form.get("chosenAt"), Date.now())
     );
     return NextResponse.json({ attachments }, { status: 201 });
   } catch (err) {

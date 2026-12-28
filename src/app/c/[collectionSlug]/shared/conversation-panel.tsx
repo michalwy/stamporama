@@ -16,6 +16,10 @@ import { useEscapeLayer } from "@/app/escape-stack";
 import { usePersistedFlag } from "@/app/c/[collectionSlug]/shared/use-persisted-flag";
 import { useAiAvailable } from "@/app/c/[collectionSlug]/shared/use-ai-available";
 import { BuyerMessageAi } from "@/app/c/[collectionSlug]/shared/buyer-message-ai";
+import { postAttachment } from "@/app/c/[collectionSlug]/shared/post-attachment";
+import type { OnProgress } from "@/app/c/[collectionSlug]/shared/upload-progress";
+import { UploadsProgress } from "@/app/c/[collectionSlug]/shared/uploads-progress";
+import { firstError, useUploads } from "@/app/c/[collectionSlug]/shared/use-uploads";
 import { formatInstant, fromLocalInputValue, toLocalInputValue } from "../auctions/auction-format";
 import { formatEntityNo } from "@/lib/quick-jump";
 import {
@@ -186,17 +190,12 @@ export function conversationAttachmentUrl(collectionId: string, attachmentId: st
   return `/api/collections/${collectionId}/conversation-attachments/${attachmentId}${thumb ? "?variant=thumb" : ""}`;
 }
 
-/** Attach one file to an entry; the route checks it again and says why it refuses one. */
-async function uploadAttachment(collectionId: string, entryId: string, file: File): Promise<void> {
-  const form = new FormData();
-  form.append("file", file);
-  const res = await fetch(`/api/collections/${collectionId}/conversation-entries/${entryId}/attachments`, {
-    method: "POST",
-    body: form,
-  });
-  if (res.ok) return;
-  const body = await res.json().catch(() => null);
-  throw new Error(body?.error ?? `"${file.name}" could not be attached.`);
+/** What sends one file of a batch chosen now to an entry. */
+function attachmentUpload(collectionId: string, entryId: string) {
+  const url = `/api/collections/${collectionId}/conversation-entries/${entryId}/attachments`;
+  const now = Date.now();
+  return (file: File, onProgress: OnProgress, index: number) =>
+    postAttachment(url, file, { chosenAt: now + index, onProgress, failed: `"${file.name}" could not be attached.` });
 }
 
 interface ConversationButtonProps {
@@ -259,7 +258,7 @@ function ConversationPanel({
   const { toast } = useToast();
   const fileInput = useRef<HTMLInputElement>(null);
   const [attachTo, setAttachTo] = useState<string | null>(null);
-  const [uploading, setUploading] = useState(0);
+  const uploads = useUploads();
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [viewing, setViewing] = useState<{ entryId: string; index: number } | null>(null);
   // An entry's `⋮` menu keeps its own Escape listener; while one is up the panel steps out of the
@@ -271,18 +270,9 @@ function ConversationPanel({
 
   async function attachFiles(entryId: string, files: File[]) {
     setUploadError(null);
-    setUploading(files.length);
-    let attached = 0;
-    for (const file of files) {
-      try {
-        await uploadAttachment(collectionId, entryId, file);
-        attached += 1;
-      } catch (err) {
-        setUploadError(err instanceof Error ? err.message : `"${file.name}" could not be attached.`);
-      } finally {
-        setUploading((n) => n - 1);
-      }
-    }
+    const results = await uploads.send(files, attachmentUpload(collectionId, entryId));
+    setUploadError(firstError(results));
+    const attached = results.filter((result) => "value" in result).length;
     if (attached > 0) {
       toast({ message: attached === 1 ? "File attached" : `${attached} files attached` });
       void queryClient.invalidateQueries({ queryKey: conversationKeys.all(collectionId) });
@@ -322,7 +312,6 @@ function ConversationPanel({
         <div style={{ ...PANEL_ROW, borderBottom: "1px solid var(--color-border)" }}>
           <span style={{ fontWeight: 600, color: "var(--color-text-primary)" }}>Conversation</span>
           {data && <span style={CHIP}>{total}</span>}
-          {uploading > 0 && <span style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)" }}>Uploading…</span>}
           <span style={{ flex: 1 }} />
           <Tooltip content="Close the conversation (Esc)">
             <button type="button" aria-label="Close" onClick={onClose} style={CLOSE_BUTTON}>
@@ -366,6 +355,7 @@ function ConversationPanel({
 
         {/* The log scrolls here, on its own; the header with *Add entry* stays put. */}
         <div style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
+          <UploadsProgress uploads={uploads.view} style={{ padding: "0.75rem 1.25rem 0" }} />
           {uploadError && (
             <p role="alert" style={{ margin: 0, padding: "0.5rem 1.25rem 0", fontSize: "0.8125rem", color: "var(--color-error)" }}>
               {uploadError}
@@ -394,7 +384,7 @@ function ConversationPanel({
                   collectionId={collectionId}
                   collectionSlug={collectionSlug}
                   showSale={shownSaleId === null}
-                  busy={isPending || uploading > 0}
+                  busy={isPending || uploads.view !== null}
                   onMenuOpenChange={(open) =>
                     setOpenMenus((ids) => {
                       if (open === ids.has(entry.id)) return ids;
