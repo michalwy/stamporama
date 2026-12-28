@@ -1662,13 +1662,19 @@ Envelopes**. Set it once; each field is saved as you leave it.
 - **My address** — printed top left, line by line as you type it, without the country. **My country** is
   beside it; it starts as your [home market](#home-market). **Print my address** says whether a print
   starts with your address on it.
-- **Text size** — small, normal or large. A long address is made smaller on its own where it would not fit.
+- **Place of the buyer's address** — how far it is from the right and from the bottom edge. It is anchored in
+  the bottom right corner and grows up and to the left with more and longer lines. It starts at 15 mm and
+  20 mm; the post keeps the lowest 15 mm clear.
+- **Place of my address** — how far it is from the left and from the top edge, 10 mm each to begin with. Both
+  places hold for every envelope; a [label](sales.md#addressing-the-envelope) has margins of its own.
+- **Text size** — small, normal or large.
 - **Labels on a sheet** — the A4 sheet of labels you use for envelopes too wide for the printer: 4, 8 or 10.
 - **Move the print** — how far to move it right and down, in millimetres, where your printer puts it a
   little off; a minus moves it left or up.
-- **Test print** — prints your envelope with a made-up recipient and a cross. Measure the cross from the left
-  and the top edge: what it is off by goes into **Move the print**. In the browser's print window choose
-  the envelope's size as the paper, no margins and a scale of 100%.
+- **Test print** — shows your envelope with a made-up recipient and a cross, as the settings place them, and
+  prints it. Measure the cross from the left
+  and the top edge: what it is off by goes into **Move the print**. See
+  [the print window](sales.md#the-print-window) for the paper to choose.
 
 ## Collage templates
 

@@ -79,6 +79,12 @@ model EnvelopeSettings {
   printSender   Boolean @default(true)
   // `small`, `normal` or `large` — a key of `ENVELOPE_TEXT_SIZES`.
   textSize      String  @default("normal")
+  // Where the addresses stand on an envelope, in millimetres from the corner each is anchored in (#3730);
+  // the defaults are `ENVELOPE_PLACES` too.
+  recipientRightMm  Decimal @default(15) @db.Decimal(4, 1)
+  recipientBottomMm Decimal @default(20) @db.Decimal(4, 1)
+  senderLeftMm      Decimal @default(10) @db.Decimal(4, 1)
+  senderTopMm       Decimal @default(10) @db.Decimal(4, 1)
   // How far this printer has to be corrected, in millimetres: right and down are positive.
   offsetXMm     Decimal @default(0) @db.Decimal(4, 1)
   offsetYMm     Decimal @default(0) @db.Decimal(4, 1)

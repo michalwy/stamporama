@@ -3,13 +3,16 @@ import { assertCollectionOwner } from "./collection-owner";
 import { isCountryCode } from "./countries";
 import { collectionDb } from "./db-handles";
 import {
+  ENVELOPE_PLACES,
   envelopeTextSize,
   ENVELOPE_TEXT_SIZES,
   labelCount,
   labelSheet,
   LABEL_SHEETS,
+  type EnvelopePlaces,
   type EnvelopeTextSize,
   type LabelSheetKey,
+  type PrinterCorrection,
 } from "./envelope-layout";
 import { NotFoundError } from "./platform/not-found";
 
@@ -19,7 +22,7 @@ import { NotFoundError } from "./platform/not-found";
 // **No buyer's address passes through here**, nor through any other module on the server (the owner,
 // 2026-12-28): it is pasted for one print, and the browser lays it out and prints it.
 
-export interface EnvelopeSettingsData {
+export interface EnvelopeSettingsData extends EnvelopePlaces, PrinterCorrection {
   /** The sender's lines without the country; null where none was typed. */
   senderAddress: string | null;
   /** The country chosen, or the collection's home market. */
@@ -27,9 +30,6 @@ export interface EnvelopeSettingsData {
   /** Whether the sender is printed, where there is one. */
   printSender: boolean;
   textSize: EnvelopeTextSize;
-  /** How far the print is moved right and down, in millimetres. */
-  offsetXMm: number;
-  offsetYMm: number;
   labelSheet: LabelSheetKey;
   /** The places labels were already printed on, on the sheet in use, counted from 1. */
   usedLabels: number[];
@@ -38,6 +38,8 @@ export interface EnvelopeSettingsData {
 export const SENDER_ADDRESS_MAX = 500;
 /** More than this is no correction: the paper is in the tray the wrong way. */
 export const ENVELOPE_OFFSET_MAX_MM = 50;
+/** Further than this from its corner no address is on an envelope a printer takes. */
+export const ENVELOPE_PLACE_MAX_MM = 300;
 
 export async function readEnvelopeSettings(ownerId: string, collectionId: string): Promise<EnvelopeSettingsData> {
   const collection = await collectionDb(collectionId).collection.findUnique({
@@ -52,6 +54,10 @@ export async function readEnvelopeSettings(ownerId: string, collectionId: string
     senderCountry: row?.senderCountry ?? collection.homeMarket,
     printSender: row?.printSender ?? true,
     textSize: envelopeTextSize(row?.textSize ?? ""),
+    recipientRightMm: Number(row?.recipientRightMm ?? ENVELOPE_PLACES.recipientRightMm),
+    recipientBottomMm: Number(row?.recipientBottomMm ?? ENVELOPE_PLACES.recipientBottomMm),
+    senderLeftMm: Number(row?.senderLeftMm ?? ENVELOPE_PLACES.senderLeftMm),
+    senderTopMm: Number(row?.senderTopMm ?? ENVELOPE_PLACES.senderTopMm),
     offsetXMm: Number(row?.offsetXMm ?? 0),
     offsetYMm: Number(row?.offsetYMm ?? 0),
     labelSheet: sheet.key,
@@ -65,6 +71,13 @@ export type EnvelopeSettingsChange = Partial<EnvelopeSettingsData>;
 function offset(value: number): number {
   if (!Number.isFinite(value) || Math.abs(value) > ENVELOPE_OFFSET_MAX_MM) {
     throw new Error(`The print can be moved by at most ${ENVELOPE_OFFSET_MAX_MM} mm.`);
+  }
+  return Math.round(value * 10) / 10;
+}
+
+function distance(value: number): number {
+  if (!Number.isFinite(value) || value < 0 || value > ENVELOPE_PLACE_MAX_MM) {
+    throw new Error(`An address is between 0 and ${ENVELOPE_PLACE_MAX_MM} mm from the edge.`);
   }
   return Math.round(value * 10) / 10;
 }
@@ -93,6 +106,10 @@ export async function saveEnvelopeSettings(
     ...(change.senderCountry !== undefined ? { senderCountry: change.senderCountry } : {}),
     ...(change.printSender !== undefined ? { printSender: change.printSender } : {}),
     ...(change.textSize !== undefined ? { textSize: change.textSize } : {}),
+    ...(change.recipientRightMm !== undefined ? { recipientRightMm: distance(change.recipientRightMm) } : {}),
+    ...(change.recipientBottomMm !== undefined ? { recipientBottomMm: distance(change.recipientBottomMm) } : {}),
+    ...(change.senderLeftMm !== undefined ? { senderLeftMm: distance(change.senderLeftMm) } : {}),
+    ...(change.senderTopMm !== undefined ? { senderTopMm: distance(change.senderTopMm) } : {}),
     ...(change.offsetXMm !== undefined ? { offsetXMm: offset(change.offsetXMm) } : {}),
     ...(change.offsetYMm !== undefined ? { offsetYMm: offset(change.offsetYMm) } : {}),
     ...(change.labelSheet !== undefined ? { labelSheet: change.labelSheet, usedLabels: [] } : {}),

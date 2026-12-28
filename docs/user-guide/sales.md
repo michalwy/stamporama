@@ -735,11 +735,16 @@ prints the buyer's address straight onto the envelope, one envelope at a time.
 2. **Paste the address** under **To**, one line as on the envelope. **Open transaction** opens the sale's
    page on the marketplace, to copy it from. A last line that is a country's name goes to the **Country**
    field; otherwise choose the country there. Without an address and a country nothing is printed.
-3. **Print envelope.** The browser's print window opens: choose the envelope's size as the paper, no margins
-   and a scale of 100%.
+3. **Print envelope.** The browser's [print window](#the-print-window) opens.
 
 The picture on the left is to scale, and its dashed lines are not printed: the corner for the postage and the
-lowest 15 mm, which the post keeps clear. The lines are printed exactly as you pasted them. On a letter abroad the
+lowest 15 mm, which the post keeps clear. The buyer's address stands in the bottom right corner and grows up and
+to the left; yours stands in the top left one. How far from the edges is up to you, in
+[**Settings → Envelopes**](collections.md#envelopes).
+
+The lines are printed exactly as you pasted them, never broken and never made smaller, so break a long line
+yourself. When an address reaches the postage, the strip kept clear, the other address or the edge, the window
+says so under the picture, and prints it all the same if you want. On a letter abroad the
 country comes last, in capitals, in your own country's language and in English — *NIEMCY / GERMANY* — and your
 address gets its country too.
 
@@ -747,7 +752,7 @@ address gets its country too.
 you close the window; the next parcel asks for it again.
 
 **A label instead.** An envelope too wide for an A4 printer, such as C4, prints its address on one label of an A4
-sheet. Click the label to print on. Used labels are remembered, and **New sheet** starts a fresh one. On plain
+sheet, smaller where it would not fit. Click the label to print on. Used labels are remembered, and **New sheet** starts a fresh one. On plain
 paper, cut the label out at its corner marks.
 
 **Take 1 … from my supplies** adds the envelope to the sale's [packing supplies](#packing-supplies) as you print.
@@ -756,6 +761,16 @@ sale's status.
 
 Your own address, the text size, the label sheet and a test print are under
 [**Settings → Envelopes**](collections.md#envelopes).
+
+#### The print window
+
+**Choose the envelope's size as the paper**; the line under the picture says which. Leave the margins and the
+scale at their defaults: the page brings its own. A web page cannot choose a printer's paper for you.
+
+- **Chrome** remembers the paper you chose last, and turns the page by itself. When you print something else, set
+  it back to A4.
+- **Safari** on a Mac asks each time. Choose the paper and **Landscape** once and save them under **Presets → Save Current Settings
+  as Preset**, then pick that preset for the next envelope.
 
 ### A copy that does not go in the parcel
 

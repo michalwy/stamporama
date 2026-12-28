@@ -34,7 +34,7 @@ export function onPaper(page: EnvelopeSize, at: PrintedRule): CSSProperties {
 }
 
 /**
- * What the printer will put on the paper (#3722), to scale: the same layout the print is made of, with
+ * What will be on the paper (#3722), to scale: the same layout the print is made of, with
  * the areas the post wants free drawn as dashed lines that are not printed. `maxHeight` is a CSS length;
  * the picture is as large as it and the width of its place allow. `children` are drawn under the print.
  */
@@ -85,14 +85,14 @@ export function EnvelopePreview({
         <div
           key={block.key}
           style={{
-            ...onPaper(page, block),
+            position: "absolute",
+            ...(block.corner === "top-left"
+              ? { left: length(block.xMm), top: length(block.yMm) }
+              : { right: length(block.xMm), bottom: length(block.yMm) }),
             fontSize: length(block.fontMm),
             fontFamily: ENVELOPE_FONT,
             lineHeight: LINE_HEIGHT,
-            display: "flex",
-            flexDirection: "column",
-            justifyContent: block.middle ? "center" : "flex-start",
-            overflowWrap: "anywhere",
+            whiteSpace: "nowrap",
             pointerEvents: "none",
           }}
         >
