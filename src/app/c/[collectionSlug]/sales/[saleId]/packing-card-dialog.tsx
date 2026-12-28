@@ -8,9 +8,10 @@ import {
   DialogShell,
   LabelWithError,
 } from "@/app/dialog-shell";
-import { INPUT_STYLE } from "@/app/c/[collectionSlug]/shared/intake-condition-dialog";
+import { CHIP, INPUT_STYLE } from "@/app/c/[collectionSlug]/shared/intake-condition-dialog";
 import { Segmented } from "@/app/c/[collectionSlug]/shared/segmented";
 import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
+import type { PackingFormatSummary } from "@/lib/packing-list";
 import {
   PACKING_CARD_NAME_MAX,
   PACKING_MODE_ORDERS,
@@ -39,6 +40,7 @@ export function PackingCardDialog({
   title,
   intro,
   actionLabel,
+  toPack,
   choices,
   initialSupplyId,
   initialName,
@@ -51,6 +53,8 @@ export function PackingCardDialog({
   title: string;
   intro?: string;
   actionLabel: string;
+  /** What is still to pack, by issue format (#3732): it says how large a card to take. */
+  toPack?: PackingFormatSummary;
   choices: readonly PackingCardChoice[];
   initialSupplyId: string | null | undefined;
   /** Left out where the name is not asked for. */
@@ -115,6 +119,23 @@ export function PackingCardDialog({
                 />
                 Keep lots together
               </label>
+            </div>
+          )}
+          {toPack && toPack.total > 0 && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem", flexShrink: 0 }}>
+              <span style={CAPTION}>Still to pack · {toPack.total}</span>
+              <ul
+                aria-label="Still to pack, by issue format"
+                style={{ display: "flex", flexWrap: "wrap", gap: "0.375rem", margin: 0, padding: 0, listStyle: "none" }}
+              >
+                {toPack.lines.map((line) => (
+                  <li key={line.key} style={{ ...CHIP, fontSize: "0.8125rem" }}>
+                    {line.label}
+                    {line.abbreviation && ` (${line.abbreviation})`}{" "}
+                    <strong style={{ color: "var(--color-text-primary)" }}>{line.count}</strong>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
           <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: "0.5rem" }}>

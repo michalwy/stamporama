@@ -7,12 +7,14 @@ import type { AreaVendorMaps } from "../../src/lib/area-vendor";
 import {
   ALL_COPIES_LABEL,
   buildPackingList,
+  countPackingFormats,
   FREE_EXTRAS_KEY,
   FREE_EXTRAS_LABEL,
   LEFT_OUT_LABEL,
   NO_GROUP_LABEL,
   NO_LOCATION_LABEL,
   NOT_ON_A_CARD_LABEL,
+  packingFormatPlace,
   packingFormatSummary,
   packingLocationLegend,
   packingLookAlikeLines,
@@ -921,6 +923,26 @@ describe("buildPackingList for the order summary", () => {
       list.groups[0].rows.map((r) => r.locationRef),
       ["A20", null, "A1"]
     );
+  });
+});
+
+describe("countPackingFormats (#3732)", () => {
+  it("counts what is left as the summary would, from each copy's own place", () => {
+    const copies = [
+      { issueFormat: { id: "bl", name: "Souvenir sheet", abbreviation: "Bl" } },
+      { issueFormat: null },
+      { formatId: "cover" },
+      { issueFormat: { id: "bl", name: "Souvenir sheet", abbreviation: "Bl" } },
+    ];
+    const order = ["bl"];
+    const kinds = new Map([["cover", "on_cover" as const]]);
+    const places = copies.map((c) => packingFormatPlace(c, order, kinds));
+    assert.deepEqual(countPackingFormats(places), packingFormatSummary(copies, order, kinds));
+    assert.deepEqual(
+      countPackingFormats(places.slice(1)).lines.map((l) => [l.label, l.count]),
+      [["Stamps", 1], ["Souvenir sheet", 1], ["Covers", 1]]
+    );
+    assert.deepEqual(countPackingFormats([]), { lines: [], total: 0 });
   });
 });
 

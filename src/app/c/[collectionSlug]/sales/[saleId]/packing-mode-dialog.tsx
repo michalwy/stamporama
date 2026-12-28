@@ -23,6 +23,7 @@ import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { usePersistedCollectionValue } from "@/app/c/[collectionSlug]/shared/use-persisted-collection-value";
 import { formatItemNo } from "@/lib/item-number";
 import { formatEntityNo } from "@/lib/quick-jump";
+import { countPackingFormats, type PackingFormatSummary } from "@/lib/packing-list";
 import {
   DEFAULT_PACKING_WALK,
   PACKING_CARD_NAME_MAX,
@@ -173,7 +174,7 @@ export function PackingModeDialog({
 
   // ── The round ───────────────────────────────────────────────────────────────────────────────
   const [raw, setRaw] = usePersistedCollectionValue(`packing-mode:${saleId}`, collectionId);
-  const walk = data?.walk ?? DEFAULT_PACKING_WALK;
+  const walk = data?.walk ?? data?.lastWalk ?? DEFAULT_PACKING_WALK;
   const queue = useMemo(() => (data ? orderPackingWalk(data.copies, walk) : []), [data, walk]);
   // What the sale says stands over what the browser remembers, on every read.
   const session = useMemo(() => reconcilePackingSession(queue, parsePackingSession(raw)), [queue, raw]);
@@ -604,7 +605,7 @@ export function PackingModeDialog({
           data={data}
           card={card}
           walk={walk}
-          toPack={count("todo")}
+          toPack={countPackingFormats(queue.filter((c) => c.state === "todo").map((c) => c.formatPlace))}
           isPending={busy}
           error={cardError}
           onAnswer={(answer) => answerCard(question, answer)}
@@ -637,7 +638,8 @@ function CardQuestionDialog({
   data: PackingModeData;
   card: PackingModeCard | null;
   walk: PackingWalk;
-  toPack: number;
+  /** What is not packed yet, by issue format (#3732). */
+  toPack: PackingFormatSummary;
   isPending: boolean;
   error: string | undefined;
   onAnswer: (answer: PackingCardAnswer) => void;
@@ -665,7 +667,8 @@ function CardQuestionDialog({
       <PackingCardDialog
         {...shared}
         title="Start packing"
-        actionLabel={`Start packing · ${toPack}`}
+        actionLabel={`Start packing · ${toPack.total}`}
+        toPack={toPack}
         choices={data.choices}
         initialSupplyId={data.lastUsed}
         initialName={nextName}
@@ -680,6 +683,7 @@ function CardQuestionDialog({
       title="Next card"
       intro={`${card.name} is closed with ${copiesLabel(on)}. You can still go back and add to it.`}
       actionLabel={`Start ${nextName}`}
+      toPack={toPack}
       choices={data.choices}
       initialSupplyId={card.supplyId}
       initialName={nextName}
