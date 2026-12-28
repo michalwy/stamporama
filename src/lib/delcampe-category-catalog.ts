@@ -1,6 +1,6 @@
 import "server-only";
 import { prisma } from "./db";
-import { collectionDb, instanceTaskDb } from "./db-handles";
+import { collectionDb, instanceTaskDb, unlessClosed } from "./db-handles";
 import {
   type DelcampeCategoryRow,
   type DelcampePassReport,
@@ -259,10 +259,10 @@ function chunk<T>(rows: readonly T[], size: number): T[][] {
 export async function anyCollectionListsOnDelcampe(): Promise<boolean> {
   const collections = await instanceTaskDb("background_work").collection.findMany({ select: { id: true } });
   for (const { id: collectionId } of collections) {
-    const platforms = await collectionDb(collectionId).platform.count({
-      where: { collectionId, platformModule: DELCAMPE_PLATFORM_MODULE },
-    });
-    if (platforms > 0) return true;
+    const platforms = await unlessClosed(() =>
+      collectionDb(collectionId).platform.count({ where: { collectionId, platformModule: DELCAMPE_PLATFORM_MODULE } })
+    );
+    if (platforms) return true;
   }
   return false;
 }

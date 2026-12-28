@@ -2,7 +2,7 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { randomUUID } from "node:crypto";
 import type { DbTransaction } from "./db";
-import { collectionDb, instanceTaskDb } from "./db-handles";
+import { collectionDb, forEachNotClosed, instanceTaskDb } from "./db-handles";
 import { classOf, PRIORITY_OF, priorityBelow, priorityWithin, type JobClass } from "./platform/job-classes";
 import type { Asked, Narrowing } from "./platform/shared-queue";
 import type { Waiting } from "./platform/turns";
@@ -2298,12 +2298,12 @@ export async function purgeClosedOfferPhotos(
   });
 
   const candidates: { id: string; collectionId: string; photoGeneration: { status: string } | null }[] = [];
-  for (const collection of collections) {
+  await forEachNotClosed(collections, async (collection) => {
     const cutoff = closedOfferPhotoCutoff(
       now,
       resolveClosedOfferPhotoTtlMs(collection.closedOfferPhotoTtlDays)
     );
-    if (!cutoff) continue;
+    if (!cutoff) return;
     candidates.push(
       ...(await collectionDb(collection.id).offer.findMany({
         where: {
@@ -2357,20 +2357,20 @@ export async function purgeClosedOfferPhotos(
         return start != null && start < cutoff;
       })
     );
-  }
+  });
   if (candidates.length === 0) return empty;
 
   const result = { ...empty };
-  for (const offer of candidates) {
+  await forEachNotClosed(candidates, async (offer) => {
     const { collectionId } = offer;
     const status = offer.photoGeneration?.status;
-    if (status && (ACTIVE_STATUSES as readonly string[]).includes(status)) continue;
+    if (status && (ACTIVE_STATUSES as readonly string[]).includes(status)) return;
 
     const photos = await collectionDb(collectionId).photo.findMany({
       where: { offerId: offer.id, kind: "generated" },
       select: { id: true, storageBackend: true, storageKey: true, mime: true, sizeBytes: true },
     });
-    if (photos.length === 0) continue;
+    if (photos.length === 0) return;
 
     // Rows first, in one transaction — deleting a `Photo` cascades to its plan entry, exactly as a
     // regeneration's swap does. The generation row moves to `purged` rather than being deleted, so
@@ -2399,7 +2399,7 @@ export async function purgeClosedOfferPhotos(
     result.offers += 1;
     result.photos += photos.length;
     result.bytes += photos.reduce((sum, p) => sum + p.sizeBytes, 0);
-  }
+  });
   return result;
 }
 

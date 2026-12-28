@@ -334,6 +334,32 @@ describe("takeLease (#3453)", () => {
     assert.equal(table.heldBy(), "other");
   });
 
+  it("is given back after a renewal on its way, which would otherwise make it last again (#3716)", async () => {
+    const table = new FakeLeaseTable();
+    const store = table.store("me");
+    const reached = deferred();
+    const mine = await takeLease({ ...store, renew: async (term) => (await reached.promise, store.renew(term)) });
+    await pass(LEASE_TIMES.renewEveryMs);
+    const released = mine!.release();
+    assert.equal(mine!.held(), false);
+    await settle();
+    assert.deepEqual(table.asked, { take: 1, renew: 0, giveBack: 0 }, "it waits for the renewal");
+    reached.resolve();
+    await released;
+    assert.deepEqual(table.asked, { take: 1, renew: 1, giveBack: 1 });
+    assert.equal(table.heldBy(), null);
+  });
+
+  it("does not wait longer than it may for a renewal that is never answered (#3716)", async () => {
+    const table = new FakeLeaseTable();
+    const mine = await takeLease({ ...table.store("me"), renew: () => new Promise(() => {}) });
+    await pass(LEASE_TIMES.renewEveryMs);
+    let released = false;
+    void mine!.release().then(() => (released = true));
+    await pass(LEASE_TIMES.stopBeforeEndMs);
+    assert.equal(released, true);
+  });
+
   it("outlives a renewal that fails, and not a database that stays away", async () => {
     const table = new FakeLeaseTable();
     let away = false;

@@ -255,19 +255,19 @@ export async function askForLease(
   if (!("term" in answer)) return answer;
   const { term } = answer;
   let over = false;
-  let asking = false;
-  const timer = setInterval(async () => {
-    if (over || asking) return;
-    asking = true;
+  /** The renewal on its way, if one is. */
+  let renewal: Promise<void> | null = null;
+  const renew = async () => {
     const asked = now();
     try {
       if (await answeredWithin(times.lastsMs, store.renew(term))) grantedAt = asked;
       else over = true;
     } catch {
       // The next tick asks again, and `held` counts the time whatever the database says.
-    } finally {
-      asking = false;
     }
+  };
+  const timer = setInterval(() => {
+    if (!over) renewal ??= renew().finally(() => (renewal = null));
   }, times.renewEveryMs);
   (timer as { unref?: () => void }).unref?.();
   return {
@@ -276,7 +276,9 @@ export async function askForLease(
       over = true;
       clearInterval(timer);
       try {
-        await answeredWithin(times.stopBeforeEndMs, store.giveBack(term));
+        // After a renewal on its way, never beside it: one that came second would undo the giving back, and
+        // the lease would last its whole length again (#3716).
+        await answeredWithin(times.stopBeforeEndMs, (renewal ?? Promise.resolve()).then(() => store.giveBack(term)));
       } catch {
         // Not given back, it ends by itself.
       }

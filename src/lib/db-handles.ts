@@ -68,6 +68,12 @@ export async function unlessClosed<T>(work: () => Promise<T>): Promise<T | null>
   }
 }
 
+/** `work` for each of `rows` in turn, going past one whose collection was closed after they were read. For a
+ *  pass over many collections, which one that is closed meanwhile must not end for the rest (#3716). */
+export async function forEachNotClosed<T>(rows: readonly T[], work: (row: T) => Promise<void>): Promise<void> {
+  for (const row of rows) await unlessClosed(() => work(row));
+}
+
 export interface HandleTransactionOptions {
   /** How long to wait for a connection, in milliseconds. */
   maxWait?: number;

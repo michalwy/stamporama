@@ -1,5 +1,5 @@
 import "server-only";
-import { collectionDb, instanceTaskDb } from "./db-handles";
+import { collectionDb, forEachNotClosed, instanceTaskDb } from "./db-handles";
 import { getStorage, variantKey } from "./storage";
 import { FULL_MAX_EDGE, REDUCED_MAX_EDGE, isAcceptedMime, reduceImage } from "./photos/process";
 import { TRADED_AWAY, TRADED_AWAY_LINE } from "./trade-exit";
@@ -64,12 +64,13 @@ export async function reduceDepartedCopyPhotos(
     select: { id: true, departedCopyPhotoTtlDays: true },
   });
 
-  for (const collection of collections) {
+  await forEachNotClosed(collections, async (collection) => {
+    if (result.photos >= atMost) return;
     const cutoff = departedCopyPhotoCutoff(
       now,
       resolveDepartedCopyPhotoTtlMs(collection.departedCopyPhotoTtlDays)
     );
-    if (!cutoff) continue;
+    if (!cutoff) return;
 
     const items = await collectionDb(collection.id).item.findMany({
       where: {
@@ -124,9 +125,9 @@ export async function reduceDepartedCopyPhotos(
         }
       }
       if (reducedAny) result.copies += 1;
-      if (result.photos >= atMost) return result;
+      if (result.photos >= atMost) return;
     }
-  }
+  });
 
   return result;
 }

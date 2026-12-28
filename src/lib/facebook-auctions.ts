@@ -2,7 +2,7 @@ import "server-only";
 import { Prisma, type FacebookGroup } from "@/generated/prisma/client";
 import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
-import { collectionDb, instanceTaskDb } from "./db-handles";
+import { collectionDb, forEachNotClosed, instanceTaskDb } from "./db-handles";
 import { FACEBOOK_PLATFORM_MODULE } from "./platform-modules";
 import { syncPostProposalLots } from "./post-proposal-lots";
 import {
@@ -742,13 +742,13 @@ export async function setFrozenFacebookClosing(
 export async function freezeUnfrozenFacebookPosts(): Promise<number> {
   const collections = await instanceTaskDb("background_work").collection.findMany({ select: { id: true } });
   let frozen = 0;
-  for (const { id: collectionId } of collections) {
+  await forEachNotClosed(collections, async ({ id: collectionId }) => {
     const rows = await collectionDb(collectionId).offer.findMany({
       where: { collectionId, facebookGroupId: { not: null }, facebookPostSnapshot: { equals: Prisma.DbNull } },
       select: { id: true, state: true },
     });
     const posted = rows.filter((r) => isFacebookLotPosted(r.state) && !isFacebookLotClosed(r.state)).map((r) => r.id);
     frozen += await freezeFacebookPostText(collectionId, posted, { onlyUnfrozen: true });
-  }
+  });
   return frozen;
 }

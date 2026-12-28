@@ -1,5 +1,5 @@
 import "server-only";
-import { collectionDb, instanceTaskDb } from "./db-handles";
+import { collectionDb, forEachNotClosed, instanceTaskDb } from "./db-handles";
 import { getStorage, sheetVariantKey, variantKey } from "./storage";
 import { computeDHash } from "./photos/dhash";
 import { toStoredHash } from "./perceptual-hash";
@@ -40,12 +40,12 @@ export async function backfillScanHashes(): Promise<BackfilledHashes> {
   const collections = await instanceTaskDb("background_work").collection.findMany({
     select: { id: true },
   });
-  for (const { id } of collections) {
+  await forEachNotClosed(collections, async ({ id }) => {
     const { sheets, tiles, unreadable } = await backfillCollection(id);
     filled.sheets += sheets;
     filled.tiles += tiles;
     filled.unreadable += unreadable;
-  }
+  });
   return filled;
 }
 
