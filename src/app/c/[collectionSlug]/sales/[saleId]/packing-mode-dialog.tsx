@@ -28,9 +28,11 @@ import {
   DEFAULT_PACKING_WALK,
   PACKING_CARD_NAME_MAX,
   PACKING_MODE_ORDERS,
+  countPackingLocations,
   leaveSkippedPacking,
   orderPackingWalk,
   packingCardName,
+  packingMovedFrom,
   packingRound,
   parsePackingSession,
   reconcilePackingSession,
@@ -38,13 +40,22 @@ import {
   settlePackingCopy,
   skipPackingCopy,
   takePackingCopy,
+  type PackingLocationCount,
   type PackingSession,
   type PackingState,
   type PackingWalk,
 } from "@/lib/packing-mode";
 import type { PackingModeCard, PackingModeCopy, PackingModeData } from "@/lib/sales/packing-mode-read";
 import { useInvalidateSales } from "../use-sales-query";
+import { LookAlikeCompareDialog } from "./look-alike-compare-dialog";
 import { PackingCardDialog, type PackingCardAnswer } from "./packing-card-dialog";
+import {
+  LocationChanged,
+  locationLater,
+  locationName,
+  PackingLocationList,
+  PackingLocationsDialog,
+} from "./packing-locations";
 import {
   copies as copiesLabel,
   CopyLine,
@@ -181,6 +192,15 @@ export function PackingModeDialog({
   const setSession = useCallback((next: PackingSession) => setRaw(JSON.stringify(next)), [setRaw]);
   const round = useMemo(() => packingRound(queue, session), [queue, session]);
   const current = round.kind === "copy" ? (queue.find((c) => c.id === round.id) ?? null) : null;
+
+  // ── The locations (#3733) ───────────────────────────────────────────────────────────────────
+  const locations = useMemo(() => countPackingLocations(queue, session.skipped), [queue, session]);
+  const movedFrom = current && packingMovedFrom(queue, session, current);
+  const [locationsOpen, setLocationsOpen] = useState(false);
+
+  /** The number of the look-alike being compared with the copy on screen (#3734). */
+  const [compared, setCompared] = useState<number | null>(null);
+  const comparedWith = current?.lookAlikes.find((l) => l.itemNo === compared);
 
   const cards = useMemo(() => data?.cards ?? [], [data]);
   const [openCardId, setOpenCardId] = useState<string | null>(null);
@@ -334,6 +354,7 @@ export function PackingModeDialog({
         s: skip,
         m: () => leaveOut("missing"),
         d: () => leaveOut("damaged"),
+        l: () => setLocationsOpen(true),
         n: () => {
           setCardError(undefined);
           setAsked({ kind: "next" });
@@ -474,6 +495,13 @@ export function PackingModeDialog({
             <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem", padding: "1rem 1.5rem", minHeight: 0 }}>
               {current ? (
                 <>
+                  {movedFrom && (
+                    <LocationChanged
+                      code={current.location}
+                      before={movedFrom.location}
+                      left={locations.find((l) => l.id === movedFrom.locationId)?.count ?? 0}
+                    />
+                  )}
                   <CopyPicture key={current.id} collectionId={collectionId} photos={current.photos} />
                   <CopyFacts copy={current} />
                 </>
@@ -489,10 +517,28 @@ export function PackingModeDialog({
               )}
             </div>
             <div style={{ ...COLUMN, overflowY: "auto" }}>
+              {!current && (
+                <>
+                  <span style={SECTION_CAPTION}>Where they are</span>
+                  <PackingLocationList locations={locations} />
+                </>
+              )}
               {current && (
                 <>
-                  <TakeItFrom copy={current} />
-                  <LookAlikes collectionId={collectionId} copy={current} />
+                  <TakeItFrom
+                    // A box of its own for each copy, so the mark of another location plays every time.
+                    key={current.id}
+                    copy={current}
+                    moved={!!movedFrom}
+                    others={
+                      countPackingLocations(
+                        queue.filter((c) => c.id !== current.id),
+                        session.skipped
+                      ).find((l) => l.id === current.locationId) ?? null
+                    }
+                    onAll={() => setLocationsOpen(true)}
+                  />
+                  <LookAlikes collectionId={collectionId} copy={current} onCompare={setCompared} />
                   <Lot
                     collectionId={collectionId}
                     copy={current}
@@ -597,7 +643,22 @@ export function PackingModeDialog({
         )}
       </DialogShell>
 
-      {/* After the mode in the page, so it stacks over it and the mode's keys stand down. */}
+      {/* After the mode in the page, so they stack over it and the mode's keys stand down. */}
+      {current && comparedWith && (
+        <LookAlikeCompareDialog
+          collectionId={collectionId}
+          copy={current}
+          other={comparedWith}
+          onClose={() => setCompared(null)}
+        />
+      )}
+      {locationsOpen && (
+        <PackingLocationsDialog
+          locations={locations}
+          currentId={current?.locationId}
+          onClose={() => setLocationsOpen(false)}
+        />
+      )}
       {data && question && (
         <CardQuestionDialog
           key={question.kind}
@@ -606,6 +667,7 @@ export function PackingModeDialog({
           card={card}
           walk={walk}
           toPack={countPackingFormats(queue.filter((c) => c.state === "todo").map((c) => c.formatPlace))}
+          locations={locations}
           isPending={busy}
           error={cardError}
           onAnswer={(answer) => answerCard(question, answer)}
@@ -629,6 +691,7 @@ function CardQuestionDialog({
   card,
   walk,
   toPack,
+  locations,
   isPending,
   error,
   onAnswer,
@@ -640,6 +703,8 @@ function CardQuestionDialog({
   walk: PackingWalk;
   /** What is not packed yet, by issue format (#3732). */
   toPack: PackingFormatSummary;
+  /** And by location (#3733). */
+  locations: readonly PackingLocationCount[];
   isPending: boolean;
   error: string | undefined;
   onAnswer: (answer: PackingCardAnswer) => void;
@@ -669,6 +734,7 @@ function CardQuestionDialog({
         title="Start packing"
         actionLabel={`Start packing · ${toPack.total}`}
         toPack={toPack}
+        locations={locations}
         choices={data.choices}
         initialSupplyId={data.lastUsed}
         initialName={nextName}
@@ -733,12 +799,30 @@ function CopyFacts({ copy }: { copy: PackingModeCopy }) {
   );
 }
 
-function TakeItFrom({ copy }: { copy: PackingModeCopy }) {
+function TakeItFrom({
+  copy,
+  moved,
+  others,
+  onAll,
+}: {
+  copy: PackingModeCopy;
+  /** The copy before it came from another location (#3733). */
+  moved: boolean;
+  /** What else is still to come from this location, or null for nothing. */
+  others: PackingLocationCount | null;
+  onAll: () => void;
+}) {
+  const later = others && locationLater(others);
   return (
-    <div style={BOX}>
+    <div
+      className={moved ? "field-arrival-flash" : undefined}
+      style={
+        moved ? { ...BOX, border: "2px solid var(--color-warning)", background: "var(--color-warning-soft)" } : BOX
+      }
+    >
       <div style={SECTION_CAPTION}>Take it from</div>
       <div style={{ fontSize: "1.25rem", fontWeight: 700, lineHeight: 1.3, overflowWrap: "anywhere" }}>
-        {copy.location ?? "No location"}
+        {locationName(copy.location)}
         {copy.locationRef && (
           <>
             <span style={{ fontSize: "0.875rem", fontWeight: 500, color: "var(--color-text-muted)" }}> · ref </span>
@@ -749,17 +833,59 @@ function TakeItFrom({ copy }: { copy: PackingModeCopy }) {
       {copy.locationPath && copy.locationPath !== copy.location && (
         <div style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)" }}>{copy.locationPath}</div>
       )}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "baseline",
+          justifyContent: "space-between",
+          gap: "0.5rem",
+          marginTop: "0.5rem",
+          fontSize: "0.8125rem",
+        }}
+      >
+        <span>
+          {others ? (
+            <>
+              <strong>{others.count} more</strong> {copy.locationId ? "from here" : "with no location"}
+              {later && <span style={{ color: "var(--color-text-muted)" }}> · {later}</span>}
+            </>
+          ) : (
+            <strong>{copy.locationId ? "The last one from here" : "The last one with no location"}</strong>
+          )}
+        </span>
+        <button
+          type="button"
+          onClick={onAll}
+          style={{ ...PLAIN_BUTTON, color: "var(--color-accent)", whiteSpace: "nowrap", flexShrink: 0 }}
+        >
+          All locations <KeyHint>L</KeyHint>
+        </button>
+      </div>
     </div>
   );
 }
 
-/** The same stamp more than once on this ref (#3383): which to pack, and which to leave. */
-function LookAlikes({ collectionId, copy }: { collectionId: string; copy: PackingModeCopy }) {
+/** The same stamp more than once on this ref (#3383): which to pack, and which to leave. A click lays
+ *  the clicked one beside the one to pack, and the one to pack beside the first to leave (#3734). */
+function LookAlikes({
+  collectionId,
+  copy,
+  onCompare,
+}: {
+  collectionId: string;
+  copy: PackingModeCopy;
+  onCompare: (itemNo: number) => void;
+}) {
   if (copy.lookAlikes.length === 0) return null;
-  const tile = (photoId: string | null | undefined, text: string, pack: boolean) => (
-    <div
+  const tile = (photoId: string | null | undefined, text: string, pack: boolean, compare: number) => (
+    <button
       key={text}
+      type="button"
+      aria-label={`${text}, compare`}
+      onClick={() => onCompare(compare)}
       style={{
+        cursor: "pointer",
+        fontFamily: "inherit",
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
@@ -774,9 +900,9 @@ function LookAlikes({ collectionId, copy }: { collectionId: string; copy: Packin
         opacity: pack ? 1 : 0.75,
       }}
     >
-      <CopyThumb collectionId={collectionId} photoId={photoId} size="5rem" />
+      <CopyThumb collectionId={collectionId} photoId={photoId} label={text} size="5rem" />
       {text}
-    </div>
+    </button>
   );
   return (
     <div style={{ ...BOX, borderColor: "var(--color-warning-border)", background: "var(--color-warning-soft)" }}>
@@ -785,8 +911,8 @@ function LookAlikes({ collectionId, copy }: { collectionId: string; copy: Packin
         this ref
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem", marginTop: "0.5rem" }}>
-        {tile(copy.photos[0]?.id, `Pack ${formatItemNo(copy.itemNo)}`, true)}
-        {copy.lookAlikes.map((l) => tile(l.photoId, `Leave ${formatItemNo(l.itemNo)}`, false))}
+        {tile(copy.photos[0]?.id, `Pack ${formatItemNo(copy.itemNo)}`, true, copy.lookAlikes[0].itemNo)}
+        {copy.lookAlikes.map((l) => tile(l.photos[0]?.id, `Leave ${formatItemNo(l.itemNo)}`, false, l.itemNo))}
       </div>
     </div>
   );

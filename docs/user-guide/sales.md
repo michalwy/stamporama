@@ -692,6 +692,7 @@ button is how many copies are left to pack.
 Above the choice, **Still to pack** counts what is not packed yet by issue format (*Stamps 41 · Souvenir
 sheet (Bl) 3*), free extras included, so you know how large a card to take. It counts as the packing
 list's [Pieces by issue format](#pieces-by-issue-format) does, and is there again for every next card.
+**Where they are**, on the right, counts the same copies by location, so you know which stockbooks to bring.
 
 Then each copy comes on screen: its picture as large as the window allows (**Front** and **Back**, and a
 magnifier under the pointer), where to **take it from**, a warning with pictures when
@@ -707,6 +708,19 @@ the bottom have keys:
 | **M** | **Missing**: it [cannot be found](#a-copy-that-does-not-go-in-the-parcel) |
 | **D** | **Damaged**: you have it, and it [does not go in the parcel](#a-copy-that-does-not-go-in-the-parcel) |
 | **N** | **Close the card, start the next** |
+| **L** | **All locations**: how many copies are still to come from each |
+
+**The same stamp more than once on the ref**: rest on a picture to enlarge it, or click it to see that copy
+side by side with the one to pack. **Front**, **Back** and the magnifier move both pictures together.
+
+**Under *Take it from*** you see how many more are still to come from the same location, so you know when
+to put the stockbook away: *The last one from here*. Skipped copies and free extras are counted and named,
+since they come later; missing and damaged ones are not counted.
+
+**When the location changes**, a bar over the picture says so (*Another location: ST-03*), with what is still left in the
+one before, and *Take it from* is marked too. Lots are often put together from several places, and
+this keeps you from going on in the stockbook you have in hand. There is nothing to click: it goes with the
+next copy from the same location.
 
 **A card takes its supply when you start it**: one is taken from stock and added to the sale's
 [packing supplies](#packing-supplies). **Change** says it is something else, and **Remove** drops a card

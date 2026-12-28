@@ -155,6 +155,7 @@ describe("packing a sale onto cards (#3718)", () => {
       ]
     );
     assert.ok(data.copies.every((c) => c.locationPath === "Shelf A"), "it still says where each was taken from");
+    assert.ok(data.copies.every((c) => c.locationId === locationId), "so the next copy can be told from it (#3733)");
     assert.equal((await prisma.item.findUniqueOrThrow({ where: { id: itemIds[0] } })).locationId, null);
     const detail = (await getSaleDetail(userId, collectionId, saleId))!;
     assert.equal(detail.allItemsPacked, true);
@@ -401,6 +402,32 @@ describe("packing a sale onto cards (#3718)", () => {
     await setSaleLineItemMissing(userId, collectionId, itemIds[2], true);
     await setSaleLineItemDamaged(userId, collectionId, itemIds[3], true);
     assert.deepEqual((await left()).lines.map((l) => [l.label, l.count]), [["Stamps", 1], ["Souvenir sheet", 1]]);
+  });
+
+  it("gives every photo of the copy to leave on a ref, the front first (#3734)", async () => {
+    const { saleId, itemIds } = await sale(1);
+    const left = await createItem(userId, collectionId, { stampId, conditionId, locationId });
+    await prisma.item.updateMany({ where: { id: { in: [...itemIds, left.id] } }, data: { locationRef: "look-1" } });
+    for (const role of ["back", "front"]) {
+      await prisma.photo.create({
+        data: {
+          itemId: left.id,
+          role,
+          storageBackend: "local",
+          storageKey: `packing-look-${left.id}-${role}`,
+          mime: "image/jpeg",
+          width: 10,
+          height: 10,
+          sizeBytes: 1,
+        },
+      });
+    }
+    const { copies } = await readPackingMode(userId, collectionId, saleId);
+    const { itemNo } = await prisma.item.findUniqueOrThrow({ where: { id: left.id } });
+    assert.deepEqual(
+      copies[0].lookAlikes.map((l) => [l.itemNo, l.photos.map((p) => p.role)]),
+      [[itemNo, ["front", "back"]]]
+    );
   });
 
   it("reaches only the caller's own sale, card, copy and supply", async () => {

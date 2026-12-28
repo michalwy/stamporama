@@ -27,23 +27,46 @@ export function KeyHint({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** What a {@link CopyPicture} shows: which side, and the magnifier with the place it stands on. */
+export interface CopyPictureView {
+  side: "front" | "back";
+  zoom: boolean;
+  origin: string;
+}
+
+export const COPY_PICTURE_WHOLE: CopyPictureView = {
+  side: "front",
+  zoom: false,
+  origin: "50% 50%",
+};
+
 /** The copy's picture, as large as the column allows, with its back a click away and a magnifier
  *  that follows the pointer — the stamp often has to be looked at closely to be told from the one
- *  beside it on the card. */
+ *  beside it on the card.
+ *
+ *  With `view` two of them show the same side and the same place (#3734): one that has no such side
+ *  says so rather than showing the other, which would be compared as if it were. */
 export function CopyPicture({
   collectionId,
   photos,
+  view,
+  onView,
 }: {
   collectionId: string;
   photos: readonly { id: string; role: string | null }[];
+  /** Given with `onView` where the view is shared; left out, the picture keeps its own. */
+  view?: CopyPictureView;
+  onView?: (view: CopyPictureView) => void;
 }) {
   const front =
     photos.find((p) => p.role === "front") ?? photos[0] ?? null;
   const backPhoto = photos.find((p) => p.role === "back") ?? null;
-  const [side, setSide] = useState<"front" | "back">("front");
-  const [zoom, setZoom] = useState(false);
-  const [origin, setOrigin] = useState("50% 50%");
-  const photo = side === "back" && backPhoto ? backPhoto : front;
+  const [own, setOwn] = useState(COPY_PICTURE_WHOLE);
+  const shown = view ?? own;
+  const { side, zoom, origin } = shown;
+  const change = (next: Partial<CopyPictureView>) =>
+    (onView ?? setOwn)({ ...shown, ...next });
+  const photo = side === "back" ? (backPhoto ?? (view ? null : front)) : front;
 
   return (
     <div
@@ -65,13 +88,13 @@ export function CopyPicture({
         <img
           src={`/api/collections/${collectionId}/photos/${photo.id}/full`}
           alt={side === "back" ? "Back" : "Front"}
-          onClick={() => setZoom((z) => !z)}
+          onClick={() => change({ zoom: !zoom })}
           onMouseMove={(e) => {
             if (!zoom) return;
             const r = e.currentTarget.getBoundingClientRect();
-            setOrigin(
-              `${(100 * (e.clientX - r.left)) / r.width}% ${(100 * (e.clientY - r.top)) / r.height}%`,
-            );
+            change({
+              origin: `${(100 * (e.clientX - r.left)) / r.width}% ${(100 * (e.clientY - r.top)) / r.height}%`,
+            });
           }}
           style={{
             maxWidth: "94%",
@@ -87,7 +110,7 @@ export function CopyPicture({
         <span
           style={{ color: "var(--color-text-muted)", fontSize: "0.875rem" }}
         >
-          No photo
+          {side === "back" ? "No photo of the back" : "No photo"}
         </span>
       )}
       <div
@@ -101,10 +124,10 @@ export function CopyPicture({
       >
         {backPhoto && (
           <>
-            <SideButton on={side === "front"} onClick={() => setSide("front")}>
+            <SideButton on={side === "front"} onClick={() => change({ side: "front" })}>
               Front
             </SideButton>
-            <SideButton on={side === "back"} onClick={() => setSide("back")}>
+            <SideButton on={side === "back"} onClick={() => change({ side: "back" })}>
               Back
             </SideButton>
           </>
@@ -117,7 +140,7 @@ export function CopyPicture({
                 : "Magnify — move the pointer over the stamp"
             }
           >
-            <SideButton on={zoom} onClick={() => setZoom((z) => !z)}>
+            <SideButton on={zoom} onClick={() => change({ zoom: !zoom })}>
               <Icon name={zoom ? "zoomOut" : "zoomIn"} size="sm" /> Zoom
             </SideButton>
           </Tooltip>

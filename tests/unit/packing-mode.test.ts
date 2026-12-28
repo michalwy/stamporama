@@ -2,10 +2,12 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   EMPTY_PACKING_SESSION,
+  countPackingLocations,
   formatPackingWalk,
   leaveSkippedPacking,
   orderPackingWalk,
   packingCardChoices,
+  packingMovedFrom,
   packingRound,
   parsePackingSession,
   parsePackingWalk,
@@ -14,6 +16,7 @@ import {
   settlePackingCopy,
   skipPackingCopy,
   takePackingCopy,
+  type PackingPlacedCopy,
   type PackingRoundCopy,
   type PackingState,
   type PackingWalk,
@@ -196,5 +199,70 @@ describe("what the next card can be", () => {
       packingCardChoices(supplies, [], "gone").map((c) => c.id),
       [null, "bag", "card", "gone"]
     );
+  });
+});
+
+describe("the locations still to pack from (#3733)", () => {
+  const at = (id: string, code: string | null, over: Partial<PackingPlacedCopy> = {}): PackingPlacedCopy => ({
+    ...copy(Number(id)),
+    id,
+    state: "todo",
+    locationId: code && `loc-${code}`,
+    location: code,
+    locationPath: code && `Shelf / ${code}`,
+    ...over,
+  });
+
+  it("counts what is not packed yet, in shelf order, the unfiled last", () => {
+    const copies = [
+      at("1", null),
+      at("2", "B"),
+      at("3", "A", { locationRef: "9" }),
+      at("4", "B", { state: "packed" }),
+      at("5", "A", { state: "missing" }),
+      at("6", "A", { state: "damaged" }),
+      at("7", "A", { locationRef: "1" }),
+      at("8", "C", { state: "packed" }),
+    ];
+    assert.deepEqual(
+      countPackingLocations(copies, []).map((l) => [l.code, l.path, l.count]),
+      [
+        ["A", "Shelf / A", 2],
+        ["B", "Shelf / B", 1],
+        [null, null, 1],
+      ]
+    );
+  });
+
+  it("counts a skipped copy and a free extra, and says which they are", () => {
+    const copies = [at("1", "A"), at("2", "A"), at("3", "A", { freeExtra: true }), at("4", "A", { freeExtra: true })];
+    const [a] = countPackingLocations(copies, ["2", "4"]);
+    assert.deepEqual([a.count, a.skipped, a.extras], [4, 2, 1]);
+  });
+
+  it("keeps two locations with one code apart", () => {
+    const copies = [at("1", "A"), at("2", "A", { locationId: "other", locationPath: "Attic / A" })];
+    assert.equal(countPackingLocations(copies, []).length, 2);
+  });
+
+  it("marks a copy from another location than the one before, packed or skipped", () => {
+    const copies = [at("1", "A"), at("2", "A"), at("3", "B"), at("4", "A"), at("5", null)];
+    const [one, two, three, four, five] = copies;
+    assert.equal(packingMovedFrom(copies, EMPTY_PACKING_SESSION, one), null);
+    let s = settlePackingCopy(EMPTY_PACKING_SESSION, "1", "packed");
+    assert.equal(packingMovedFrom(copies, s, two), null);
+    s = settlePackingCopy(s, "2", "packed");
+    assert.equal(packingMovedFrom(copies, s, three)?.id, "2");
+    s = skipPackingCopy(s, "3");
+    assert.equal(packingMovedFrom(copies, s, four)?.id, "3");
+    s = settlePackingCopy(s, "4", "missing");
+    assert.equal(packingMovedFrom(copies, s, five)?.id, "4");
+  });
+
+  it("goes back to the copy before when a step is undone", () => {
+    const copies = [at("1", "A"), at("2", "B"), at("3", "B")];
+    let s = settlePackingCopy(EMPTY_PACKING_SESSION, "1", "packed");
+    s = settlePackingCopy(s, "2", "packed");
+    assert.equal(packingMovedFrom(copies, takePackingCopy(s, "2"), copies[1])?.id, "1");
   });
 });

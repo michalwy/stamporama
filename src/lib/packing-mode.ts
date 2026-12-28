@@ -230,6 +230,68 @@ export function parsePackingSession(raw: string | null): PackingSession {
   }
 }
 
+// ── The locations ─────────────────────────────────────────────────────────────────────────────
+
+/** A copy of the round with where it is taken from. */
+export interface PackingPlacedCopy extends PackingRoundCopy, PackingOrderFields {
+  locationId: string | null;
+  /** The location's code. */
+  location: string | null;
+}
+
+/** How many copies are still to come from one location (#3733). */
+export interface PackingLocationCount {
+  /** Null for the copies filed nowhere. */
+  id: string | null;
+  code: string | null;
+  path: string | null;
+  count: number;
+  /** Of `count`: put off with *Skip*. */
+  skipped: number;
+  /** Of `count`: free extras, which come last; a skipped one is among the skipped. */
+  extras: number;
+}
+
+/**
+ * What is **not packed yet**, by location, in shelf order and the unfiled last (#3733): which stockbooks
+ * to bring, and whether the one in hand can go back. A skipped copy still has to come from its
+ * stockbook, so it counts; a missing or damaged one does not.
+ */
+export function countPackingLocations(
+  copies: readonly PackingPlacedCopy[],
+  skipped: readonly string[]
+): PackingLocationCount[] {
+  const put = new Set(skipped);
+  const counts = new Map<string | null, PackingLocationCount>();
+  const todo = copies.filter((c) => c.state === "todo").sort(packingRowComparator("ref"));
+  for (const c of todo) {
+    let at = counts.get(c.locationId);
+    if (!at) {
+      at = { id: c.locationId, code: c.location, path: c.locationPath, count: 0, skipped: 0, extras: 0 };
+      counts.set(c.locationId, at);
+    }
+    at.count++;
+    if (put.has(c.id)) at.skipped++;
+    else if (c.freeExtra) at.extras++;
+  }
+  return [...counts.values()];
+}
+
+/**
+ * The copy handled just before `current` when it came from **another location** (#3733), else null: the
+ * hand is still in that stockbook. A skipped one counts, since its stockbook was looked for too. After a
+ * first step only; a round that begins has nothing to go on from by habit.
+ */
+export function packingMovedFrom<T extends PackingPlacedCopy>(
+  copies: readonly T[],
+  session: PackingSession,
+  current: PackingPlacedCopy
+): T | null {
+  const last = session.history[session.history.length - 1];
+  const before = last && copies.find((c) => c.id === last.id);
+  return before && before.locationId !== current.locationId ? before : null;
+}
+
 // ── The cards ─────────────────────────────────────────────────────────────────────────────────
 
 /** The longest name a card takes: one heading on the packing list. */
