@@ -38,11 +38,12 @@ export interface PackingModeCopy extends PackingWalkFields {
   issueFormatName: string | null;
   /** Where the packing list's summary by issue format counts it (#3732). */
   formatPlace: PackingFormatPlace;
-  /** The code of the location it is taken from, or was taken from when it was packed. */
+  /** The location it is taken from, or was taken from when it was packed; `location` is its code. */
+  locationId: string | null;
   location: string | null;
   photos: { id: string; role: PhotoRole }[];
   /** Other copies of its stamp filed on the same ref (#3383): the ones to leave there. */
-  lookAlikes: { itemNo: number; photoId: string | null }[];
+  lookAlikes: { itemNo: number; photos: { id: string; role: PhotoRole }[] }[];
 }
 
 export interface PackingModeCard {
@@ -157,13 +158,14 @@ export async function readPackingMode(
         certificateStatusName: row.certificateStatusName,
         issueFormatName: row.issueFormatName,
         formatPlace: packingFormatPlace(copy, issueFormatOrder, formatKinds),
+        locationId: copy.locationId,
         location: row.location,
         locationPath: row.locationPath,
         locationRef: row.locationRef,
         areaRank: copy.areaId ? (areaRank.get(copy.areaId) ?? null) : null,
         catalogSortKey: copy.catalogSortKey,
         photos: copy.photos.map((p) => ({ id: p.id, role: p.role })),
-        lookAlikes: (copy.lookAlikes ?? []).map((itemNo) => ({ itemNo, photoId: lookAlikes.get(itemNo) ?? null })),
+        lookAlikes: (copy.lookAlikes ?? []).map((itemNo) => ({ itemNo, photos: lookAlikes.get(itemNo) ?? [] })),
       };
     }),
     cards: head.packingCards.map(({ supply, ...card }) => ({ ...card, supplyName: supply?.name ?? null })),
@@ -186,7 +188,7 @@ export async function readPackingMode(
 async function readLookAlikePhotos(
   collectionId: string,
   itemNos: readonly number[]
-): Promise<Map<number, string | null>> {
+): Promise<Map<number, { id: string; role: PhotoRole }[]>> {
   if (itemNos.length === 0) return new Map();
   const items = await collectionDb(collectionId).item.findMany({
     where: { collectionId, itemNo: { in: [...new Set(itemNos)] } },
@@ -195,7 +197,7 @@ async function readLookAlikePhotos(
   return new Map(
     items.map((i) => {
       const photos = i.photos.map((p) => ({ ...p, role: normalizeRole(p.role) })).sort(sortPhotos);
-      return [i.itemNo, photos[0]?.id ?? null];
+      return [i.itemNo, photos.map((p) => ({ id: p.id, role: p.role }))];
     })
   );
 }

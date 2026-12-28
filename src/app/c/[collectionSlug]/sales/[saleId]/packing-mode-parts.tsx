@@ -1,8 +1,8 @@
 "use client";
 
 import { Icon } from "@/app/icons";
-import { THUMB_OBJECT_FIT } from "@/app/photo-viewer";
-import { photoThumbUrl } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
+import { THUMB_OBJECT_FIT, ThumbPreview } from "@/app/photo-viewer";
+import { photoFullUrl, photoThumbUrl } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
 import { CHIP } from "@/app/c/[collectionSlug]/shared/intake-condition-dialog";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import type { PackingModeCopy } from "@/lib/sales/packing-mode-read";
@@ -47,23 +47,34 @@ export function LeftOutChip({ state }: { state: "missing" | "damaged" }) {
   );
 }
 
+/** A copy's picture, small; resting on it enlarges it. */
 export function CopyThumb({
   collectionId,
   photoId,
+  label,
   size = "2.25rem",
 }: {
   collectionId: string;
   photoId: string | null | undefined;
+  /** What the enlarged picture is called. */
+  label: string;
   size?: string;
 }) {
   if (!photoId) return <span aria-hidden style={{ width: size, height: size, flexShrink: 0 }} />;
   return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src={photoThumbUrl(collectionId, photoId)}
-      alt=""
-      style={{ width: size, height: size, objectFit: THUMB_OBJECT_FIT, borderRadius: "0.1875rem", flexShrink: 0 }}
-    />
+    <ThumbPreview
+      src={photoFullUrl(collectionId, photoId)}
+      thumbSrc={photoThumbUrl(collectionId, photoId)}
+      label={label}
+      style={{ width: size, height: size, flexShrink: 0 }}
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={photoThumbUrl(collectionId, photoId)}
+        alt=""
+        style={{ width: "100%", height: "100%", objectFit: THUMB_OBJECT_FIT, borderRadius: "0.1875rem" }}
+      />
+    </ThumbPreview>
   );
 }
 
@@ -90,7 +101,7 @@ export function CopyLine({
 }) {
   const body = (
     <>
-      <CopyThumb collectionId={collectionId} photoId={copy.photos[0]?.id} />
+      <CopyThumb collectionId={collectionId} photoId={copy.photos[0]?.id} label={copy.catalog} />
       <span style={{ display: "flex", flexDirection: "column", minWidth: 0, flex: 1, fontSize: "0.75rem" }}>
         <span
           style={{
