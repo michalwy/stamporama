@@ -1,7 +1,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  blockBox,
   ENVELOPE_FORMATS,
+  ENVELOPE_PLACES,
   envelopeLayout,
   envelopeSize,
   envelopeSizeLabel,
@@ -10,20 +12,25 @@ import {
   labelPlace,
   labelSheet,
   LABEL_SHEETS,
+  layoutWarnings,
   needsLabel,
   nextLabelPlace,
+  paperAdvice,
   printDocumentHtml,
+  roughMeasure as measure,
   SHEET,
   testEnvelopeLayout,
   TEST_CROSS,
   type EnvelopeAddresses,
+  type EnvelopePlaces,
+  type PrintedRule,
   type PrintLayout,
-  type PrintSettings,
 } from "../../src/lib/envelope-layout";
 
 // Every name and address here is made up.
 
-const settings: PrintSettings = { textSize: "normal", offsetXMm: 0, offsetYMm: 0 };
+const settings = { textSize: "normal" as const, ...ENVELOPE_PLACES };
+const exact = { offsetXMm: 0, offsetYMm: 0 };
 const abroad: EnvelopeAddresses = {
   recipient: "Hans Muster\nMusterstraße 12\n10115 Berlin",
   country: "DE",
@@ -32,6 +39,10 @@ const abroad: EnvelopeAddresses = {
 };
 const home: EnvelopeAddresses = { ...abroad, recipient: "Anna Testowa\nul. Wzorcowa 8\n30-002 Kraków", country: "PL" };
 const block = (layout: PrintLayout, key: string) => layout.blocks.find((b) => b.key === key);
+const boxOf = (layout: PrintLayout, key: string) => blockBox(layout.page, block(layout, key)!, measure);
+const right = (at: PrintedRule) => at.leftMm + at.widthMm;
+const bottom = (at: PrintedRule) => at.topMm + at.heightMm;
+const near = (a: number, b: number, what?: string) => assert.ok(Math.abs(a - b) < 0.01, `${what ?? ""} ${a} is not ${b}`);
 const text = (layout: PrintLayout, key: string) => block(layout, key)?.lines.map((l) => l.text);
 const format = (key: string) => ENVELOPE_FORMATS.find((f) => f.key === key)!;
 const printed = ENVELOPE_FORMATS.filter((f) => !needsLabel(f));
@@ -74,36 +85,60 @@ describe("an addressed envelope", () => {
     assert.equal(block(envelopeLayout(format("C6"), { ...abroad, sender: " \n" }, settings), "sender"), undefined);
   });
 
-  it("keeps the recipient in the right half, off the postage and the lowest 15 mm", () => {
+  const places: EnvelopePlaces = { recipientRightMm: 12.5, recipientBottomMm: 18, senderLeftMm: 7, senderTopMm: 6 };
+
+  it("ends the recipient at its distances from the bottom right corner, whatever its lines (#3730)", () => {
+    const longer = `${abroad.recipient}\nHinterhaus, dritter Stock links`;
     for (const size of [...printed, { widthMm: 140, heightMm: 90 }]) {
-      const layout = envelopeLayout(size, abroad, settings);
-      const to = block(layout, "recipient")!;
-      const [postage, clear] = layout.guides;
-      assert.ok(to.leftMm >= size.widthMm / 2, envelopeSizeLabel(size));
-      assert.ok(to.leftMm + to.widthMm <= size.widthMm);
-      assert.ok(to.topMm >= postage.topMm + postage.heightMm);
-      assert.ok(to.topMm + to.heightMm <= clear.topMm);
-      assert.equal(clear.topMm, size.heightMm - 15);
-      const from = block(layout, "sender")!;
-      assert.ok(from.leftMm + from.widthMm <= postage.leftMm);
-      assert.ok(from.topMm + from.heightMm <= to.topMm);
+      const at = boxOf(envelopeLayout(size, abroad, { ...settings, ...places }), "recipient");
+      const grown = boxOf(envelopeLayout(size, { ...abroad, recipient: longer }, { ...settings, ...places }), "recipient");
+      for (const box of [at, grown]) {
+        near(right(box), size.widthMm - 12.5, envelopeSizeLabel(size));
+        near(bottom(box), size.heightMm - 18, envelopeSizeLabel(size));
+      }
+      assert.ok(grown.leftMm < at.leftMm && grown.topMm < at.topMm, "it grows up and to the left");
     }
   });
 
-  it("makes the text smaller where the address would not fit", () => {
-    const long = Array.from({ length: 12 }, (_, i) => `Line ${i} of a very long address of a very large company`);
-    const layout = envelopeLayout(format("DL"), { ...abroad, recipient: long.join("\n") }, settings);
-    const usual = envelopeLayout(format("DL"), abroad, settings);
-    assert.ok(block(layout, "recipient")!.fontMm < block(usual, "recipient")!.fontMm);
+  it("starts the sender at its distances from the top left corner", () => {
+    const at = boxOf(envelopeLayout(format("C5"), abroad, { ...settings, ...places }), "sender");
+    assert.deepEqual([at.leftMm, at.topMm], [7, 6]);
   });
 
-  it("follows the text size and the printer's correction, and leaves the guides where the envelope has them", () => {
-    const plain = envelopeLayout(format("C5"), abroad, settings);
-    const moved = envelopeLayout(format("C5"), abroad, { textSize: "large", offsetXMm: 2, offsetYMm: -1.5 });
-    assert.ok(block(moved, "recipient")!.fontMm > block(plain, "recipient")!.fontMm);
-    assert.equal(block(moved, "recipient")!.leftMm, block(plain, "recipient")!.leftMm + 2);
-    assert.equal(block(moved, "sender")!.topMm, block(plain, "sender")!.topMm - 1.5);
-    assert.deepEqual(moved.guides, plain.guides);
+  it("neither breaks a line nor makes the text smaller, however long the address is", () => {
+    const lines = Array.from({ length: 12 }, (_, i) => `Line ${i} of a very long address of a very large company`);
+    const long = envelopeLayout(format("DL"), { ...home, recipient: lines.join("\n") }, settings);
+    assert.deepEqual(text(long, "recipient"), lines);
+    assert.equal(block(long, "recipient")!.fontMm, block(envelopeLayout(format("DL"), home, settings), "recipient")!.fontMm);
+  });
+
+  it("follows the text size", () => {
+    const large = envelopeLayout(format("C5"), abroad, { ...settings, textSize: "large" });
+    assert.ok(block(large, "recipient")!.fontMm > block(envelopeLayout(format("C5"), abroad, settings), "recipient")!.fontMm);
+  });
+});
+
+describe("what an address reaches that it should not", () => {
+  const warned = (recipient: string, change: Partial<EnvelopePlaces> = {}) =>
+    layoutWarnings(envelopeLayout(format("C6"), { ...home, recipient }, { ...settings, ...change }), measure);
+
+  it("is nothing for a usual address at the usual places, on every envelope", () => {
+    for (const size of printed) {
+      for (const usual of [abroad, home]) {
+        assert.deepEqual(layoutWarnings(envelopeLayout(size, usual, settings), measure), [], size.key);
+      }
+    }
+    assert.deepEqual(warned(""), []);
+  });
+
+  it("is the postage, the strip kept clear, the edge or the other address", () => {
+    assert.deepEqual(warned(Array(12).fill("Line").join("\n")), ["The buyer’s address reaches the corner for the postage."]);
+    assert.deepEqual(warned(home.recipient, { recipientBottomMm: 14 }), [
+      "The buyer’s address reaches the lowest 15 mm, which the post keeps clear.",
+    ]);
+    assert.deepEqual(warned("A".repeat(80)), ["The buyer’s address does not fit on the envelope."]);
+    assert.deepEqual(warned(home.recipient, { recipientRightMm: 100, recipientBottomMm: 80 }), ["The two addresses overlap."]);
+    assert.deepEqual(warned(home.recipient, { senderLeftMm: 90 }), ["Your address reaches the corner for the postage."]);
   });
 });
 
@@ -125,30 +160,42 @@ describe("a label", () => {
     assert.equal(nextLabelPlace(sheet, [1, 2, 3, 4]), null);
   });
 
-  it("holds both addresses inside it", () => {
+  it("holds both addresses inside it, with no line broken", () => {
     for (const sheet of LABEL_SHEETS) {
       const place = labelCount(sheet);
       const at = labelPlace(sheet, place);
-      const layout = labelLayout(sheet, place, abroad, settings);
+      const layout = labelLayout(sheet, place, abroad, settings, measure);
       assert.deepEqual(layout.page, SHEET);
-      assert.equal(text(layout, "recipient")?.at(-1), "NIEMCY / GERMANY");
-      assert.equal(text(layout, "sender")?.length, 1);
-      for (const b of layout.blocks) {
-        assert.ok(b.leftMm >= at.leftMm && b.leftMm + b.widthMm <= at.leftMm + sheet.widthMm, sheet.key);
-        assert.ok(b.topMm >= at.topMm && b.topMm + b.heightMm <= at.topMm + sheet.heightMm, sheet.key);
+      assert.deepEqual(text(layout, "recipient"), ["Hans Muster", "Musterstraße 12", "10115 Berlin", "NIEMCY / GERMANY"]);
+      assert.deepEqual(text(layout, "sender")!.join(", ").split(", ").length, 4);
+      for (const key of ["sender", "recipient"]) {
+        const b = boxOf(layout, key);
+        assert.ok(b.leftMm >= at.leftMm && right(b) <= at.leftMm + sheet.widthMm, sheet.key);
+        assert.ok(b.topMm >= at.topMm && bottom(b) <= at.topMm + sheet.heightMm, sheet.key);
       }
+      assert.ok(bottom(boxOf(layout, "sender")) <= boxOf(layout, "recipient").topMm);
+      assert.deepEqual(layoutWarnings(layout, measure), []);
     }
+  });
+
+  it("makes the text smaller where the address would not fit, and says when even that does not help", () => {
+    const sheet = labelSheet("8");
+    const of = (length: number) => labelLayout(sheet, 1, { ...home, recipient: "a".repeat(length) }, settings, measure);
+    assert.ok(block(of(50), "recipient")!.fontMm < block(of(10), "recipient")!.fontMm);
+    assert.deepEqual(layoutWarnings(of(50), measure), []);
+    assert.deepEqual(layoutWarnings(of(200), measure), ["The buyer’s address does not fit on the label."]);
   });
 });
 
 describe("the test print", () => {
-  it("puts its cross where it says, moved by the correction", () => {
-    const sender = { address: null, country: "PL" };
+  it("puts its cross where it says, clear of the made-up address", () => {
     for (const size of printed) {
-      const layout = testEnvelopeLayout(size, sender, { ...settings, offsetXMm: 3 });
-      const across = layout.rules[0];
-      assert.equal(across.leftMm + across.widthMm / 2, TEST_CROSS.leftMm + 3);
-      assert.ok(TEST_CROSS.topMm + 20 < size.heightMm, size.key);
+      const layout = testEnvelopeLayout(size, { address: null, country: "PL" }, settings);
+      const [across, down] = layout.rules;
+      near(across.leftMm + across.widthMm / 2, TEST_CROSS.leftMm);
+      near(down.topMm + down.heightMm / 2, TEST_CROSS.topMm);
+      assert.ok(right(boxOf(layout, "note")) < boxOf(layout, "recipient").leftMm, size.key);
+      assert.ok(bottom(boxOf(layout, "note")) < size.heightMm, size.key);
     }
   });
 });
@@ -156,11 +203,25 @@ describe("the test print", () => {
 describe("the printed document", () => {
   it("is one page as large as the paper, and holds what was typed as text", () => {
     const layout = envelopeLayout(format("C6"), { ...abroad, recipient: `<img src=x onerror="alert(1)">\n1 & 2` }, settings);
-    const html = printDocumentHtml(layout, "Envelope");
+    const html = printDocumentHtml(layout, "Envelope", exact);
     assert.match(html, /@page\{size:162mm 114mm;margin:0\}/);
     assert.ok(!html.includes("<img"));
     assert.ok(html.includes("&#60;img src=x onerror=&#34;alert(1)&#34;&#62;"));
     assert.ok(html.includes("1 &#38; 2"));
     assert.ok(!html.includes("postage"), "the guides are not printed");
+  });
+
+  it("anchors each address in its corner, moved by what the printer is off by", () => {
+    const layout = envelopeLayout(format("C6"), abroad, settings);
+    const html = printDocumentHtml(layout, "Envelope", { offsetXMm: 2, offsetYMm: -1.5 });
+    assert.ok(html.includes("left:12mm;top:8.5mm;"));
+    // Half a millimetre less from the bottom: the page's box is that much short of the paper.
+    assert.ok(html.includes("right:13mm;bottom:21mm;"));
+    assert.ok(html.includes("white-space:nowrap"));
+  });
+
+  it("needs its paper chosen, which the page says and cannot do", () => {
+    assert.match(paperAdvice(format("C6")), /the paper C6 · 162 × 114 mm,/);
+    assert.match(paperAdvice(SHEET), /the paper A4,/);
   });
 });

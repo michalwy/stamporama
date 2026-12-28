@@ -91,6 +91,10 @@ describe("envelopes (#3722)", () => {
         senderCountry: "PL",
         printSender: true,
         textSize: "normal",
+        recipientRightMm: 15,
+        recipientBottomMm: 20,
+        senderLeftMm: 10,
+        senderTopMm: 10,
         offsetXMm: 0,
         offsetYMm: 0,
         labelSheet: "8",
@@ -110,6 +114,17 @@ describe("envelopes (#3722)", () => {
       assert.equal((await readEnvelopeSettings(userId, collectionId)).senderAddress, null);
     });
 
+    it("keep where the addresses stand, and start from the same places in the database (#3730)", async () => {
+      await saveEnvelopeSettings(userId, collectionId, { textSize: "small" });
+      const places = async () => {
+        const s = await readEnvelopeSettings(userId, collectionId);
+        return [s.recipientRightMm, s.recipientBottomMm, s.senderLeftMm, s.senderTopMm];
+      };
+      assert.deepEqual(await places(), [15, 20, 10, 10]);
+      await saveEnvelopeSettings(userId, collectionId, { recipientRightMm: 12.5, recipientBottomMm: 18, senderLeftMm: 0 });
+      assert.deepEqual(await places(), [12.5, 18, 0, 10]);
+    });
+
     it("start another sheet of labels empty", async () => {
       await saveEnvelopeSettings(userId, collectionId, { usedLabels: [3, 1, 3, 0, 99] });
       assert.deepEqual((await readEnvelopeSettings(userId, collectionId)).usedLabels, [1, 3]);
@@ -124,6 +139,9 @@ describe("envelopes (#3722)", () => {
       await refused({ labelSheet: "7" });
       await refused({ offsetYMm: 51 });
       await refused({ offsetYMm: Number.NaN });
+      await refused({ recipientRightMm: -1 });
+      await refused({ senderTopMm: 301 });
+      await refused({ recipientBottomMm: Number.NaN });
       await refused({ senderAddress: "x".repeat(501) });
     });
 

@@ -83,6 +83,8 @@ export const SETTINGS_FIELDS: Readonly<Record<SettingsEntryKey, readonly Setting
     { label: "My address", words: ["sender", "return address", "postal"] },
     { label: "My country", words: ["sender"] },
     { label: "Print my address", words: ["sender"] },
+    { label: "Place of the buyer’s address", words: ["position", "margin", "recipient"] },
+    { label: "Place of my address", words: ["position", "margin", "sender"] },
     { label: "Text size", words: ["font"] },
     { label: "Labels on a sheet", words: ["stickers", "c4"] },
     { label: "Move the print", words: ["offset", "margin", "printer"] },

@@ -17,6 +17,7 @@ import { Icon } from "@/app/icons";
 import { CountrySelect } from "@/app/c/[collectionSlug]/shared/country-select";
 import { EnvelopePreview, onPaper } from "@/app/c/[collectionSlug]/shared/envelope-preview";
 import { INPUT_STYLE } from "@/app/c/[collectionSlug]/shared/intake-condition-dialog";
+import { measureText } from "@/app/c/[collectionSlug]/shared/measure-text";
 import { NO_AUTOFILL } from "@/app/c/[collectionSlug]/shared/no-autofill";
 import { printHtml } from "@/app/c/[collectionSlug]/shared/print-html";
 import { TextArea } from "@/app/c/[collectionSlug]/shared/text-input";
@@ -29,8 +30,10 @@ import {
   labelLayout,
   labelPlace,
   labelSheet,
+  layoutWarnings,
   needsLabel,
   nextLabelPlace,
+  paperAdvice,
   printDocumentHtml,
   SHEET,
   type EnvelopeSize,
@@ -41,7 +44,7 @@ import type { PackingSupplyOnHand } from "@/lib/packing-supplies";
 /** Fixed, so the envelopes scroll inside and the buttons never move. */
 const HEIGHT = "min(100vh - 4rem, 50rem)";
 /** What the dialog leaves for the picture: its height without the header, the footer and the margins. */
-const PICTURE_HEIGHT = "(min(100vh - 4rem, 50rem) - 13rem)";
+const PICTURE_HEIGHT = "(min(100vh - 4rem, 50rem) - 16.5rem)";
 
 /** An envelope that is one of the supplies, or one of a size that is not. */
 type Choice = { kind: "supply"; supplyId: string } | { kind: "size"; format: string };
@@ -116,8 +119,9 @@ export function EnvelopeDialog({
     senderCountry: settings.senderCountry,
   };
   const layout = onLabel
-    ? labelLayout(sheet, place ?? 1, addresses, settings)
+    ? labelLayout(sheet, place ?? 1, addresses, settings, measureText)
     : envelopeLayout(size, addresses, settings);
+  const warnings = layoutWarnings(layout, measureText);
 
   const missing =
     addressLines(address).length === 0
@@ -142,7 +146,7 @@ export function EnvelopeDialog({
         setTaken([...taken, supply.id]);
         router.refresh();
       }
-      await printHtml(printDocumentHtml(layout, `${onLabel ? "Label" : "Envelope"} – sale ${saleNo}`));
+      await printHtml(printDocumentHtml(layout, `${onLabel ? "Label" : "Envelope"} – sale ${saleNo}`, settings));
       if (onLabel && place !== null) await saveUsed([...new Set([...used, place])]);
     } catch {
       setError("The envelope could not be printed. Please try again.");
@@ -215,6 +219,12 @@ export function EnvelopeDialog({
               ? "Click the label to print on. On plain paper, cut it out at the corner marks."
               : `${envelopeSizeLabel(size)}. The dashed lines are not printed.`}
           </p>
+          <p style={{ ...HINT, textAlign: "center" }}>{paperAdvice(layout.page)}</p>
+          {warnings.length > 0 && (
+            <p role="status" style={{ ...HINT, color: "var(--color-warning)", textAlign: "center" }}>
+              {warnings.join(" ")}
+            </p>
+          )}
         </div>
 
         <div
@@ -317,7 +327,7 @@ export function EnvelopeDialog({
                   setAddress(e.target.value);
                 }
               }}
-              style={{ ...INPUT_STYLE, ...multiLineFormControl, resize: "none", lineHeight: 1.45, fontFamily: "inherit" }}
+              style={{ ...INPUT_STYLE, ...multiLineFormControl, ...UNBROKEN, resize: "none", lineHeight: 1.45, fontFamily: "inherit" }}
               {...NO_AUTOFILL}
             />
           </div>
@@ -433,5 +443,8 @@ const CAPTION: React.CSSProperties = {
 };
 
 const HINT: React.CSSProperties = { margin: 0, fontSize: "0.75rem", color: "var(--color-text-muted)" };
+
+/** A long line is one line here as on the envelope, so that it is seen where to break it. */
+const UNBROKEN: React.CSSProperties = { whiteSpace: "pre", overflowX: "auto" };
 
 const LINK: React.CSSProperties = { color: "var(--color-accent)" };

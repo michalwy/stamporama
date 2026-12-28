@@ -7,6 +7,7 @@ import { DialogSecondaryButton } from "@/app/dialog-shell";
 import { multiLineFormControl } from "@/app/control-style";
 import { Icon } from "@/app/icons";
 import { CountrySelect } from "@/app/c/[collectionSlug]/shared/country-select";
+import { EnvelopePreview } from "@/app/c/[collectionSlug]/shared/envelope-preview";
 import { NO_AUTOFILL } from "@/app/c/[collectionSlug]/shared/no-autofill";
 import { NumericInput } from "@/app/c/[collectionSlug]/shared/numeric-input";
 import { printHtml } from "@/app/c/[collectionSlug]/shared/print-html";
@@ -23,7 +24,9 @@ import {
   printDocumentHtml,
   TEST_CROSS,
   testEnvelopeLayout,
+  type EnvelopePlaces,
   type EnvelopeTextSize,
+  type PrinterCorrection,
 } from "@/lib/envelope-layout";
 import type { EnvelopeSettingsChange, EnvelopeSettingsData } from "@/lib/envelope-settings";
 import {
@@ -33,7 +36,9 @@ import {
   SettingsFieldGrid,
 } from "./settings-field-grid";
 
-type Field = "sender" | "country" | "printSender" | "textSize" | "labels" | "offset";
+type Field = "sender" | "country" | "printSender" | "recipientPlace" | "senderPlace" | "textSize" | "labels" | "offset";
+/** The settings that are a length. */
+type Length = keyof EnvelopePlaces | keyof PrinterCorrection;
 
 const PRINTABLE = ENVELOPE_FORMATS.filter((f) => !needsLabel(f));
 
@@ -43,8 +48,6 @@ export function EnvelopesPanel({ collectionId, initial }: { collectionId: string
   const router = useRouter();
   const [saved, setSaved] = useState(initial);
   const [address, setAddress] = useState(initial.senderAddress ?? "");
-  const [offsetX, setOffsetX] = useState(String(initial.offsetXMm));
-  const [offsetY, setOffsetY] = useState(String(initial.offsetYMm));
   const [testFormat, setTestFormat] = useState<string>(PRINTABLE[0].key);
   const [error, setError] = useState<{ field: Field; message: string } | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -66,14 +69,21 @@ export function EnvelopesPanel({ collectionId, initial }: { collectionId: string
     });
   }
 
-  function saveOffset(which: "offsetXMm" | "offsetYMm", raw: string) {
-    const value = Number(normalizeDecimalInput(raw) || "0");
-    if (!Number.isFinite(value)) setError({ field: "offset", message: "Enter a number of millimetres." });
-    else if (value !== saved[which]) save("offset", { [which]: value });
-  }
+  /** One length of a card, saved as it is left. */
+  const length = (field: Field, name: Length, label: string) => (
+    <MmField
+      label={label}
+      value={saved[name]}
+      onSave={(value) => save(field, { [name]: value })}
+      onInvalid={() => setError({ field, message: "Enter a number of millimetres." })}
+    />
+  );
+
+  const testSize = PRINTABLE.find((f) => f.key === testFormat) ?? PRINTABLE[0];
+  const test = testEnvelopeLayout(testSize, { address: saved.senderAddress, country: saved.senderCountry }, saved);
 
   return (
-    <SettingsFieldGrid>
+    <SettingsFieldGrid contentHeight>
       <SettingsFieldCard
         label="My address"
         hint="Printed top left, line by line as here, without the country."
@@ -94,6 +104,8 @@ export function EnvelopesPanel({ collectionId, initial }: { collectionId: string
             ...multiLineFormControl,
             width: "100%",
             cursor: "text",
+            whiteSpace: "pre",
+            overflowX: "auto",
             resize: "vertical",
             lineHeight: 1.45,
             fontFamily: "inherit",
@@ -133,6 +145,29 @@ export function EnvelopesPanel({ collectionId, initial }: { collectionId: string
         />
       </SettingsFieldCard>
 
+      <SettingsFieldCard
+        label="Place of the buyer’s address"
+        hint="From the bottom right corner of the envelope."
+        tooltip="The address grows from there, up and to the left, with more and longer lines. Its lines are never broken. The post keeps the lowest 15 mm clear."
+        error={errorOf("recipientPlace")}
+      >
+        <div style={LENGTHS}>
+          {length("recipientPlace", "recipientRightMm", "from the right")}
+          {length("recipientPlace", "recipientBottomMm", "from the bottom")}
+        </div>
+      </SettingsFieldCard>
+
+      <SettingsFieldCard
+        label="Place of my address"
+        hint="From the top left corner of the envelope."
+        error={errorOf("senderPlace")}
+      >
+        <div style={LENGTHS}>
+          {length("senderPlace", "senderLeftMm", "from the left")}
+          {length("senderPlace", "senderTopMm", "from the top")}
+        </div>
+      </SettingsFieldCard>
+
       <SettingsFieldCard label="Text size" error={errorOf("textSize")}>
         <Segmented<EnvelopeTextSize>
           label="Text size"
@@ -168,38 +203,19 @@ export function EnvelopesPanel({ collectionId, initial }: { collectionId: string
         hint="Where this printer puts it a little off; minus moves left or up."
         error={errorOf("offset")}
       >
-        <div style={{ display: "flex", gap: "1.25rem", flexWrap: "wrap" }}>
-          <label style={OFFSET}>
-            right
-            <NumericInput
-              kind="number"
-              value={offsetX}
-              onChange={(e) => setOffsetX(e.target.value)}
-              onBlur={(e) => saveOffset("offsetXMm", e.currentTarget.value)}
-              style={SETTINGS_FIELD_NUMBER_STYLE}
-            />
-            mm
-          </label>
-          <label style={OFFSET}>
-            down
-            <NumericInput
-              kind="number"
-              value={offsetY}
-              onChange={(e) => setOffsetY(e.target.value)}
-              onBlur={(e) => saveOffset("offsetYMm", e.currentTarget.value)}
-              style={SETTINGS_FIELD_NUMBER_STYLE}
-            />
-            mm
-          </label>
+        <div style={LENGTHS}>
+          {length("offset", "offsetXMm", "right")}
+          {length("offset", "offsetYMm", "down")}
         </div>
       </SettingsFieldCard>
 
       <SettingsFieldCard
         label="Test print"
         hint={`Measure the cross: it should be ${TEST_CROSS.leftMm} mm from the left edge and ${TEST_CROSS.topMm} mm from the top.`}
-        tooltip="In the print window choose the envelope's size as the paper, no margins and a scale of 100%. What the cross is off by goes into Move the print."
+        tooltip="In the print window choose the envelope's size as the paper, and leave the margins and the scale at their defaults. What the cross is off by goes into Move the print."
       >
-        <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
+        <EnvelopePreview layout={test} maxHeight="16rem" label="The test envelope" />
+        <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", marginTop: "0.75rem" }}>
           <select
             aria-label="Envelope to test"
             value={testFormat}
@@ -213,11 +229,7 @@ export function EnvelopesPanel({ collectionId, initial }: { collectionId: string
             ))}
           </select>
           <DialogSecondaryButton
-            onClick={() => {
-              const size = PRINTABLE.find((f) => f.key === testFormat) ?? PRINTABLE[0];
-              const sender = { address: saved.senderAddress, country: saved.senderCountry };
-              void printHtml(printDocumentHtml(testEnvelopeLayout(size, sender, saved), "Test envelope"));
-            }}
+            onClick={() => void printHtml(printDocumentHtml(test, "Test envelope", saved))}
           >
             <Icon name="print" size="sm" />
             &nbsp;Print a test envelope
@@ -228,7 +240,41 @@ export function EnvelopesPanel({ collectionId, initial }: { collectionId: string
   );
 }
 
-const OFFSET: React.CSSProperties = {
+const LENGTHS: React.CSSProperties = { display: "flex", gap: "0.75rem 1.25rem", flexWrap: "wrap" };
+
+/** A length in millimetres, handed over when the field is left and it changed. */
+function MmField({
+  label,
+  value,
+  onSave,
+  onInvalid,
+}: {
+  label: string;
+  value: number;
+  onSave: (value: number) => void;
+  onInvalid: () => void;
+}) {
+  const [text, setText] = useState(String(value));
+  return (
+    <label style={LENGTH}>
+      {label}
+      <NumericInput
+        kind="number"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={(e) => {
+          const next = Number(normalizeDecimalInput(e.currentTarget.value) || "0");
+          if (!Number.isFinite(next)) onInvalid();
+          else if (next !== value) onSave(next);
+        }}
+        style={SETTINGS_FIELD_NUMBER_STYLE}
+      />
+      mm
+    </label>
+  );
+}
+
+const LENGTH: React.CSSProperties = {
   display: "inline-flex",
   alignItems: "center",
   gap: "0.5rem",
