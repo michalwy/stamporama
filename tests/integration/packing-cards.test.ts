@@ -1,5 +1,6 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { inspect } from "node:util";
 import { prisma } from "./owner-db";
 import { createItem } from "../../src/lib/holdings/copies";
 import {
@@ -22,6 +23,8 @@ import {
   startPackingCard,
   updatePackingCard,
 } from "../../src/lib/sales/packing-cards";
+import { buildPackingList, sortPackingList } from "../../src/lib/packing-list";
+import { readSalePacking } from "../../src/lib/sales/sale-packing";
 import { readPackingMode } from "../../src/lib/sales/packing-mode-read";
 import { createPackingSupply, createPurchaseSupplyLine, getSuppliesStock } from "../../src/lib/packing-supplies";
 import { createSaleSupplyLine, SaleSupplyShortError } from "../../src/lib/sale-supplies";
@@ -321,6 +324,40 @@ describe("packing a sale onto cards (#3718)", () => {
       () => start(saleId, null),
       (e: unknown) => e instanceof SaleActionBlockedError && e.reason === "sale-cancelled"
     );
+  });
+
+  it("gives the packing list its cards by name, and no name of a packing supply (#3719)", async () => {
+    const cardSupply = await supply("Secret transport card", 2);
+    const { saleId, itemIds } = await sale(3);
+    const one = await start(saleId, cardSupply);
+    await pack(one, itemIds[1]);
+    await pack(one, itemIds[0]);
+    await setSaleLineItemDamaged(userId, collectionId, itemIds[2], true);
+    const read = (await readSalePacking(userId, collectionId, saleId))!;
+    assert.deepEqual(read.cards, [{ id: one, cardNo: 1, name: "Card 1" }]);
+    const cards = new Map(read.cards.map((c) => [c.id, { id: c.id, name: c.name, position: c.cardNo }]));
+    const list = sortPackingList(
+      buildPackingList(
+        read.copies.map((c) => ({ ...c, card: cards.get(c.packingCardId ?? "") ?? null })),
+        read.areas,
+        read.locations,
+        read.maps,
+        { grouping: "card" }
+      ),
+      "packed"
+    );
+    const nos = new Map(read.copies.map((c) => [c.id, c.itemNo]));
+    assert.deepEqual(
+      list.groups.map((g) => [g.location, g.rows.map((r) => r.itemNo)]),
+      [
+        ["Card 1", [nos.get(itemIds[1]), nos.get(itemIds[0])]],
+        ["Not in the parcel", [nos.get(itemIds[2])]],
+      ]
+    );
+    // Nor its id, by which it could be looked up.
+    const everything = inspect([read, list], { depth: Infinity, maxArrayLength: Infinity, maxStringLength: Infinity });
+    assert.ok(everything.includes("Card 1"));
+    assert.ok(!everything.includes("Secret transport card") && !everything.includes(cardSupply));
   });
 
   it("reaches only the caller's own sale, card, copy and supply", async () => {

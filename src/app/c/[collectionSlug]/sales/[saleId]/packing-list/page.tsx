@@ -52,11 +52,12 @@ function formatDate(d: Date): string {
 /**
  * Printable packing list for a sale (#330): the sold copies as a paper checklist, sectioned by
  * storage location so the sheet is a walk-order through the shelves — or by sold set (#2187), so a
- * parcel of several sets is packed with its sets apart — or not divided at all (#2838). The free
- * extras are a section of their own, last, on every one of them, and the rows inside a section read
- * in the order the collector picks. Everything is server-rendered — no filters,
+ * parcel of several sets is packed with its sets apart — or by the card each copy was packed onto
+ * (#3719) — or not divided at all (#2838). The free extras are a section of their own, last, on every
+ * one of them but the sheet by card, and the rows inside a section read in the order the collector
+ * picks. Everything is server-rendered — no filters,
  * no lazy loading — because the artifact is the printout; the interactive packing view lives on the
- * sale detail screen. All three divisions are built here and the sheet's switch only picks one, so
+ * sale detail screen. All the divisions are built here and the sheet's switch only picks one, so
  * switching is not a round trip. App chrome (`.no-print`) drops out on paper.
  *
  * Locations print as their full codes (#2192, #2235): the sheet goes into the parcel, and the paths
@@ -117,6 +118,16 @@ export default async function PackingListPage({ params }: PackingListPageProps) 
     locations,
     maps,
     { grouping: "set", locationLabel: "code", freeExtrasApart: true }
+  );
+  // By card (#3719), as packed in Packing mode. A free extra stays on the card it lies on. The cards
+  // come without their supplies: this sheet goes to the buyer (#3718).
+  const cards = new Map(sale.cards.map((c) => [c.id, { id: c.id, name: c.name, position: c.cardNo }]));
+  const byCard = buildPackingList(
+    copies.map((c) => ({ ...c, card: c.packingCardId ? (cards.get(c.packingCardId) ?? null) : null })),
+    areas,
+    locations,
+    maps,
+    { grouping: "card", locationLabel: "code" }
   );
   const status = saleStatusMeta(sale.status);
   // Free extras (#2408) are a line, but not a set the buyer bought: the header counts their copies
@@ -197,6 +208,8 @@ export default async function PackingListPage({ params }: PackingListPageProps) 
           <Meta label="Packed" value={`${list.packedCopies} of ${list.totalCopies}`} />
           {/* Found missing at the packing table (#3162); each such row says MISSING too. */}
           {sale.missingItemCount > 0 && <Meta label="Missing" value={String(sale.missingItemCount)} />}
+          {/* And damaged (#3718), likewise. */}
+          {sale.damagedItemCount > 0 && <Meta label="Damaged" value={String(sale.damagedItemCount)} />}
         </div>
       </header>
 
@@ -204,6 +217,7 @@ export default async function PackingListPage({ params }: PackingListPageProps) 
         collectionId={collection.id}
         byLocation={list}
         bySet={bySet}
+        byCard={byCard}
         undivided={undivided}
         formatSummary={formatSummary}
       />

@@ -9,8 +9,10 @@ import {
   buildPackingList,
   FREE_EXTRAS_KEY,
   FREE_EXTRAS_LABEL,
+  LEFT_OUT_LABEL,
   NO_GROUP_LABEL,
   NO_LOCATION_LABEL,
+  NOT_ON_A_CARD_LABEL,
   packingFormatSummary,
   packingLocationLegend,
   packingLookAlikeLines,
@@ -707,6 +709,62 @@ describe("buildPackingList undivided, free extras apart, row orders (#2834)", ()
     assert.equal(parsePackingRowOrder("series"), "series");
     assert.equal(parsePackingRowOrder("bogus"), "ref");
     assert.equal(parsePackingRowOrder(null), "ref");
+  });
+});
+
+describe("buildPackingList by card, and as packed (#3719)", () => {
+  const card = (position: number, name = `Card ${position}`) => ({ id: `card-${position}`, name, position });
+  const on = (itemNo: number, position: number, packedSeq: number, over: Partial<PackingCopy> = {}) =>
+    ({ ...copy({}), itemNo, packed: true, card: card(position), packedSeq, ...over });
+  const build = (copies: PackingCopy[]) => buildPackingList(copies, AREAS, LOCATIONS, MAPS, { grouping: "card" });
+  const read = (list: ReturnType<typeof build>) =>
+    list.groups.map((g) => [g.location, g.rows.map((r) => r.itemNo)] as const);
+
+  it("prints the cards as they were started, then what is on none, then what is not in the parcel", () => {
+    const list = build([
+      { ...copy({}), itemNo: 1, missing: true },
+      { ...copy({}), itemNo: 2, packed: true },
+      on(3, 10, 4),
+      on(4, 2, 1),
+      { ...copy({}), itemNo: 5, damaged: true },
+      { ...copy({}), itemNo: 6 },
+    ]);
+    assert.deepEqual(
+      read(list).map(([title, nos]) => [title, [...nos].sort()]),
+      [["Card 2", [4]], ["Card 10", [3]], [NOT_ON_A_CARD_LABEL, [2, 6]], [LEFT_OUT_LABEL, [1, 5]]]
+    );
+    const out = list.groups.at(-1)!.rows;
+    assert.deepEqual(out.map((r) => [r.itemNo, r.missing, r.damaged]).sort(), [[1, true, false], [5, false, true]]);
+    assert.equal(list.totalCopies, 6);
+    assert.equal(list.packedCopies, 3);
+  });
+
+  it("keeps a free extra on the card it lies on, marked as one", () => {
+    const list = build([on(1, 1, 2, { freeExtra: true }), on(2, 1, 1)]);
+    assert.equal(list.groups.length, 1);
+    assert.deepEqual(list.groups[0].rows.map((r) => [r.itemNo, r.freeExtra]).sort(), [[1, true], [2, false]]);
+  });
+
+  it("reads a card in the order it was packed, and leaves the cards where they are", () => {
+    const list = sortPackingList(build([on(1, 1, 5), on(2, 1, 4), on(3, 2, 1), on(4, 1, 6)]), "packed");
+    assert.deepEqual(read(list), [["Card 1", [2, 1, 4]], ["Card 2", [3]]]);
+  });
+
+  it("puts copies packed in no order after the ones that have one, by the walk", () => {
+    const undivided = buildPackingList(
+      [
+        { ...copy({}), itemNo: 1, locationId: "klaser", locationRef: "A10" },
+        { ...copy({}), itemNo: 2, locationId: "klaser", locationRef: "A9" },
+        on(3, 1, 2),
+        on(4, 1, 1),
+      ],
+      AREAS,
+      LOCATIONS,
+      MAPS,
+      { grouping: "none" }
+    );
+    assert.deepEqual(read(sortPackingList(undivided, "packed"))[0][1], [4, 3, 2, 1]);
+    assert.equal(parsePackingRowOrder("packed"), "packed");
   });
 });
 
