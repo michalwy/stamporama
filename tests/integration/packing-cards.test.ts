@@ -23,7 +23,7 @@ import {
   startPackingCard,
   updatePackingCard,
 } from "../../src/lib/sales/packing-cards";
-import { buildPackingList, sortPackingList } from "../../src/lib/packing-list";
+import { buildPackingList, countPackingFormats, packingFormatSummary, sortPackingList } from "../../src/lib/packing-list";
 import { readSalePacking } from "../../src/lib/sales/sale-packing";
 import { readPackingMode } from "../../src/lib/sales/packing-mode-read";
 import { createPackingSupply, createPurchaseSupplyLine, getSuppliesStock } from "../../src/lib/packing-supplies";
@@ -92,7 +92,7 @@ describe("packing a sale onto cards (#3718)", () => {
     return id;
   }
 
-  async function sale(copies: number): Promise<{ saleId: string; itemIds: string[]; lineIds: string[] }> {
+  async function sale(copies: number, stamps: readonly string[] = []): Promise<{ saleId: string; itemIds: string[]; lineIds: string[] }> {
     const saleId = await createSale(userId, collectionId, {
       platformId,
       buyerId: null,
@@ -106,7 +106,12 @@ describe("packing a sale onto cards (#3718)", () => {
     });
     const itemIds: string[] = [];
     for (let i = 0; i < copies; i++) {
-      const { id } = await createItem(userId, collectionId, { stampId, conditionId, forSale: true, locationId });
+      const { id } = await createItem(userId, collectionId, {
+        stampId: stamps[i] ?? stampId,
+        conditionId,
+        forSale: true,
+        locationId,
+      });
       await addSaleCopySet(userId, collectionId, saleId, { itemIds: [id], price: "2.00" });
       itemIds.push(id);
     }
@@ -358,6 +363,44 @@ describe("packing a sale onto cards (#3718)", () => {
     const everything = inspect([read, list], { depth: Infinity, maxArrayLength: Infinity, maxStringLength: Infinity });
     assert.ok(everything.includes("Card 1"));
     assert.ok(!everything.includes("Secret transport card") && !everything.includes(cardSupply));
+  });
+
+  it("starts the next sale in the order the last one was packed in, changed midway or not (#3732)", async () => {
+    const first = await sale(1);
+    const walk = { order: "series", lotsTogether: true } as const;
+    await startPackingCard(userId, collectionId, first.saleId, { supplyId: null, walk });
+    const next = await sale(1);
+    let data = await readPackingMode(userId, collectionId, next.saleId);
+    assert.deepEqual([data.walk, data.lastWalk], [null, walk]);
+
+    const changed = { order: "itemNo", lotsTogether: false } as const;
+    await setPackingWalk(userId, collectionId, first.saleId, changed);
+    data = await readPackingMode(userId, collectionId, next.saleId);
+    assert.deepEqual([data.walk, data.lastWalk], [null, changed]);
+
+    // A sale already being packed keeps its own.
+    await startPackingCard(userId, collectionId, next.saleId, { supplyId: null, walk });
+    assert.deepEqual((await readPackingMode(userId, collectionId, first.saleId)).walk, changed);
+  });
+
+  it("counts what is not packed yet by issue format, as the packing list does (#3732)", async () => {
+    const format = await prisma.stampIssueFormat.create({
+      data: { collectionId, name: "Souvenir sheet", abbreviation: "Bl", sortOrder: 0 },
+    });
+    const sheet = await prisma.stamp.create({ data: { collectionId, name: "Sheet", issueFormatId: format.id } });
+    const { saleId, itemIds } = await sale(5, [sheet.id, sheet.id]);
+    const left = async () => {
+      const { copies } = await readPackingMode(userId, collectionId, saleId);
+      return countPackingFormats(copies.filter((c) => c.state === "todo").map((c) => c.formatPlace));
+    };
+    const printed = (await readSalePacking(userId, collectionId, saleId))!;
+    assert.deepEqual(await left(), packingFormatSummary(printed.copies, [format.id], new Map()));
+    assert.deepEqual((await left()).lines.map((l) => [l.label, l.count]), [["Stamps", 3], ["Souvenir sheet", 2]]);
+
+    await pack(await start(saleId, null), itemIds[0]);
+    await setSaleLineItemMissing(userId, collectionId, itemIds[2], true);
+    await setSaleLineItemDamaged(userId, collectionId, itemIds[3], true);
+    assert.deepEqual((await left()).lines.map((l) => [l.label, l.count]), [["Stamps", 1], ["Souvenir sheet", 1]]);
   });
 
   it("reaches only the caller's own sale, card, copy and supply", async () => {

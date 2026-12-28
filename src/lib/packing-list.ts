@@ -684,49 +684,68 @@ export interface PackingFormatSummary {
   total: number;
 }
 
+/** The line of the summary one copy is counted on, and where that line stands. Plain data, so a screen
+ *  whose copies change can count them again without the dictionaries (Packing mode, #3732). */
+export interface PackingFormatPlace extends Omit<PackingFormatLine, "count"> {
+  order: number;
+}
+
 /**
- * Count a sheet's copies by issue format (#2571). Lines in the dictionary's order
- * (`issueFormatOrder`, ids by `sortOrder`), *Stamps* first and the pieces last; only what is present
- * prints. `formatKinds` maps a copy format's id to its kind (`StampFormat.pieceKind`).
+ * Where the summary counts a copy (#2571): *Stamps* first, then the issue formats in the dictionary's
+ * order (`issueFormatOrder`, ids by `sortOrder`; one it no longer lists after those), then the pieces.
+ * `formatKinds` maps a copy format's id to its kind (`StampFormat.pieceKind`).
  */
-export function packingFormatSummary(
-  copies: readonly PackingFormatSubject[],
+export function packingFormatPlace(
+  copy: PackingFormatSubject,
   issueFormatOrder: readonly string[],
   formatKinds: ReadonlyMap<string, PieceKind | null>
-): PackingFormatSummary {
-  const rank = new Map(issueFormatOrder.map((id, i) => [id, i]));
-  const lines = new Map<string, PackingFormatLine & { order: number }>();
-  const add = (key: string, label: string, abbreviation: string | null, order: number) => {
-    const line = lines.get(key);
-    if (line) line.count += 1;
-    else lines.set(key, { key, label, abbreviation, count: 1, order });
-  };
-  // Stamps first, the issue formats after in the dictionary's order (one it no longer lists after
-  // those), then the pieces.
+): PackingFormatPlace {
+  const place = (key: string, label: string, order: number, abbreviation: string | null = null) => ({
+    key,
+    label,
+    abbreviation,
+    order,
+  });
   const pieceOrder = issueFormatOrder.length + 2;
-  for (const copy of copies) {
-    const kind = copy.formatId ? (formatKinds.get(copy.formatId) ?? null) : null;
-    if (kind === "on_cover") add("piece:on_cover", FORMAT_SUMMARY_COVERS, null, pieceOrder);
-    else if (kind === "on_piece") add("piece:on_piece", FORMAT_SUMMARY_FRAGMENTS, null, pieceOrder + 1);
-    else if (copy.multiStamp) add("piece:several", FORMAT_SUMMARY_PIECES, null, pieceOrder + 2);
-    else if (copy.issueFormat) {
-      const { id, name, abbreviation } = copy.issueFormat;
-      const order = id !== undefined && rank.has(id) ? rank.get(id)! + 1 : issueFormatOrder.length + 1;
-      add(
-        `format:${id ?? name}`,
-        name,
-        abbreviation && abbreviation !== name ? abbreviation : null,
-        order
-      );
-    } else add("stamps", FORMAT_SUMMARY_STAMPS, null, 0);
+  const kind = copy.formatId ? (formatKinds.get(copy.formatId) ?? null) : null;
+  if (kind === "on_cover") return place("piece:on_cover", FORMAT_SUMMARY_COVERS, pieceOrder);
+  if (kind === "on_piece") return place("piece:on_piece", FORMAT_SUMMARY_FRAGMENTS, pieceOrder + 1);
+  if (copy.multiStamp) return place("piece:several", FORMAT_SUMMARY_PIECES, pieceOrder + 2);
+  if (!copy.issueFormat) return place("stamps", FORMAT_SUMMARY_STAMPS, 0);
+  const { id, name, abbreviation } = copy.issueFormat;
+  const at = id === undefined ? -1 : issueFormatOrder.indexOf(id);
+  return place(
+    `format:${id ?? name}`,
+    name,
+    at < 0 ? issueFormatOrder.length + 1 : at + 1,
+    abbreviation && abbreviation !== name ? abbreviation : null
+  );
+}
+
+/** Count copies by the line each stands on; only what is present prints. */
+export function countPackingFormats(places: readonly PackingFormatPlace[]): PackingFormatSummary {
+  const lines = new Map<string, PackingFormatPlace & { count: number }>();
+  for (const place of places) {
+    const line = lines.get(place.key);
+    if (line) line.count += 1;
+    else lines.set(place.key, { ...place, count: 1 });
   }
   const sorted = Array.from(lines.values()).sort(
     (a, b) => a.order - b.order || COLLATOR.compare(a.label, b.label)
   );
   return {
     lines: sorted.map(({ key, label, abbreviation, count }) => ({ key, label, abbreviation, count })),
-    total: copies.length,
+    total: places.length,
   };
+}
+
+/** Count a sheet's copies by issue format (#2571), each on its {@link packingFormatPlace}. */
+export function packingFormatSummary(
+  copies: readonly PackingFormatSubject[],
+  issueFormatOrder: readonly string[],
+  formatKinds: ReadonlyMap<string, PieceKind | null>
+): PackingFormatSummary {
+  return countPackingFormats(copies.map((c) => packingFormatPlace(c, issueFormatOrder, formatKinds)));
 }
 
 /** A copy as `catalogLabel` reads it: where it sits, and what it is numbered and called. The one

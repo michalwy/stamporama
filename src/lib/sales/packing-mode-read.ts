@@ -3,7 +3,7 @@ import { catalogChipLabels, type CatalogChipLabel } from "../area-vendor";
 import { areaRailOrder } from "../attach-picker-sort";
 import { collectionDb } from "../db-handles";
 import { packedFromPlaces } from "../location-moves";
-import { buildPackingList } from "../packing-list";
+import { buildPackingList, packingFormatPlace, type PackingFormatPlace } from "../packing-list";
 import { listPackingSuppliesOnHand } from "../packing-supplies";
 import {
   packingCardChoices,
@@ -16,6 +16,8 @@ import {
 import { NotFoundError } from "../platform/not-found";
 import { normalizeRole, sortPhotos, type PhotoRole } from "../photo-order";
 import { saleLinePackingHeading } from "../sale-line-name";
+import { getStampFormats } from "../stamp-formats";
+import { getStampIssueFormats } from "../stamp-issue-formats";
 import { readSalePacking } from "./sale-packing";
 
 // What Packing mode shows (#3718): the sale as its packing list reads it — so a copy is called, placed
@@ -34,6 +36,8 @@ export interface PackingModeCopy extends PackingWalkFields {
   conditionName: string | null;
   certificateStatusName: string | null;
   issueFormatName: string | null;
+  /** Where the packing list's summary by issue format counts it (#3732). */
+  formatPlace: PackingFormatPlace;
   /** The code of the location it is taken from, or was taken from when it was packed. */
   location: string | null;
   photos: { id: string; role: PhotoRole }[];
@@ -62,6 +66,9 @@ export interface PackingModeData {
   /** What the collection's last card was, to offer it again: a supply's id, `null` for none of the
    *  supplies, or undefined when nothing was packed this way yet. */
   lastUsed?: string | null;
+  /** The order the collection's last packed sale was walked in, which the next one starts with (#3732);
+   *  null when nothing was packed this way yet. */
+  lastWalk: PackingWalk | null;
 }
 
 /** How many of the collection's latest cards say what is usually packed onto. */
@@ -73,7 +80,7 @@ export async function readPackingMode(
   saleId: string
 ): Promise<PackingModeData> {
   const db = collectionDb(collectionId);
-  const [sale, head, supplies, recent] = await Promise.all([
+  const [sale, head, supplies, recent, issueFormats, formats] = await Promise.all([
     readSalePacking(ownerId, collectionId, saleId),
     db.sale.findUnique({
       where: { id: saleId, collectionId },
@@ -91,8 +98,10 @@ export async function readPackingMode(
       where: { sale: { collectionId } },
       orderBy: [{ createdAt: "desc" }, { cardNo: "desc" }],
       take: RECENT_CARDS,
-      select: { supplyId: true },
+      select: { supplyId: true, sale: { select: { packingOrder: true } } },
     }),
+    getStampIssueFormats(ownerId, collectionId),
+    getStampFormats(ownerId, collectionId),
   ]);
   if (!sale || !head) throw new NotFoundError("Sale not found or access denied.");
 
@@ -109,6 +118,8 @@ export async function readPackingMode(
     rowOrder: "given",
     locationLabel: "code",
   }).groups.flatMap((g) => g.rows);
+  const issueFormatOrder = issueFormats.map((f) => f.id);
+  const formatKinds = new Map(formats.map((f) => [f.id, f.pieceKind]));
   const areaRank = new Map(areaRailOrder(sale.areas).map((id, i) => [id, i]));
 
   // A unit the sale carries that no card stands for is there for the next card, whatever is on hand.
@@ -145,6 +156,7 @@ export async function readPackingMode(
         conditionName: row.conditionName,
         certificateStatusName: row.certificateStatusName,
         issueFormatName: row.issueFormatName,
+        formatPlace: packingFormatPlace(copy, issueFormatOrder, formatKinds),
         location: row.location,
         locationPath: row.locationPath,
         locationRef: row.locationRef,
@@ -166,6 +178,7 @@ export async function readPackingMode(
       recent.flatMap((c) => c.supplyId ?? [])
     ),
     ...(recent.length > 0 ? { lastUsed: recent[0].supplyId } : {}),
+    lastWalk: parsePackingWalk(recent.find((c) => c.sale.packingOrder)?.sale.packingOrder ?? null),
   };
 }
 

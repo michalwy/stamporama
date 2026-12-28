@@ -682,11 +682,16 @@ button is how many copies are left to pack.
 
 - **Order** — **Location** (the walk along your shelves), **Area + catalogue no.**, **Series**, **Issue
   date** or **Copy no.** With **Keep lots together** each sold set is packed whole, one after another.
-  You can change both at any time, at the top of the window. The [free extras](#free-extras) always come
+  You can change both at any time, at the top of the window, and the next sale starts with what you used
+  last. The [free extras](#free-extras) always come
   last.
 - **What are you packing onto?** — one of your [packing supplies](#packing-supplies) that is on hand, or
   **Not from my supplies** for one you are using again: nothing is taken from stock for it. The **name** is
   what the buyer reads on the packing list. It starts as *Card 1* and never says which supply it is.
+
+Above the choice, **Still to pack** counts what is not packed yet by issue format (*Stamps 41 · Souvenir
+sheet (Bl) 3*), free extras included, so you know how large a card to take. It counts as the packing
+list's [Pieces by issue format](#pieces-by-issue-format) does, and is there again for every next card.
 
 Then each copy comes on screen: its picture as large as the window allows (**Front** and **Back**, and a
 magnifier under the pointer), where to **take it from**, a warning with pictures when
