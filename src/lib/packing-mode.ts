@@ -292,6 +292,48 @@ export function packingMovedFrom<T extends PackingPlacedCopy>(
   return before && before.locationId !== current.locationId ? before : null;
 }
 
+// ── The queue ─────────────────────────────────────────────────────────────────────────────────
+
+/** One copy of the queue, with what sets it off from the one before it. */
+export interface PackingQueueEntry<T> {
+  copy: T;
+  skipped: boolean;
+  /** From another location than the copy before it in the queue (#3733). */
+  newLocation: boolean;
+  /** Of another lot than the copy before it, or the first; the free extras are one. */
+  newLot: boolean;
+}
+
+/**
+ * Everything still to pack in the order it will come (#3735): the copy on screen, then what
+ * {@link packingRound} shows as each is packed, the skipped where they are offered again.
+ */
+export function packingQueue<T extends PackingPlacedCopy & { lineId: string }>(
+  copies: readonly T[],
+  session: PackingSession
+): PackingQueueEntry<T>[] {
+  const round = packingRound(copies, session);
+  const currentId = round.kind === "copy" ? round.id : null;
+  const put = new Set(session.skipped);
+  const todo = copies.filter((c) => c.state === "todo");
+  const rest = todo.filter((c) => c.id !== currentId);
+  const of = (skipped: boolean, extra: boolean) => rest.filter((c) => put.has(c.id) === skipped && c.freeExtra === extra);
+  const skippedSold = of(true, false);
+  // Sold copies that were skipped come before the free extras, unless they were left behind for them.
+  const later =
+    session.leave === null && skippedSold.length > 0
+      ? [...skippedSold, ...rest.filter((c) => c.freeExtra)]
+      : [...of(false, true), ...skippedSold, ...of(true, true)];
+  const order = [...todo.filter((c) => c.id === currentId), ...of(false, false), ...later];
+  const lot = (c: T) => (c.freeExtra ? null : c.lineId);
+  return order.map((copy, i) => ({
+    copy,
+    skipped: put.has(copy.id),
+    newLocation: i > 0 && order[i - 1].locationId !== copy.locationId,
+    newLot: i === 0 || lot(order[i - 1]) !== lot(copy),
+  }));
+}
+
 // ── The cards ─────────────────────────────────────────────────────────────────────────────────
 
 /** The longest name a card takes: one heading on the packing list. */

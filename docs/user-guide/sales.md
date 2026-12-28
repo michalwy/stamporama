@@ -696,8 +696,8 @@ list's [Pieces by issue format](#pieces-by-issue-format) does, and is there agai
 
 Then each copy comes on screen: its picture as large as the window allows (**Front** and **Back**, and a
 magnifier under the pointer), where to **take it from**, a warning with pictures when
-[the same stamp is more than once on that ref](#another-copy-of-the-same-stamp-on-one-ref), the rest of
-its lot, and the card it goes onto. Click another copy of the lot to take that one next. The buttons at
+[the same stamp is more than once on that ref](#another-copy-of-the-same-stamp-on-one-ref), the queue
+of the copies that come next, and the card it goes onto. The buttons at
 the bottom have keys:
 
 | Key | What it does |
@@ -709,6 +709,11 @@ the bottom have keys:
 | **D** | **Damaged**: you have it, and it [does not go in the parcel](#a-copy-that-does-not-go-in-the-parcel) |
 | **N** | **Close the card, start the next** |
 | **L** | **All locations**: how many copies are still to come from each |
+
+**Next** lists the copy on screen and the nearest ones after it, in the order they will come. Click one to take
+it next. The lot is named with how many of it are packed and on which card; with **Keep lots together** every lot
+is, and in another order the other copies of the current one are marked *same lot*. A location in the warning
+colour, with an arrow, is another one than the line above.
 
 **The same stamp more than once on the ref**: rest on a picture to enlarge it, or click it to see that copy
 side by side with the one to pack. **Front**, **Back** and the magnifier move both pictures together.
