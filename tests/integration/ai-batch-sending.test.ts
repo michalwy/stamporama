@@ -414,7 +414,7 @@ describe("a photo waiting to be read (#3452)", () => {
     await prisma.photoUpload.updateMany({ where: { collectionId }, data: { createdAt: long } });
     await prisma.aiPhotoRead.update({ where: { id: readId }, data: { createdAt: long } });
     assert.equal((await view(readId))[0], "reading");
-    await gcStaleUploads();
+    await gcStaleUploads(Date.now(), { collectionId });
     assert.equal(await pictures(), 0);
     assert.equal(await claimNextPhotoRead(collectionId), null);
     assert.deepEqual(await view(readId), ["failed", PHOTO_CUT_OFF_TEXT]);

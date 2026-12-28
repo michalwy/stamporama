@@ -1068,15 +1068,18 @@ async function dropInterruptedParts(collectionId: string, upload: PartsPlace): P
  * What is stale is found across the instance as background work, and each upload is then swept acting
  * for its own collection.
  *
- * Idempotent, like the sweep it runs with. Returns what it freed.
+ * Idempotent, like the sweep it runs with. Returns what it freed. `only` narrows the rows to one
+ * collection's, for test isolation; the timer passes nothing.
  */
 export async function gcStaleScanUploads(
-  now: number = Date.now()
+  now: number = Date.now(),
+  only?: { collectionId: string }
 ): Promise<{ uploads: number; bytes: number }> {
   const cutoff = new Date(now - uploadTtlMs());
   const queue = instanceTaskDb("background_work").scanUpload;
   const stale = await queue.findMany({
     where: {
+      ...only,
       updatedAt: { lt: cutoff },
       status: { in: [...SWEEPABLE_SCAN_UPLOAD_STATUSES] },
     },
@@ -1099,7 +1102,7 @@ export async function gcStaleScanUploads(
   }
 
   const interrupted = await queue.findMany({
-    where: { updatedAt: { lt: cutoff }, status: "interrupted", storageBackend: { not: null } },
+    where: { ...only, updatedAt: { lt: cutoff }, status: "interrupted", storageBackend: { not: null } },
     select: { ...PARTS_PLACE, collectionId: true },
   });
   await forEachNotClosed(interrupted, (upload) => dropInterruptedParts(upload.collectionId, upload));

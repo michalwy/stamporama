@@ -213,7 +213,7 @@ describe("the parts of a card scan (#3455)", () => {
         await assertNothingLeft(discarded.id);
 
         await age(swept.id);
-        await gcStaleScanUploads();
+        await gcStaleScanUploads(Date.now(), { collectionId });
         assert.equal(await row(swept.id), null);
         await assertNothingLeft(swept.id);
       });
@@ -402,13 +402,13 @@ describe("the parts of a card scan (#3455)", () => {
         assert.ok(await prepareScanUpload({ id: finished.id, collectionId }));
         assert.equal((await row(finished.id))?.status, "done");
         for (const upload of [interrupted, stale, finished]) await age(upload.id);
-        await gcStaleScanUploads();
+        await gcStaleScanUploads(Date.now(), { collectionId });
         assert.ok(await row(stale.id), "kept, to be tried again");
       } finally {
         bucket.refusesToDelete = false;
       }
       await age(interrupted.id);
-      await gcStaleScanUploads();
+      await gcStaleScanUploads(Date.now(), { collectionId });
       assert.equal((await row(interrupted.id))?.status, "interrupted");
       assert.equal(await row(stale.id), null);
       assert.equal(await row(finished.id), null);
@@ -443,7 +443,7 @@ describe("the parts of a card scan (#3455)", () => {
       await leftover("gone", true);
       await leftover("gone-lately", false);
       await leftover(inHand.id, true);
-      await gcStaleScanUploads();
+      await gcStaleScanUploads(Date.now(), { collectionId });
       assert.equal(await onDisk(HERE, "gone"), null);
       assert.ok(await onDisk(HERE, "gone-lately"));
       assert.ok(await onDisk(HERE, inHand.id), "an upload there is a row for is never touched");

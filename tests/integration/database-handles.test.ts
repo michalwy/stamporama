@@ -437,6 +437,13 @@ describe("the code that says whom it acts for", () => {
     assert.ok(second);
     assert.deepEqual(await left(), [second], "nobody acts for the closed one");
 
+    // The sweep of card scans goes over all of them too; the other files sweep their own collection only.
+    const { gcStaleScanUploads } = await import("../../src/lib/scan-uploads");
+    const scans = { id: { in: [own, other].map((world) => world.id("scan_upload.received")) } };
+    assert.equal((await prisma.scanUpload.updateMany({ where: scans, data: { updatedAt: new Date(0) } })).count, 2);
+    await gcStaleScanUploads();
+    assert.equal(await prisma.scanUpload.count({ where: scans }), 0);
+
     const seen: string[] = [];
     await handles.forEachNotClosed([mine, second, theirs], async (id) => {
       await handles.collectionDb(id).collection.findUniqueOrThrow({ where: { id } });

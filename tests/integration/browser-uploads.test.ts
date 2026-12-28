@@ -240,8 +240,8 @@ describe("files the browser sends to storage (#3579)", () => {
         await abortScanUpload(user, collectionId, whole.id);
         await prisma.photoUpload.update({ where: { id: photo.id }, data: { createdAt: long } });
         await prisma.scanUpload.update({ where: { id: swept.id }, data: { updatedAt: long } });
-        await gcStaleUploads();
-        await gcStaleScanUploads();
+        await gcStaleUploads(Date.now(), { collectionId });
+        await gcStaleScanUploads(Date.now(), { collectionId });
         assert.equal(await prisma.photoUpload.count({ where: { collectionId } }), 0);
         assert.deepEqual((await prisma.scanUpload.findMany({ where: { collectionId } })).map((row) => row.id), [closed.id]);
         await assertNothingLeft();

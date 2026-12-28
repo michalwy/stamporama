@@ -1450,10 +1450,12 @@ export function uploadTtlMs(): number {
  * only cleanup path for abandoned drops. The collections are found as background work, and each is
  * swept acting for it alone; what a deleted one leaves goes with its files (`admin-deleted-files.ts`).
  * Idempotent — safe to run concurrently. Returns how many rows were swept. `now` is injectable for
- * tests. */
-export async function gcStaleUploads(now: number = Date.now()): Promise<number> {
+ * tests, and `only` narrows the sweep to one collection for their isolation, as it does in
+ * `purgeClosedOfferPhotos`; the timer passes neither. */
+export async function gcStaleUploads(now: number = Date.now(), only?: { collectionId: string }): Promise<number> {
   const cutoff = new Date(now - uploadTtlMs());
   const collections = await instanceTaskDb("background_work").collection.findMany({
+    where: only ? { id: only.collectionId } : {},
     select: { id: true },
   });
   let swept = 0;
