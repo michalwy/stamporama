@@ -9,6 +9,7 @@ import { cancelOutcomeLabel } from "@/lib/sale-cancel-rules";
 import { formatEntityNo } from "@/lib/quick-jump";
 import { RowActionsMenu } from "@/app/c/[collectionSlug]/shared/row-actions-menu";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
+import { EntityNoChip } from "@/app/c/[collectionSlug]/shared/entity-no-chip";
 import { ConversationButton } from "@/app/c/[collectionSlug]/shared/conversation-panel";
 import { useInvalidateSales } from "../use-sales-query";
 import { saleStatusChipStyle, saleStatusMeta } from "../sale-status";
@@ -98,6 +99,9 @@ export function CancelledSaleView({ collectionId, sale, attachments }: Cancelled
     <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
       <div style={CARD}>
         <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+          {/* Ours (#3737), leading the title as on the offer's screen; the marketplace's order number is
+              the labelled chip among the facts below. */}
+          <EntityNoChip entity="sale" no={sale.saleNo} prefix="s" />
           <h2 style={{ margin: 0, fontSize: "1.25rem", fontWeight: 600, color: "var(--color-text-primary)" }}>
             {sale.platformName}
           </h2>

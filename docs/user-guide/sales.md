@@ -507,7 +507,8 @@ loss** tile shows. A copy [traded away](trades.md) is not a sale and has no prof
 
 The top of a sale's screen is laid out in three rows, each with one job:
 
-- **The sale and its tools.** The platform and the buyer, a **pin** beside them that keeps the sale
+- **The sale and its tools.** The sale's own short number (`#129`, the one the quick-jump box takes
+  as `s 129`; not the marketplace's order number), the platform and the buyer, a **pin** beside them that keeps the sale
   in the sidebar's Pinned section (highlighted while pinned; click again to unpin), and on the right
   four controls:
   - **Conversation (N)** — [the conversation with the buyer](#the-conversation-with-the-buyer);
