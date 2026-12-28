@@ -62,6 +62,7 @@ import { RefCardTemplatesPanel } from "./ref-card-templates-panel";
 import { RefSchemesPanel } from "./ref-schemes-panel";
 import { CarriersPanel } from "./carriers-panel";
 import { PackingSuppliesPanel } from "./packing-supplies-panel";
+import { EnvelopesPanel } from "./envelopes-panel";
 import { HawidStockPanel } from "./hawid-stock-panel";
 import { AlbumTemplatesPanel } from "./album-templates-panel";
 import { AlbumOrnamentsPanel } from "./album-ornaments-panel";
@@ -97,6 +98,7 @@ import type { RefCardTemplateData } from "@/lib/ref-card-templates";
 import type { RefSchemeData } from "@/lib/ref-schemes";
 import type { CarrierData } from "@/lib/carriers";
 import type { PackingSupplyData } from "@/lib/packing-supplies";
+import type { EnvelopeSettingsData } from "@/lib/envelope-settings";
 import type { HawidStripData } from "@/lib/hawid-stock";
 import type { AlbumTemplateData } from "@/lib/album-templates";
 import type { AllegroConnectionStatus } from "@/lib/allegro-connection";
@@ -161,6 +163,7 @@ interface SettingsScreenProps {
   initialCarriers: CarrierData[];
   /** The collection's packing supplies (#1897) — named only; their cost comes from purchases. */
   initialPackingSupplies: PackingSupplyData[];
+  envelopeSettings: EnvelopeSettingsData;
   initialColnectMappings: ColnectMappingData[];
   /** Every condition with the Colnect grade it maps to (#404) — one row each, mapped or not. */
   initialColnectConditionMappings: ColnectConditionMappingData[];
@@ -800,6 +803,7 @@ function SettingsEntryBody({
   initialAlbumTemplates,
   initialCarriers,
   initialPackingSupplies,
+  envelopeSettings,
   initialColnectMappings,
   initialColnectConditionMappings,
   initialColnectListMappings,
@@ -1023,6 +1027,8 @@ function SettingsEntryBody({
           initialSupplies={initialPackingSupplies}
         />
       );
+    case "envelopes":
+      return <EnvelopesPanel collectionId={collectionId} initial={envelopeSettings} />;
     case "platforms":
       return (
         <PlatformsPanel

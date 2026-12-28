@@ -174,6 +174,8 @@ model Collection {
   hawidStrips     HawidStrip[]
   stampSizePresets StampSizePreset[]
   buyerInvitationTemplates BuyerInvitationTemplate[]
+  // How its envelopes are printed (#3722).
+  envelopeSettings EnvelopeSettings?
   tags            Tag[]
   faults          Fault[]
   listPresets     ListPreset[]

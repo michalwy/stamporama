@@ -191,7 +191,7 @@ export const buyingActions: readonly ActionList[] = [
     file: "packing-supplies",
     entries: {
       listPackingSuppliesAction: collection,
-      createPackingSupplyAction: ({ id }) => [id("collection"), form({ name: TYPED })],
+      createPackingSupplyAction: ({ id }) => [id("collection"), form({ name: TYPED, envelopeFormat: "C5" })],
       renamePackingSupplyAction: ({ id }) => [id("collection"), id("packing_supply"), form({ name: TYPED })],
       deletePackingSupplyAction: ids("collection", "packing_supply.unused"),
       createPurchaseSupplyLineAction: ({ id }) => [id("collection"), id("purchase"), form({ supplyId: id("packing_supply"), quantity: "10", price: "2" })],

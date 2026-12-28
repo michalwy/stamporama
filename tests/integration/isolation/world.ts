@@ -468,6 +468,7 @@ export function rowsOf(world: World): Record<string, Row> {
     // Sealed too, so that the seller's own reads can show the address (#3678).
     sale_share_token: { tokenHash: secret("sale"), tokenSealed: sealShareToken(`stmps_${mark}`) },
     buyer_invitation_template: { language: "en" },
+    envelope_settings: { senderAddress: mark },
     platform_proposal_message: { platformId: id("platform.plain"), language: "en" },
     platform_category_lesson: { platformId: id("platform.allegro") },
     "platform_category_lesson.delcampe": { platformId: id("platform.delcampe") },

@@ -13,6 +13,7 @@ import type { LocationData } from "@/lib/locations";
 import type { IssueHeader } from "@/lib/issues";
 import type { SaleCopyRef, SaleDetail, SaleSuppliesData } from "@/lib/sales/sale-core";
 import type { PackingSupplyOnHand } from "@/lib/packing-supplies";
+import type { EnvelopeSettingsData } from "@/lib/envelope-settings";
 import { describeUncostedSupplies } from "@/lib/supply-stock";
 import type { SaleBuyerMessage } from "@/lib/sale-buyer-message";
 import {
@@ -47,6 +48,7 @@ import { PaidTotalDialog } from "./paid-total-dialog";
 import { ShipmentDialog } from "./shipment-dialog";
 import { UnpackedCopiesDialog } from "./unpacked-copies-dialog";
 import { PackingModeDialog } from "./packing-mode-dialog";
+import { EnvelopeDialog } from "./envelope-dialog";
 import { SaleSuppliesCard } from "./sale-supplies-card";
 import { SaleAttachmentsCard } from "./sale-attachments-card";
 import { SaleNoteCard } from "./sale-note-card";
@@ -195,6 +197,9 @@ interface SaleDetailPanelProps {
   carriers: CarrierData[];
   /** The collection's packing supplies (#1898) — what a supply line of the parcel can name. */
   packingSupplies: PackingSupplyOnHand[];
+  /** How the collection's envelopes are printed (#3722), and the supplies the sale has a unit of. */
+  envelopeSettings: EnvelopeSettingsData;
+  suppliesOnSale: string[];
   /** The message to the buyer rendered for this sale (#1815), or null when its platform has no
    *  template — and then there is no *Message to buyer* at all. */
   buyerMessage: SaleBuyerMessage | null;
@@ -210,6 +215,8 @@ export function SaleDetailPanel({
   sale: pageSale,
   carriers,
   packingSupplies,
+  envelopeSettings,
+  suppliesOnSale,
   buyerMessage,
   areas,
   locations,
@@ -222,6 +229,8 @@ export function SaleDetailPanel({
   const { toast } = useToast();
   const [isPending, startTransition] = useTransition();
   const [dialog, setDialog] = useState<Dialog>({ kind: "none" });
+  // Beside `dialog`, not one of its kinds: Packing mode opens it over its own end and stays open.
+  const [envelopeOpen, setEnvelopeOpen] = useState(false);
   const [error, setError] = useState<string | undefined>();
   // The Attachments card's file input, which the header's `⋮ → Add attachments` opens (#2198).
   const attachmentInput = useRef<HTMLInputElement>(null);
@@ -556,7 +565,7 @@ export function SaleDetailPanel({
               icon: "print",
               label: "Print",
               style: SECONDARY_BTN,
-              hint: "Print-friendly pages for this sale",
+              hint: "Print-friendly pages for this sale, and its envelope",
             }}
             actions={[
               // A paper checklist of the sold copies, in shelf order (#330).
@@ -573,6 +582,13 @@ export function SaleDetailPanel({
                 label: "Order summary",
                 icon: "print",
                 href: `/c/${params.collectionSlug}/sales/${sale.id}/order-summary`,
+              },
+              // The buyer's address on the envelope itself, or on a label (#3722).
+              {
+                key: "envelope",
+                label: "Envelope…",
+                icon: "print",
+                onSelect: () => setEnvelopeOpen(true),
               },
             ]}
           />
@@ -1437,7 +1453,24 @@ export function SaleDetailPanel({
             setDialog({ kind: "none" });
             proceedWithStatus("packed");
           }}
+          onEnvelope={() => setEnvelopeOpen(true)}
           onClose={() => setDialog({ kind: "none" })}
+        />
+      )}
+
+      {/* After Packing mode in the page, so it stacks over it and the mode's keys stand down. */}
+      {envelopeOpen && (
+        <EnvelopeDialog
+          collectionId={collectionId}
+          collectionSlug={params.collectionSlug}
+          saleId={sale.id}
+          saleNo={sale.saleNo}
+          platformName={sale.platformName}
+          transactionUrl={sale.transactionUrl}
+          supplies={packingSupplies}
+          settings={envelopeSettings}
+          suppliesOnSale={suppliesOnSale}
+          onClose={() => setEnvelopeOpen(false)}
         />
       )}
 

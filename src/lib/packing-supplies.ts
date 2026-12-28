@@ -3,6 +3,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { roundAmount } from "./decimal-input";
+import { ENVELOPE_SIZE_MESSAGE, envelopeSize, type EnvelopeSize } from "./envelope-layout";
 import { intakeDocumentName, type PurchaseKind } from "./purchase-kind";
 import {
   canExpressInBase,
@@ -18,7 +19,8 @@ import { NotFoundError } from "./platform/not-found";
 //
 // Three rules carry the module:
 //
-//  1. **A supply's price is never typed.** The dictionary holds a name and nothing else; what a unit
+//  1. **A supply's price is never typed.** The dictionary holds a name, and of an envelope its size
+//     (#3722), so that an address can be printed on it; what a unit
 //     costs follows from the purchase-order lines it was bought on, each line a batch whose unit
 //     cost is *(line price + its share of the order's shipping) ÷ quantity* (ADR-0009 §3.1).
 //  2. **Stock is costed FIFO** (`supply-stock.ts`): supplies leave oldest batch first, each unit at
@@ -33,6 +35,8 @@ import { NotFoundError } from "./platform/not-found";
 export interface PackingSupplyData {
   id: string;
   name: string;
+  /** An envelope's size (#3722); null for anything else. */
+  envelope: EnvelopeSize | null;
   /** Supply lines that bought it. A supply with any cannot be deleted. */
   lineCount: number;
   /** Sales' supply lines that used it (#1898). A supply with any cannot be deleted either. */
@@ -54,6 +58,23 @@ async function assertSupplyOwner(
   if (!supply) throw new NotFoundError("Packing supply not found.");
 }
 
+const ENVELOPE_SELECT = { envelopeWidthMm: true, envelopeHeightMm: true } as const;
+
+/** The two columns are both there or neither (CHECK `packing_supply_envelope_size`). */
+function envelopeOf(row: { envelopeWidthMm: number | null; envelopeHeightMm: number | null }): EnvelopeSize | null {
+  if (row.envelopeWidthMm === null || row.envelopeHeightMm === null) return null;
+  return { widthMm: row.envelopeWidthMm, heightMm: row.envelopeHeightMm };
+}
+
+/** The columns a size is written to: left alone where the caller says nothing of it. */
+function envelopeData(size: EnvelopeSize | null | undefined) {
+  if (size === undefined) return {};
+  if (size === null) return { envelopeWidthMm: null, envelopeHeightMm: null };
+  const valid = envelopeSize(size.widthMm, size.heightMm);
+  if (!valid) throw new Error(ENVELOPE_SIZE_MESSAGE);
+  return { envelopeWidthMm: valid.widthMm, envelopeHeightMm: valid.heightMm };
+}
+
 // ── The dictionary ────────────────────────────────────────────────────────────────────────────
 
 /** The collection's supplies, by name — a short list read by looking for a name you know. */
@@ -68,12 +89,14 @@ export async function listPackingSupplies(
     select: {
       id: true,
       name: true,
+      ...ENVELOPE_SELECT,
       _count: { select: { lines: true, saleLines: true, ownUses: true } },
     },
   });
   return rows.map((r) => ({
     id: r.id,
     name: r.name,
+    envelope: envelopeOf(r),
     lineCount: r._count.lines,
     saleLineCount: r._count.saleLines,
     ownUseCount: r._count.ownUses,
@@ -84,6 +107,8 @@ export async function listPackingSupplies(
 export interface PackingSupplyOnHand {
   id: string;
   name: string;
+  /** An envelope's size (#3722); null for anything else. */
+  envelope: EnvelopeSize | null;
   /** Units the batches hold after every use recorded against them. */
   onHand: number;
 }
@@ -101,6 +126,7 @@ export async function listPackingSuppliesOnHand(
     select: {
       id: true,
       name: true,
+      ...ENVELOPE_SELECT,
       lines: {
         select: {
           quantity: true,
@@ -113,6 +139,7 @@ export async function listPackingSuppliesOnHand(
   return rows.map((r) => ({
     id: r.id,
     name: r.name,
+    envelope: envelopeOf(r),
     onHand: r.lines.reduce((sum, batch) => {
       const taken =
         batch.uses.reduce((s, u) => s + u.quantity, 0) +
@@ -131,24 +158,30 @@ function supplyName(name: string): string {
 export async function createPackingSupply(
   ownerId: string,
   collectionId: string,
-  name: string
+  name: string,
+  envelope?: EnvelopeSize | null
 ): Promise<string> {
   await assertCollectionOwner(ownerId, collectionId);
   const created = await collectionDb(collectionId).packingSupply.create({
-    data: { collectionId, name: supplyName(name) },
+    data: { collectionId, name: supplyName(name), ...envelopeData(envelope) },
     select: { id: true },
   });
   return created.id;
 }
 
+/** Save a supply's name, and an envelope's size where the caller says one: null for *not an envelope*. */
 export async function renamePackingSupply(
   ownerId: string,
   collectionId: string,
   supplyId: string,
-  name: string
+  name: string,
+  envelope?: EnvelopeSize | null
 ): Promise<void> {
   await assertSupplyOwner(ownerId, collectionId, supplyId);
-  await collectionDb(collectionId).packingSupply.update({ where: { id: supplyId }, data: { name: supplyName(name) } });
+  await collectionDb(collectionId).packingSupply.update({
+    where: { id: supplyId },
+    data: { name: supplyName(name), ...envelopeData(envelope) },
+  });
 }
 
 /** Thrown when a supply that was bought, or used on a sale (#1898) or without one (#1900), is

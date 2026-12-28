@@ -716,13 +716,46 @@ this computer or another: it goes on where you stopped. Only what you skipped is
 browser you skipped it in.
 
 **At the end** you see the cards with how many copies are on each, what is **not in the parcel**, and the
-supplies used, where you can add the envelope. **Packing list** prints it, [card by card](#by-card-as-it-was-packed) if you like, and **Mark sale as Packed**
+supplies used, where you can add more. **Envelope…** [addresses the envelope](#addressing-the-envelope), **Packing list** prints the list, [card by card](#by-card-as-it-was-packed) if you like, and **Mark sale as Packed**
 moves the [status](#fulfillment-status) — it never moves by itself.
 
 Packing on the sale's own list, with the checkboxes above, works as before; those copies are packed but
 on no card. A set [moved to another sale](#moving-sold-sets-to-another-sale) stays packed and leaves its
 card behind, and when you [merge two sales](#merging-two-sales) the other sale's cards come along,
 numbered after the ones already there.
+
+### Addressing the envelope
+
+**Print → Envelope…** at the top of the sale, or **Envelope…** at the end of [Packing mode](#packing-mode),
+prints the buyer's address straight onto the envelope, one envelope at a time.
+
+1. **Choose the envelope.** The list holds your [packing supplies](collections.md#packing-supplies) that have
+   an **Envelope size**, with how many are on hand; one already on the sale is chosen. **Not from my
+   supplies** takes a size and nothing from stock.
+2. **Paste the address** under **To**, one line as on the envelope. **Open transaction** opens the sale's
+   page on the marketplace, to copy it from. A last line that is a country's name goes to the **Country**
+   field; otherwise choose the country there. Without an address and a country nothing is printed.
+3. **Print envelope.** The browser's print window opens: choose the envelope's size as the paper, no margins
+   and a scale of 100%.
+
+The picture on the left is to scale, and its dashed lines are not printed: the corner for the postage and the
+lowest 15 mm, which the post keeps clear. The lines are printed exactly as you pasted them. On a letter abroad the
+country comes last, in capitals, in your own country's language and in English — *NIEMCY / GERMANY* — and your
+address gets its country too.
+
+**The buyer's address is not saved.** It is used for this one print, never leaves your browser, and is gone when
+you close the window; the next parcel asks for it again.
+
+**A label instead.** An envelope too wide for an A4 printer, such as C4, prints its address on one label of an A4
+sheet. Click the label to print on. Used labels are remembered, and **New sheet** starts a fresh one. On plain
+paper, cut the label out at its corner marks.
+
+**Take 1 … from my supplies** adds the envelope to the sale's [packing supplies](#packing-supplies) as you print.
+A sale that has it already is not charged for a second one, however often you print. Printing never changes the
+sale's status.
+
+Your own address, the text size, the label sheet and a test print are under
+[**Settings → Envelopes**](collections.md#envelopes).
 
 ### A copy that does not go in the parcel
 
