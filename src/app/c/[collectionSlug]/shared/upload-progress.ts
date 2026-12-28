@@ -177,8 +177,10 @@ export function timeLeftText(seconds: number): string {
   return `${Math.floor(minutes / 60)} h${rest > 0 ? ` ${rest} min` : ""} left`;
 }
 
-/** *42% · 3.2 MB/s · 12 s left*, as far as it is known. */
+/** *42% · 3.2 MB/s · 15 s left*, as far as it is known. A file that is all there and only waits for the server to
+ * take it has no speed any more. */
 export function transferText({ fraction, bytesPerSecond, secondsLeft }: Transfer): string {
+  if (fraction >= 1) return "100%";
   const parts = [`${Math.round(fraction * 100)}%`];
   if (bytesPerSecond !== null) parts.push(`${formatAttachmentSize(Math.round(bytesPerSecond))}/s`);
   if (secondsLeft !== null) parts.push(timeLeftText(secondsLeft));
