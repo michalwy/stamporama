@@ -177,7 +177,7 @@ export const PACKING_COLUMN = {
     // text — no chip colour, so it reads the same in black and white. An ordinary stamp prints none.
     render: (row, ctx) => {
       const format = ctx.issueFormat ? row.issueFormat : null;
-      if (!format && !row.freeExtra && !row.missing) return row.catalog;
+      if (!format && !row.freeExtra && !row.missing && !row.damaged) return row.catalog;
       return (
         <>
           {row.catalog}
@@ -197,11 +197,13 @@ export const PACKING_COLUMN = {
               </span>
             </>
           )}
-          {/* Found missing (#3162): a word, so it reads in black and white too. */}
-          {row.missing && (
+          {/* Found missing (#3162) or damaged (#3718): a word, so it reads in black and white too. */}
+          {(row.missing || row.damaged) && (
             <>
               {" "}
-              <span style={{ fontWeight: 700, fontSize: "0.75em", color: "var(--color-error)" }}>MISSING</span>
+              <span style={{ fontWeight: 700, fontSize: "0.75em", color: "var(--color-error)" }}>
+                {row.missing ? "MISSING" : "DAMAGED"}
+              </span>
             </>
           )}
         </>

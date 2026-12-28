@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { formatItemNo } from "@/lib/item-number";
 import {
   FREE_EXTRAS_KEY,
+  LEFT_OUT_KEY,
   packingLookAlikeLines,
   parsePackingRowOrder,
   sortPackingList,
@@ -85,11 +86,12 @@ const FORMAT_SUMMARY_KEY = "stamporama:packingList:formatSummary:v1";
 const SAME_REF_NOTICE_KEY = "stamporama:packingList:sameRefNotice:v1";
 // `setFlat` (#3368) is the sheet by set without the set headings, which take a printout's room: the
 // sets follow one another, a heavier rule between them.
-type GroupBy = "location" | "set" | "setFlat" | "none";
+type GroupBy = "location" | "set" | "setFlat" | "card" | "none";
 const GROUP_BY_OPTIONS: { value: GroupBy; label: string }[] = [
   { value: "location", label: "Location" },
   { value: "set", label: "Set" },
   { value: "setFlat", label: "Set, no headings" },
+  { value: "card", label: "Card" },
   { value: "none", label: "None" },
 ];
 
@@ -104,9 +106,12 @@ const SORT_BY_OPTIONS: { value: PackingRowOrder; label: string }[] = [
   { value: "issueDate", label: "Issue date" },
   { value: "series", label: "Series" },
   { value: "itemNo", label: "Copy no." },
+  { value: "packed", label: "As packed" },
 ];
 
 function packedNote(group: PackingListGroup): string | null {
+  // On a card everything is packed, and what is not in the parcel says so in its heading (#3719).
+  if (group.card || group.key === LEFT_OUT_KEY) return null;
   return group.packedCount > 0 ? `${group.packedCount} packed` : null;
 }
 
@@ -122,12 +127,15 @@ export function SalePackingSheet({
   collectionId,
   byLocation,
   bySet,
+  byCard,
   undivided,
   formatSummary,
 }: {
   collectionId: string;
   byLocation: PackingListData;
   bySet: PackingListData;
+  /** By the card each copy was packed onto (#3719), named as the buyer may read it. */
+  byCard: PackingListData;
   /** The sheet not divided (#2838): one section, the free extras apart as on the other two. */
   undivided: PackingListData;
   /** The sale's pieces by issue format — one count, whichever division the sheet is in. */
@@ -137,11 +145,12 @@ export function SalePackingSheet({
   const groupBy: GroupBy = GROUP_BY_OPTIONS.find((o) => o.value === stored)?.value ?? "location";
   const flat = groupBy === "setFlat";
   const set = groupBy === "set" || flat;
+  const card = groupBy === "card";
   const shelf = groupBy === "location";
   const [storedSort, setSortBy] = usePersistentString(SORT_BY_KEY, "ref");
   const sortBy = parsePackingRowOrder(storedSort);
 
-  const source = set ? bySet : shelf ? byLocation : undivided;
+  const source = set ? bySet : card ? byCard : shelf ? byLocation : undivided;
   const list = useMemo(() => sortPackingList(source, sortBy), [source, sortBy]);
   // The same lines whatever the division, so read off the one sheet every mode has (#3383).
   const crowded = useMemo(() => packingLookAlikeLines(undivided), [undivided]);
@@ -155,7 +164,9 @@ export function SalePackingSheet({
           <SheetHint>
             {flat
               ? "Sets follow one another, a grey line between them; free extras come last."
-              : "Free extras always print as their own section at the end."}
+              : card
+                ? "Cards as packed in Packing mode; what is not in the parcel comes last."
+                : "Free extras always print as their own section at the end."}
           </SheetHint>
         </>
       ),
@@ -197,7 +208,7 @@ export function SalePackingSheet({
         label: "Same-ref check",
         key: SAME_REF_NOTICE_KEY,
       }}
-      groupIcon={set ? "offers" : shelf ? "location" : "list"}
+      groupIcon={set ? "offers" : card ? "parcel" : shelf ? "location" : "list"}
       tickTitle={(row) => (row.packed ? "Packed" : "Not packed")}
       groupNote={set ? setNote : packedNote}
       groupAside={set ? (group) => group.set?.price ?? null : undefined}

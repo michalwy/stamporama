@@ -716,7 +716,7 @@ this computer or another: it goes on where you stopped. Only what you skipped is
 browser you skipped it in.
 
 **At the end** you see the cards with how many copies are on each, what is **not in the parcel**, and the
-supplies used, where you can add the envelope. **Packing list** prints it, and **Mark sale as Packed**
+supplies used, where you can add the envelope. **Packing list** prints it, [card by card](#by-card-as-it-was-packed) if you like, and **Mark sale as Packed**
 moves the [status](#fulfillment-status) — it never moves by itself.
 
 Packing on the sale's own list, with the checkboxes above, works as before; those copies are packed but
@@ -739,7 +739,7 @@ and its offer are untouched, and nothing is sent to the marketplace: a refund, a
 message to the buyer stays your own next step. A missing or damaged copy is neither packed nor still to
 pack, so it does not hold back the *All copies packed* hint, is not counted by the question asked on the
 way to **Packed**, and **Mark all packed and move** leaves it as it is. The printed
-[packing list](#printing-a-packing-list) says **MISSING** beside a missing one and counts them in its
+[packing list](#printing-a-packing-list) says **MISSING** or **DAMAGED** beside it and counts both in its
 header.
 
 **The buyer sees it on the copy-choice page** ([Letting the buyer choose](#letting-the-buyer-choose)):
@@ -1069,8 +1069,8 @@ The options above the sheet sit in one panel, a row each: **Group by**, **Sort b
 **Columns**. The panel never prints.
 
 **Group by** chooses the sections: **Location** (one per shelf, the default), **Set** (one per sold
-set, below), **Set, no headings** (the same order without the set headings, [below](#sets-without-headings)) or **None** — one **Sold copies** section holding every copy, with each line's
-**Location** and **Ref** printed and kept on, as on a sheet by set. Whatever you pick, the
+set, below), **Set, no headings** (the same order without the set headings, [below](#sets-without-headings)), **Card** ([below](#by-card-as-it-was-packed)) or **None** — one **Sold copies** section holding every copy, with each line's
+**Location** and **Ref** printed and kept on, as on a sheet by set. Except under **Card**, the
 [free extras](#free-extras) print as their own **Free extras** section at the end; on a sheet by
 location that section prints each line's **Location** beside its **Ref**, since its heading names
 no shelf.
@@ -1084,8 +1084,21 @@ no shelf.
   year alone comes after the dates in that year. Ties read by catalogue number.
 - **Series** — by the series' name, then by issue date; stamps in no series go last.
 - **Copy no.** — by the copy number written on the piece.
+- **As packed** — in the order you packed the copies in [Packing mode](#packing-mode). Copies packed
+  outside it, or not yet, come after them, by location and ref.
 
 Both are remembered the same way as the columns: once, for every sale.
+
+#### By card, as it was packed
+
+**Group by → Card** with **Sort by → As packed** prints the parcel the way the buyer opens it: a section
+for each card you packed onto in [Packing mode](#packing-mode), in the order you started them, and on
+each the copies in the order they went on. A free extra prints on the card it lies on, marked *(free)*.
+Copies on no card, packed outside Packing mode or still to pack, follow as **Not on a card**, and missing
+and damaged ones close the sheet as **Not in the parcel**.
+
+A card prints only the **name** you gave it. Which of your packing supplies it is stays with you: the
+list never says.
 
 #### Grouping by sold set
 

@@ -57,6 +57,12 @@ export const ALL_COPIES_LABEL = "Sold copies";
 export const FREE_EXTRAS_LABEL = "Free extras";
 export const FREE_EXTRAS_KEY = "__free__";
 
+/** Headings and keys of what lies on no card, on a sheet divided by card (#3719): copies packed outside
+ *  Packing mode or still to pack, and — last — those left out of the parcel. */
+export const NOT_ON_A_CARD_LABEL = "Not on a card";
+export const LEFT_OUT_LABEL = "Not in the parcel";
+export const LEFT_OUT_KEY = "__out__";
+
 /**
  * One figure a printed row carries — the value of **one piece**, in the transaction's own unit.
  *
@@ -125,6 +131,18 @@ export interface PackingSet {
 }
 
 /**
+ * The card a copy was packed onto in Packing mode (#3718), on a sheet divided by card (#3719). **Its
+ * name only**: the sheet goes to the buyer, and which of the collector's packing supplies the card is
+ * stays with the collector (the owner, 2026-12-28).
+ */
+export interface PackingCard {
+  id: string;
+  name: string;
+  /** Where the card's section sits: the number it was started as. */
+  position: number;
+}
+
+/**
  * The order a sale's sets are printed in (#2187): the sale's line order, except that sets sold
  * through one offer sit one after another — where that offer's first set falls. A set on no offer is
  * a run of its own.
@@ -184,6 +202,12 @@ export interface PackingCopy {
   freeExtra?: boolean;
   /** Found missing at the packing table (#3162), which its row says. Absent outside a sale. */
   missing?: boolean;
+  /** Found damaged there (#3718), which its row says. Absent outside a sale. */
+  damaged?: boolean;
+  /** The card it lies on, read by the sheet divided by card (#3719). Absent elsewhere. */
+  card?: PackingCard | null;
+  /** Its place in the order the sale was packed in (#3718), or null outside Packing mode. */
+  packedSeq?: number | null;
   /** The stamp's issue date, as far as it is known — what a sheet ordered by issue date reads
    *  (#2838). Absent reads as unknown. */
   issuedYear?: number | null;
@@ -240,6 +264,10 @@ export interface PackingListRow {
   freeExtra: boolean;
   /** The copy was found missing at the packing table (#3162). */
   missing: boolean;
+  /** The copy was found damaged there (#3718). */
+  damaged: boolean;
+  /** Its place in the order the sale was packed in, or null when it has none. */
+  packedSeq: number | null;
   /** The line this row **is**, or null on a per-copy sheet — see {@link PackingLine}. */
   line: PackingLine | null;
   /** The stamp's issue date, year then month then day, each null where unknown (#2838). */
@@ -262,6 +290,8 @@ export interface PackingListGroup {
   order: string;
   /** The sold set this division is, on a sheet divided by set; null on any other. */
   set: PackingSet | null;
+  /** The card this division is, on a sheet divided by card (#3719); null on any other. */
+  card: PackingCard | null;
   rows: PackingListRow[];
   copyCount: number;
   packedCount: number;
@@ -295,14 +325,16 @@ export interface PackingListOptions {
    * has never seen the shelves, so the headings keep the caller's own order rather than being
    * collated, because that order is the agreement's. `set` is a sale's sold sets (#2187), in the
    * order the copies' {@link PackingSet.position} gives, each set's rows by location then ref.
-   * `none` (#2838) is one division holding every copy, headed {@link ALL_COPIES_LABEL}.
+   * `none` (#2838) is one division holding every copy, headed {@link ALL_COPIES_LABEL}. `card`
+   * (#3719) is what the sale was packed onto, in the order the cards were started: then the copies on
+   * no card, then those left out of the parcel.
    */
-  grouping?: "location" | "group" | "set" | "none";
+  grouping?: "location" | "group" | "set" | "card" | "none";
   /** Put the free extras (#2408) in a division of their own, headed {@link FREE_EXTRAS_LABEL} and
    *  printed last, whatever divides the rest of the sheet (#2838). */
   freeExtrasApart?: boolean;
   /** Heading for the rows the grouping does not place. Defaults to {@link NO_LOCATION_LABEL} under
-   *  `location` and {@link NO_GROUP_LABEL} under `group`. */
+   *  `location`, {@link NOT_ON_A_CARD_LABEL} under `card` and {@link NO_GROUP_LABEL} under `group`. */
   ungroupedLabel?: string;
   /**
    * Row order inside a division: `shelf` (the default) by location then in-location ref — the
@@ -329,11 +361,19 @@ export interface PackingListOptions {
  * - `catalog` — catalogue number, then condition, then copy number;
  * - `issueDate` — the stamp's issue date (unknown last), then catalogue number;
  * - `series` — the issue's name (none last), then issue date, then catalogue number;
- * - `itemNo` — the copy number written on the piece.
+ * - `itemNo` — the copy number written on the piece;
+ * - `packed` — the order the copies were packed in (#3719), those with none last and by the walk.
  */
-export type PackingRowOrder = "ref" | "catalog" | "issueDate" | "series" | "itemNo";
+export type PackingRowOrder = "ref" | "catalog" | "issueDate" | "series" | "itemNo" | "packed";
 
-export const PACKING_ROW_ORDERS: readonly PackingRowOrder[] = ["ref", "catalog", "issueDate", "series", "itemNo"];
+export const PACKING_ROW_ORDERS: readonly PackingRowOrder[] = [
+  "ref",
+  "catalog",
+  "issueDate",
+  "series",
+  "itemNo",
+  "packed",
+];
 
 /** Read a stored order back, falling back to the walk for anything it does not name. */
 export function parsePackingRowOrder(value: string | null | undefined): PackingRowOrder {
@@ -344,7 +384,7 @@ export function parsePackingRowOrder(value: string | null | undefined): PackingR
 export type PackingOrderFields = Pick<
   PackingListRow,
   "catalog" | "condition" | "itemNo" | "locationRef" | "locationPath" | "issueName" | "issued"
->;
+> & { packedSeq?: number | null };
 
 /** The comparator behind each order a collector can pick. */
 export function packingRowComparator(
@@ -361,6 +401,8 @@ export function packingRowComparator(
       return compareBySeries;
     case "itemNo":
       return (a, b) => a.itemNo - b.itemNo;
+    case "packed":
+      return compareByPacked;
   }
 }
 
@@ -389,6 +431,7 @@ interface Bucket {
   location: string;
   order: string;
   set: PackingSet | null;
+  card: PackingCard | null;
   rows: PackingListRow[];
 }
 
@@ -403,10 +446,11 @@ export function buildPackingList(
   const grouping = options.grouping ?? "location";
   const byGroup = grouping === "group";
   const bySet = grouping === "set";
+  const byCard = grouping === "card";
   const undivided = grouping === "none";
   const freeApart = options.freeExtrasApart ?? false;
   const ungrouped =
-    options.ungroupedLabel ?? (byGroup || bySet ? NO_GROUP_LABEL : NO_LOCATION_LABEL);
+    options.ungroupedLabel ?? (byCard ? NOT_ON_A_CARD_LABEL : byGroup || bySet ? NO_GROUP_LABEL : NO_LOCATION_LABEL);
   const rowOrder = options.rowOrder ?? "shelf";
   const byCode = options.locationLabel === "code";
 
@@ -422,27 +466,42 @@ export function buildPackingList(
     const apart = freeApart && (copy.freeExtra ?? false);
     const group = byGroup && !apart ? (copy.line?.group ?? null) : null;
     const set = bySet && !apart ? (copy.set ?? null) : null;
+    const leftOut = byCard && !apart && ((copy.missing ?? false) || (copy.damaged ?? false));
+    const card = byCard && !apart && !leftOut ? (copy.card ?? null) : null;
     const bucketKey = apart
       ? FREE_EXTRAS_KEY
-      : undivided
-        ? "__all__"
-        : bySet
-          ? (set?.id ?? "__none__")
-          : byGroup
-            ? (group ?? "__none__")
-            : (copy.locationId ?? "__none__");
+      : leftOut
+        ? LEFT_OUT_KEY
+        : undivided
+          ? "__all__"
+          : bySet
+            ? (set?.id ?? "__none__")
+            : byCard
+              ? (card?.id ?? "__none__")
+              : byGroup
+                ? (group ?? "__none__")
+                : (copy.locationId ?? "__none__");
     let bucket = buckets.get(bucketKey);
     if (!bucket) {
       const heading = apart
         ? FREE_EXTRAS_LABEL
-        : undivided
-          ? ALL_COPIES_LABEL
-          : ((bySet ? (set?.title ?? null) : byGroup ? group : locationLabel) ?? ungrouped);
+        : leftOut
+          ? LEFT_OUT_LABEL
+          : undivided
+            ? ALL_COPIES_LABEL
+            : ((bySet
+                ? (set?.title ?? null)
+                : byCard
+                  ? (card?.name ?? null)
+                  : byGroup
+                    ? group
+                    : locationLabel) ?? ungrouped);
       bucket = {
         key: bucketKey,
         location: heading,
-        order: (bySet || byGroup || undivided || apart ? null : locationPath) ?? heading,
+        order: (bySet || byCard || byGroup || undivided || apart ? null : locationPath) ?? heading,
         set,
+        card,
         rows: [],
       };
       buckets.set(bucketKey, bucket);
@@ -469,6 +528,8 @@ export function buildPackingList(
       packed: copy.packed,
       freeExtra: copy.freeExtra ?? false,
       missing: copy.missing ?? false,
+      damaged: copy.damaged ?? false,
+      packedSeq: copy.packedSeq ?? null,
       line: copy.line ?? null,
       issued: {
         year: copy.issuedYear ?? null,
@@ -498,6 +559,7 @@ export function buildPackingList(
       location: bucket.location,
       order: bucket.order,
       set: bucket.set,
+      card: bucket.card,
       rows,
       copyCount: rows.length,
       packedCount: rows.filter((r) => r.packed).length,
@@ -510,6 +572,7 @@ export function buildPackingList(
   // Shelf order is the collation; the transaction's own order is the caller's, and is left alone;
   // a sale's sets go where the caller placed them, a copy on no set trailing.
   if (bySet) groups.sort(compareSets);
+  else if (byCard) groups.sort(compareCards);
   else if (!byGroup) groups.sort(compareGroups);
   // The free extras close the sheet, whatever divides the rest (#2838).
   const free = groups.findIndex((g) => g.key === FREE_EXTRAS_KEY);
@@ -689,6 +752,23 @@ function compareSets(a: PackingListGroup, b: PackingListGroup): number {
   if (!a.set) return b.set ? 1 : 0;
   if (!b.set) return -1;
   return a.set.position - b.set.position;
+}
+
+/** Cards in the order they were started, then what is on none, then what is not in the parcel (#3719). */
+function compareCards(a: PackingListGroup, b: PackingListGroup): number {
+  if (a.card && b.card) return a.card.position - b.card.position;
+  if (a.card || b.card) return a.card ? -1 : 1;
+  return Number(a.key === LEFT_OUT_KEY) - Number(b.key === LEFT_OUT_KEY);
+}
+
+/** Rows in the order they were packed (#3719), the rest after them as {@link compareByLocation}. */
+function compareByPacked(a: PackingOrderFields, b: PackingOrderFields): number {
+  const x = a.packedSeq ?? null;
+  const y = b.packedSeq ?? null;
+  if (x === y) return compareByLocation(a, b);
+  if (x === null) return 1;
+  if (y === null) return -1;
+  return x - y;
 }
 
 /** Rows by location path (unfiled last), then as {@link compareByShelf}. */
