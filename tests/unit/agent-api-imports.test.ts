@@ -23,6 +23,7 @@ import {
   importChecklistStampsUnknown,
   importCurrencyMismatch,
   importDetailWithMade,
+  importIssueFormatId,
   importFileLimits,
   importListStampText,
   importProblem,
@@ -37,6 +38,7 @@ import {
   parseCatalogNumbersRow,
   parseChecklistRow,
   parseColnectIdRow,
+  parseIssueFormatRow,
   parseIssueRow,
   parsePriceRow,
   parseStampNamesRow,
@@ -47,6 +49,7 @@ import {
   readColnectIdPayload,
   readImportFile,
   readImportLinkSpec,
+  readIssueFormatPayload,
   readIssuePayload,
   readPricePayload,
   readStampNamesPayload,
@@ -82,9 +85,10 @@ function reason<R>(parsed: ParsedImportRow<R>): string {
 
 describe("an import's kind", () => {
   it("is one of the tools a file can stand in for", () => {
-    assert.deepEqual([...IMPORT_KINDS], ["colnect_ids", "catalog_numbers", "prices", "checklists", "issues", "translations", "stamp_names"]);
+    assert.deepEqual([...IMPORT_KINDS], ["colnect_ids", "catalog_numbers", "prices", "checklists", "issues", "translations", "stamp_names", "issue_formats"]);
     assert.equal(isImportKind("prices"), true);
     assert.equal(isImportKind("stamp_names"), true);
+    assert.equal(isImportKind("issue_formats"), true);
     assert.equal(isImportKind("checklists"), true);
     assert.equal(isImportKind("issues"), true);
     assert.equal(isImportKind("copies"), false);
@@ -97,12 +101,13 @@ describe("an import's kind", () => {
       issues: "create_issues",
       translations: "set_translations",
       stamp_names: "update_stamp",
+      issue_formats: "update_stamps",
     });
   });
 
   it("decides how long a file and a line may be: a checklist row is a whole checklist, and fewer fit a preview (#3109)", () => {
     assert.deepEqual(importFileLimits(null), { maxRows: MAX_IMPORT_ROWS, maxLineChars: MAX_IMPORT_LINE_CHARS });
-    for (const kind of ["colnect_ids", "catalog_numbers", "prices", "translations", "stamp_names"] as const) {
+    for (const kind of ["colnect_ids", "catalog_numbers", "prices", "translations", "stamp_names", "issue_formats"] as const) {
       assert.deepEqual(importFileLimits(kind), { maxRows: 10_000, maxLineChars: 2_000 }, kind);
     }
     // An issue's numbers may be listed one by one, in several catalogues (#3110).
@@ -124,6 +129,7 @@ describe("an import's kind", () => {
     assert.equal(parseIssueRow(IMPORT_ROW_EXAMPLE.issues).ok, true);
     assert.equal(parseTranslationRow(IMPORT_ROW_EXAMPLE.translations).ok, true);
     assert.equal(parseStampNamesRow(fill(IMPORT_ROW_EXAMPLE.stamp_names)).ok, true);
+    assert.equal(parseIssueFormatRow(fill(IMPORT_ROW_EXAMPLE.issue_formats)).ok, true);
   });
 });
 
@@ -874,6 +880,57 @@ describe("a stamp_names row (#3193)", () => {
     assert.equal(importApplyStep({ now: "Adler", before: "Adler", wanted: null }), "write");
     assert.equal(importApplyStep({ now: null, before: "Adler", wanted: null }), "unchanged");
     assert.equal(importApplyStep({ now: "Falke", before: "Adler", wanted: null }), "changed_since_preview");
+  });
+});
+
+describe("an issue_formats row (#3728)", () => {
+  const formats = [
+    { id: "f1", name: "Souvenir sheet", abbreviation: "Bl" },
+    { id: "f2", name: "Booklet pane", abbreviation: "H-Bl" },
+  ];
+
+  it("is one stamp and its issue format, as written", () => {
+    assert.deepEqual(row(parseIssueFormatRow('{"stampId": "s1", "issueFormat": " Souvenir sheet "}')), {
+      stampId: "s1",
+      stampNo: null,
+      issueFormat: "Souvenir sheet",
+    });
+    assert.equal(row(parseIssueFormatRow('{"stampNo": "st 3", "issueFormat": "Bl"}')).stampNo, 3);
+  });
+
+  it("names its stamp and an issue format in text, and clears nothing", () => {
+    assert.match(reason(parseIssueFormatRow('{"issueFormat": "Bl"}')), /The row names no stamp/);
+    assert.match(reason(parseIssueFormatRow('{"stampId": "s1", "issueFormat": 5}')), /"issueFormat" must be text/);
+    assert.match(reason(parseIssueFormatRow('{"stampId": "s1", "issue_format": "Bl"}')), /"issue_format" is not a field of an issue_formats row; a row takes stampId, stampNo, issueFormat/);
+    for (const [value, said] of [
+      ['{"stampId": "s1"}', /has no "issueFormat".*`update_stamps` with `issue_format=none`/],
+      ['{"stampId": "s1", "issueFormat": null}', /has no "issueFormat".*`update_stamps`/],
+      ['{"stampId": "s1", "issueFormat": "  "}', /"issueFormat" is empty.*`update_stamps`/],
+    ] as const) {
+      assert.match(reason(parseIssueFormatRow(value)), said);
+    }
+  });
+
+  it("is resolved as `update_stamps` resolves one — by name, abbreviation or id — but never to none", () => {
+    assert.equal(importIssueFormatId("souvenir SHEET", formats), "f1");
+    assert.equal(importIssueFormatId("H-Bl", formats), "f2");
+    assert.equal(importIssueFormatId("f2", formats), "f2");
+    assert.throws(() => importIssueFormatId(" None ", formats), /"issueFormat" is "none", an ordinary stamp\..*`update_stamps` with `issue_format=none`/);
+    assert.throws(
+      () => importIssueFormatId("Coil", formats),
+      (err: { message: string; accepted?: string[] }) => /"Coil"/.test(err.message) && (err.accepted ?? []).includes("Souvenir sheet (Bl)")
+    );
+  });
+
+  it("keeps the issue format it writes and the one there was, null on an ordinary stamp", () => {
+    const payload = { stampId: "s1", issueFormatId: "f1", issueFormat: "Souvenir sheet", before: null };
+    const replacing = { ...payload, before: { id: "f2", name: "Booklet pane" } };
+    assert.deepEqual(readIssueFormatPayload(JSON.parse(JSON.stringify(payload))), payload);
+    assert.deepEqual(readIssueFormatPayload(JSON.parse(JSON.stringify(replacing))), replacing);
+    assert.equal(readIssueFormatPayload({ stampId: "s1", issueFormatId: "f1", issueFormat: "Souvenir sheet" }), null, "what the preview found must be there");
+    assert.equal(readIssueFormatPayload({ ...payload, before: "f2" }), null);
+    assert.equal(readIssueFormatPayload({ ...payload, issueFormatId: undefined }), null);
+    assert.equal(readIssueFormatPayload("x"), null);
   });
 });
 
