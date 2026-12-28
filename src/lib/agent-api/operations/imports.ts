@@ -59,6 +59,8 @@ import {
   importChecklistStampsUnknown,
   importCurrencyMismatch,
   importDetailWithMade,
+  importIssueFormatGone,
+  importIssueFormatId,
   importListStampText,
   importMadeIds,
   importRevertProblem,
@@ -78,6 +80,7 @@ import {
   parseColnectIdRow,
   parseIssueRow,
   parsePriceRow,
+  parseIssueFormatRow,
   parseStampNamesRow,
   parseTranslationRow,
   priceAmountOf,
@@ -86,6 +89,7 @@ import {
   readColnectIdPayload,
   readIssuePayload,
   readPricePayload,
+  readIssueFormatPayload,
   readStampNamesPayload,
   readTranslationPayload,
   simulateCatalogNumberRows,
@@ -114,6 +118,7 @@ import {
   type NumberSimRow,
   type ParsedImportRow,
   type PricePayload,
+  type IssueFormatPayload,
   type StampNameStep,
   type StampNameWant,
   type StampNamesImportRow,
@@ -155,12 +160,14 @@ import {
   restoreStampCatalogNumbers,
   translationLanguages,
   writeStampCatalogNumbers,
+  writeStampIssueFormat,
   writeStampNames,
   type CatalogueWorld,
   type IssueCreationPlan,
 } from "./catalog-edits";
 import { UNSETTLED_NEEDS_MAIN_TYPE, loadAxes, loadEditions, mainTypeUmbrellaIds, saveCatalogPriceCell } from "./catalog-prices";
 import { writeStampColnectId } from "./colnect-ids";
+import { loadIssueFormatEntries } from "./issue-formats";
 import { loadStampLabels, type StampLabel } from "./stamp-refs";
 import { readTranslationLanguage, readTranslationTexts, restoreTranslationText, writeTranslationText } from "./translations";
 import { checkImportedIssueRevert, deleteRevertedIssue } from "./issue-tree";
@@ -1435,6 +1442,87 @@ async function applyStampNames(context: OperationContext, payload: StampNamesPay
   }
 }
 
+// -- issue_formats: `update_stamps`' `issue_format` (#3728) --------------------------------------------
+//
+// **A row is one stamp's issue format, on that tool's rules**: another one that is there is replaced,
+// as the tool replaces it — the row in the result file names it under `before` — and only the named
+// stamp changes, never its variants. An issue format the collection does not have is refused with the
+// ones it has, and `none` is refused too: no row clears. Compared by id, so one renamed meanwhile is
+// still the same.
+
+/** Every stamp's issue format, by the stamp's id — null on an ordinary stamp; a stamp not in this
+ *  collection is absent. */
+async function readStampIssueFormats(
+  context: OperationContext,
+  stampIds: readonly string[]
+): Promise<Map<string, { id: string; name: string } | null>> {
+  const out = new Map<string, { id: string; name: string } | null>();
+  for (const chunk of batches(stampIds)) {
+    const found = await collectionDb(context.collectionId).stamp.findMany({
+      where: { collectionId: context.collectionId, id: { in: chunk } },
+      select: { id: true, issueFormat: { select: { id: true, name: true } } },
+    });
+    for (const stamp of found) out.set(stamp.id, stamp.issueFormat);
+  }
+  return out;
+}
+
+async function previewIssueFormats(context: OperationContext, lines: readonly ImportFileRow[]): Promise<ImportRowVerdict[]> {
+  const { verdicts, rows } = await readRows(context, lines, parseIssueFormatRow);
+  const kept = firstPerTarget(rows, (row) => row.stamp.stampId, "stamp", verdicts);
+  const formats = await loadIssueFormatEntries(context);
+  const nameOf = new Map(formats.map((format) => [format.id, format.name]));
+  const current = await readStampIssueFormats(context, kept.map((row) => row.stamp.stampId));
+
+  for (const { line, row, stamp } of kept) {
+    let issueFormatId: string;
+    try {
+      issueFormatId = importIssueFormatId(row.issueFormat, formats);
+    } catch (err) {
+      const refusal = refusalOf(err);
+      verdicts.set(line, refusedRow(line, refusal.reason, { ...stampDetail(stamp), ...(refusal.accepted.length > 0 ? { accepted: refusal.accepted } : {}) }));
+      continue;
+    }
+    const before = current.get(stamp.stampId) ?? null;
+    const issueFormat = nameOf.get(issueFormatId)!;
+    const detail = { ...stampDetail(stamp), issueFormat };
+    if (before?.id === issueFormatId) {
+      verdicts.set(line, { line, status: "unchanged", detail });
+      continue;
+    }
+    const payload: IssueFormatPayload = { stampId: stamp.stampId, issueFormatId, issueFormat, before };
+    verdicts.set(line, {
+      line,
+      status: "write",
+      detail: { ...detail, ...(before ? { before: { issueFormat: before.name } } : {}) },
+      payload,
+    });
+  }
+  return inFileOrder(lines, verdicts);
+}
+
+const STAMP_ISSUE_FORMAT = "The stamp's issue format";
+
+async function applyIssueFormat(context: OperationContext, payload: IssueFormatPayload | null): Promise<Applied> {
+  if (!payload) return UNREADABLE_PREVIEW;
+  const now = (await readStampIssueFormats(context, [payload.stampId])).get(payload.stampId);
+  if (now === undefined) return STAMP_GONE;
+  const step = importApplyStep({ now: now?.id ?? null, before: payload.before?.id ?? null, wanted: payload.issueFormatId });
+  if (step === "unchanged") return { outcome: "unchanged" };
+  if (step === "changed_since_preview") {
+    return { outcome: step, reason: changedSincePreview(STAMP_ISSUE_FORMAT, payload.before?.name ?? null, now?.name ?? null) };
+  }
+  try {
+    if (!(await loadIssueFormatEntries(context)).some((format) => format.id === payload.issueFormatId)) {
+      return { outcome: "refused", reason: importIssueFormatGone(payload.issueFormat, "preview") };
+    }
+    await writeStampIssueFormat(context, payload.stampId, payload.issueFormatId);
+    return { outcome: "written" };
+  } catch (err) {
+    return failedWrite(err, IMPORT_KIND_TOOL.issue_formats);
+  }
+}
+
 // -- Reverting an import (#3111) ------------------------------------------------------------------
 //
 // **A revert is the apply turned round, a row at a time, from the last line back.** Each row the
@@ -1592,6 +1680,28 @@ async function revertTranslation(
   }
 }
 
+async function revertIssueFormat(context: OperationContext, payload: IssueFormatPayload | null): Promise<Reverted> {
+  if (!payload) return UNREADABLE_RECORD;
+  const { before } = payload;
+  const now = (await readStampIssueFormats(context, [payload.stampId])).get(payload.stampId);
+  if (now === undefined) return STAMP_GONE_SINCE;
+  const step = importRevertStep({ now: now?.id ?? null, written: payload.issueFormatId, original: before?.id ?? null });
+  if (step === "unchanged") return { outcome: "unchanged" };
+  if (step === "changed_since_import") {
+    return { outcome: step, reason: changedSinceImport(STAMP_ISSUE_FORMAT, payload.issueFormat, now?.name ?? null) };
+  }
+  try {
+    // One no stamp carried once the import had replaced it can be deleted in Settings meanwhile.
+    if (before && !(await loadIssueFormatEntries(context)).some((format) => format.id === before.id)) {
+      return { outcome: "refused", reason: importIssueFormatGone(before.name, "import") };
+    }
+    await writeStampIssueFormat(context, payload.stampId, before?.id ?? null);
+    return { outcome: "reverted" };
+  } catch (err) {
+    return failedRevert(err, IMPORT_KIND_TOOL.issue_formats);
+  }
+}
+
 async function revertStampNames(context: OperationContext, payload: StampNamesPayload | null): Promise<Reverted> {
   if (!payload) return UNREADABLE_RECORD;
   const now = (await readStampNames(context, [payload.stampId])).get(payload.stampId);
@@ -1746,6 +1856,7 @@ const PREVIEWERS: Record<ImportKind, (context: OperationContext, lines: readonly
   issues: previewIssues,
   translations: previewTranslations,
   stamp_names: previewStampNames,
+  issue_formats: async (context, lines) => ({ verdicts: await previewIssueFormats(context, lines) }),
 };
 
 function parsePayload(payload: string | null): unknown {
@@ -1929,6 +2040,8 @@ export async function applyImportRows(
           applied = await applyTranslation(context, languages, readTranslationPayload(payload));
         } else if (found.kind === "stamp_names") {
           applied = await applyStampNames(context, readStampNamesPayload(payload));
+        } else if (found.kind === "issue_formats") {
+          applied = await applyIssueFormat(context, readIssueFormatPayload(payload));
         } else {
           applied = await applyPrice(context, readPricePayload(payload));
         }
@@ -2024,6 +2137,8 @@ export async function revertImportRows(
           reverted = await revertTranslation(context, languages, readTranslationPayload(payload));
         } else if (found.kind === "stamp_names") {
           reverted = await revertStampNames(context, readStampNamesPayload(payload));
+        } else if (found.kind === "issue_formats") {
+          reverted = await revertIssueFormat(context, readIssueFormatPayload(payload));
         } else {
           reverted = await revertPrice(context, readPricePayload(payload));
         }
@@ -2066,7 +2181,7 @@ export const createImportOperation: Operation = {
   name: "create_import",
   method: "POST",
   path: "/imports",
-  description: `Start a file import: thousands of changes of one kind sent as a file, instead of a hundred at a time through the tools. It answers an \`importId\` and an \`uploadUrl\`. Have your code sandbox send a JSONL file — one JSON object on each line — to that address with a PUT or a POST and no token (\`curl -T changes.jsonl "<uploadUrl>"\`); the link takes one file, within 15 minutes, and the rows never pass through this conversation. Then call \`preview_import\`, show the collector what it would write and what it would not, and \`apply_import\`. Nothing in the catalogue changes before \`apply_import\`. \`kind\` says what every row changes, each on the rules of the tool that does the same a few at a time: \`colnect_ids\` (\`set_stamp_colnect_ids\`) — ${IMPORT_ROW_EXAMPLE.colnect_ids}; \`catalog_numbers\` (\`update_stamps\`) — ${IMPORT_ROW_EXAMPLE.catalog_numbers}, only the catalogues named change; \`prices\` (\`set_catalog_prices\`) — ${IMPORT_ROW_EXAMPLE.prices}, with \`certificate\`, \`format\` and \`unsettled\` where the price is not a plain single's own, and \`mark\` (\`nonexistent\`, \`undeterminable\`) in place of \`amount\` where the catalogue prints — or ?; \`checklists\` (\`update_checklists\`) — one entry of that tool a row, ${IMPORT_ROW_EXAMPLE.checklists}: a change names its \`checklistId\` and any of \`name\`, \`names\` ({"de": "…"}), \`clearNames\`, \`type\`, \`add\` and \`remove\` — or \`set\`, the checklist's whole new content (an export row's \`stampIds\`), alone; a new one names its \`issueId\` or \`"spanning": true\`, its \`name\` and its \`stamps\` — all of them, since no later row of the file can name a checklist the file itself creates; \`issues\` (\`create_issues\`) — one new issue a row, ${IMPORT_ROW_EXAMPLE.issues}, with \`create_issue\`'s other parameters where they are needed: \`names\` ({"de": "…"}), \`stampsFrom\`, \`generateStamps\`, \`sizePreset\`, \`prefixes\`, \`joinedPrefixes\` — the numbers generate the issue's stamps as they do there, and a row whose stamps the collection already has, or an earlier row creates, is a conflict; \`translations\` (\`set_translations\`) — one text a row, ${IMPORT_ROW_EXAMPLE.translations}, the \`key\` as \`find_missing_translations\` gives it; a text that already has another translation is kept unless the row says \`"replace": true\`; \`stamp_names\` (\`update_stamp\`'s \`name\` and \`names\`) — one stamp a row, ${IMPORT_ROW_EXAMPLE.stamp_names}: \`name\` in the collection's own language, \`names\` in the languages it keeps translations in, \`clear\` what to take off (\`["name"]\`, languages, or both); a stamp that already has another name — its own or in a language — keeps it unless the row says \`"replace": true\`, while what \`clear\` names is taken off either way. A row names its stamp by \`stampId\` or \`stampNo\`, as the rows of \`export_catalogue\` carry them — never by a catalogue number; in a checklist's lists a stamp id is text and a short number is written bare. A file takes at most ${MAX_IMPORT_ROWS} rows (${IMPORT_MAX_ROWS.checklists} of \`checklists\`). Rows are applied in the order of the file, and a later row sees what an earlier one wrote: renumber a run from its far end first.`,
+  description: `Start a file import: thousands of changes of one kind sent as a file, instead of a hundred at a time through the tools. It answers an \`importId\` and an \`uploadUrl\`. Have your code sandbox send a JSONL file — one JSON object on each line — to that address with a PUT or a POST and no token (\`curl -T changes.jsonl "<uploadUrl>"\`); the link takes one file, within 15 minutes, and the rows never pass through this conversation. Then call \`preview_import\`, show the collector what it would write and what it would not, and \`apply_import\`. Nothing in the catalogue changes before \`apply_import\`. \`kind\` says what every row changes, each on the rules of the tool that does the same a few at a time: \`colnect_ids\` (\`set_stamp_colnect_ids\`) — ${IMPORT_ROW_EXAMPLE.colnect_ids}; \`catalog_numbers\` (\`update_stamps\`) — ${IMPORT_ROW_EXAMPLE.catalog_numbers}, only the catalogues named change; \`prices\` (\`set_catalog_prices\`) — ${IMPORT_ROW_EXAMPLE.prices}, with \`certificate\`, \`format\` and \`unsettled\` where the price is not a plain single's own, and \`mark\` (\`nonexistent\`, \`undeterminable\`) in place of \`amount\` where the catalogue prints — or ?; \`checklists\` (\`update_checklists\`) — one entry of that tool a row, ${IMPORT_ROW_EXAMPLE.checklists}: a change names its \`checklistId\` and any of \`name\`, \`names\` ({"de": "…"}), \`clearNames\`, \`type\`, \`add\` and \`remove\` — or \`set\`, the checklist's whole new content (an export row's \`stampIds\`), alone; a new one names its \`issueId\` or \`"spanning": true\`, its \`name\` and its \`stamps\` — all of them, since no later row of the file can name a checklist the file itself creates; \`issues\` (\`create_issues\`) — one new issue a row, ${IMPORT_ROW_EXAMPLE.issues}, with \`create_issue\`'s other parameters where they are needed: \`names\` ({"de": "…"}), \`stampsFrom\`, \`generateStamps\`, \`sizePreset\`, \`prefixes\`, \`joinedPrefixes\` — the numbers generate the issue's stamps as they do there, and a row whose stamps the collection already has, or an earlier row creates, is a conflict; \`translations\` (\`set_translations\`) — one text a row, ${IMPORT_ROW_EXAMPLE.translations}, the \`key\` as \`find_missing_translations\` gives it; a text that already has another translation is kept unless the row says \`"replace": true\`; \`stamp_names\` (\`update_stamp\`'s \`name\` and \`names\`) — one stamp a row, ${IMPORT_ROW_EXAMPLE.stamp_names}: \`name\` in the collection's own language, \`names\` in the languages it keeps translations in, \`clear\` what to take off (\`["name"]\`, languages, or both); a stamp that already has another name — its own or in a language — keeps it unless the row says \`"replace": true\`, while what \`clear\` names is taken off either way; \`issue_formats\` (\`update_stamps\`' \`issue_format\`) — the form one stamp was issued in a row, ${IMPORT_ROW_EXAMPLE.issue_formats}, by name, abbreviation or id from \`issueFormats\` in the vocabulary, replacing another one that is there; only the named stamp changes, not its variants. A row names its stamp by \`stampId\` or \`stampNo\`, as the rows of \`export_catalogue\` carry them — never by a catalogue number; in a checklist's lists a stamp id is text and a short number is written bare. A file takes at most ${MAX_IMPORT_ROWS} rows (${IMPORT_MAX_ROWS.checklists} of \`checklists\`). Rows are applied in the order of the file, and a later row sees what an earlier one wrote: renumber a run from its far end first.`,
   writes: true,
   parameters: [
     {
@@ -2074,7 +2189,7 @@ export const createImportOperation: Operation = {
       in: "body",
       type: "string",
       required: true,
-      description: "What every row of the file changes or creates: Colnect IDs, catalogue numbers, catalogue prices, checklists, new issues, translations, or stamps' names.",
+      description: "What every row of the file changes or creates: Colnect IDs, catalogue numbers, catalogue prices, checklists, new issues, translations, stamps' names, or stamps' issue formats.",
       values: IMPORT_KINDS,
     },
   ],
@@ -2090,7 +2205,7 @@ export const previewImportOperation: Operation = {
   name: "preview_import",
   method: "POST",
   path: "/imports/{import_id}/preview",
-  description: `Judge every row of an uploaded import without changing the catalogue: what \`apply_import\` would write, and what it would not and why. Each row is read on its tool's own rules and walked in the order of the file over what the collection holds now, so a row is \`write\`, \`unchanged\` (the stamp already has that value), \`refused\` (the row itself is wrong: not a row, no such stamp, a value its tool would refuse, a stamp or a cell named twice) or \`conflict\` (it is a well-formed row that collides with another stamp: a Colnect ID or a catalogue number another stamp has, or that an earlier line of the file takes). The answer carries the four counts and the first ${MAX_IMPORT_PROBLEMS} refused and conflicting rows by line; every row is in the file behind \`resultUrl\`. In a \`translations\` file a text that already has another translation counts as \`unchanged\` unless its row says \`"replace": true\`; its row in the result file says so. In a \`stamp_names\` file a stamp's other name that is there, its own or in a language, is kept unless its row says \`"replace": true\` — a row keeping all it names counts as \`unchanged\`, and its row in the result file gives the names kept under \`current\`; a row that writes gives the names it replaces under \`before\`. A \`checklists\` file also answers \`update_checklists\`' warnings, which refuse nothing: a stamp a row puts on a checklist that would then be on two of one type of the same issue, and a stamp a row takes off that would then be on no checklist at all. Show the collector the counts, the problems and the warnings before applying. Previewing again, before the import is applied, judges the rows afresh.`,
+  description: `Judge every row of an uploaded import without changing the catalogue: what \`apply_import\` would write, and what it would not and why. Each row is read on its tool's own rules and walked in the order of the file over what the collection holds now, so a row is \`write\`, \`unchanged\` (the stamp already has that value), \`refused\` (the row itself is wrong: not a row, no such stamp, a value its tool would refuse, a stamp or a cell named twice) or \`conflict\` (it is a well-formed row that collides with another stamp: a Colnect ID or a catalogue number another stamp has, or that an earlier line of the file takes). The answer carries the four counts and the first ${MAX_IMPORT_PROBLEMS} refused and conflicting rows by line; every row is in the file behind \`resultUrl\`. In a \`translations\` file a text that already has another translation counts as \`unchanged\` unless its row says \`"replace": true\`; its row in the result file says so. In a \`stamp_names\` file a stamp's other name that is there, its own or in a language, is kept unless its row says \`"replace": true\` — a row keeping all it names counts as \`unchanged\`, and its row in the result file gives the names kept under \`current\`; a row that writes gives the names it replaces under \`before\`. In an \`issue_formats\` file another issue format that is there is replaced, and the row gives it under \`before\`. A \`checklists\` file also answers \`update_checklists\`' warnings, which refuse nothing: a stamp a row puts on a checklist that would then be on two of one type of the same issue, and a stamp a row takes off that would then be on no checklist at all. Show the collector the counts, the problems and the warnings before applying. Previewing again, before the import is applied, judges the rows afresh.`,
   writes: true,
   parameters: [IMPORT_ID_PARAMETER],
   result: {
@@ -2105,7 +2220,7 @@ export const applyImportOperation: Operation = {
   method: "POST",
   path: "/imports/{import_id}/apply",
   description:
-    "Write what `preview_import` showed: the rows it counted as `write`, in the order of the file, each through its tool's own write. A row whose stamp, number, price, checklist, translation or name has changed since the preview is not written and is answered `changed_since_preview`; a row its tool refuses at the write is answered `refused` with the reason; neither stops the others. The call writes for about twenty seconds and then answers: while `complete` is false, call it again to go on from where it stopped. A row is never written twice — calling again after `complete` answers the same counts and writes nothing. In the result file, a row that created something names it: `issueId` and `stampIds` (in the order of its numbers) for a new issue, `checklistId` for a new checklist — read them there to go on working with what the file made. Nothing is sent to Colnect or any other service.",
+    "Write what `preview_import` showed: the rows it counted as `write`, in the order of the file, each through its tool's own write. A row whose stamp, number, price, checklist, translation, name or issue format has changed since the preview is not written and is answered `changed_since_preview`; a row its tool refuses at the write is answered `refused` with the reason; neither stops the others. The call writes for about twenty seconds and then answers: while `complete` is false, call it again to go on from where it stopped. A row is never written twice — calling again after `complete` answers the same counts and writes nothing. In the result file, a row that created something names it: `issueId` and `stampIds` (in the order of its numbers) for a new issue, `checklistId` for a new checklist — read them there to go on working with what the file made. Nothing is sent to Colnect or any other service.",
   writes: true,
   parameters: [IMPORT_ID_PARAMETER],
   result: {
@@ -2120,7 +2235,7 @@ export const revertImportOperation: Operation = {
   method: "POST",
   path: "/imports/{import_id}/revert",
   description:
-    "Undo an applied import: put back what `apply_import` wrote, row by row, from what the import kept of each row before it wrote — the last line first, each through its tool's own write. A Colnect ID, a catalogue number, a price, a translation or a stamp's name goes back to what it was, and one that was empty is emptied again; a checklist the import changed gets back its name, type, translated names and stamps in their order; **what the import created is deleted**: a new checklist, and a new issue with the stamps it made. A row whose target has been changed since the import is not touched and is answered `changed_since_import`. A created stamp that has since gained a copy — or an offer, an auction lot line, a price observation, a trade line or a variant of its own — is not deleted: its row is `refused` and the issue stays with all its stamps; so is a checklist an album prints. Neither stops the others. An import can be reverted for 7 days after it was applied; after that its record is deleted and this answers that it can no longer be reverted. The call works for about twenty seconds and then answers: while `complete` is false, call it again to go on. A row is never put back twice — calling again after `complete` answers the same counts — and once a revert has started, `apply_import` writes nothing more of the import. Show the collector what the import wrote before reverting it. Nothing is sent to Colnect or any other service.",
+    "Undo an applied import: put back what `apply_import` wrote, row by row, from what the import kept of each row before it wrote — the last line first, each through its tool's own write. A Colnect ID, a catalogue number, a price, a translation, a stamp's name or its issue format goes back to what it was, and one that was empty is emptied again; a checklist the import changed gets back its name, type, translated names and stamps in their order; **what the import created is deleted**: a new checklist, and a new issue with the stamps it made. A row whose target has been changed since the import is not touched and is answered `changed_since_import`. A created stamp that has since gained a copy — or an offer, an auction lot line, a price observation, a trade line or a variant of its own — is not deleted: its row is `refused` and the issue stays with all its stamps; so is a checklist an album prints. Neither stops the others. An import can be reverted for 7 days after it was applied; after that its record is deleted and this answers that it can no longer be reverted. The call works for about twenty seconds and then answers: while `complete` is false, call it again to go on. A row is never put back twice — calling again after `complete` answers the same counts — and once a revert has started, `apply_import` writes nothing more of the import. Show the collector what the import wrote before reverting it. Nothing is sent to Colnect or any other service.",
   writes: true,
   parameters: [IMPORT_ID_PARAMETER],
   result: {

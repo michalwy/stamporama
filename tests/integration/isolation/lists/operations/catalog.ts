@@ -178,4 +178,5 @@ export const importRows: Readonly<Record<string, (ask: Ask) => object>> = {
   }),
   translations: ({ id }) => ({ key: `issue.name.${id("issue")}`, language: "de", text: TYPED, replace: true }),
   stamp_names: ({ id }) => ({ stampId: id("stamp"), name: TYPED, replace: true }),
+  issue_formats: ({ id }) => ({ stampId: id("stamp"), issueFormat: id("stamp_issue_format.unused") }),
 };

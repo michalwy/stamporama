@@ -1393,6 +1393,23 @@ export async function writeStampNames(
   });
 }
 
+/**
+ * One stamp's issue format written on `update_stamps`' rules and nothing else of it — a row of the
+ * file import of issue formats (#3728) and its revert. The stamp form's write restates the name, the
+ * date and every catalogue number, as `update_stamps` does; null makes it an ordinary stamp.
+ */
+export async function writeStampIssueFormat(context: OperationContext, stampId: string, issueFormatId: string | null): Promise<void> {
+  const stamp = await loadStamp(context, stampId);
+  await updateStampWithCatalog(context.ownerId, context.collectionId, stamp.id, {
+    name: stamp.name,
+    issuedYear: stamp.issuedYear,
+    issuedMonth: stamp.issuedMonth,
+    issuedDay: stamp.issuedDay,
+    catalogNumbers: stamp.catalogNumbers.map((row) => ({ catalogVendorId: row.catalogVendorId, number: row.number })),
+    issueFormatId,
+  });
+}
+
 export async function updateStampFromParams(
   context: OperationContext,
   params: ParsedParams
@@ -1740,7 +1757,7 @@ export const updateStampsOperation: Operation = {
   method: "PATCH",
   path: "/stamps",
   description:
-    "Correct the catalogue numbers, set the issue format or correct the name of many stamps in one call — up to 100, as when a catalogue's numbering is checked against the stamps here, or every souvenir sheet found with `list_stamps` is marked as one. Each update names a stamp and its numbers, its issue format, its name or several, and follows `update_stamp`'s rules exactly: only the catalogues named change, each among those the stamp's area keeps, one number per catalogue taken as written (`Fi: 1022B-1025B` is one se-tenant strip's own number, never a range), a number another stamp already has is refused naming that stamp, an issue format is named from `issueFormats` in the vocabulary, or `none` for an ordinary stamp, and a name — in the collection's own language — replaces the one there. Thousands of names go in a file, `create_import` with kind `stamp_names`; translated names and taking a name off are `update_stamp`'s. Each stamp is answered on its own — written, unchanged when it already had everything sent, or refused with the reason — and a refused stamp does not stop the others. Updates are applied in the order sent. Anything else about a stamp is `update_stamp`'s.",
+    "Correct the catalogue numbers, set the issue format or correct the name of many stamps in one call — up to 100, as when a catalogue's numbering is checked against the stamps here, or every souvenir sheet found with `list_stamps` is marked as one. Each update names a stamp and its numbers, its issue format, its name or several, and follows `update_stamp`'s rules exactly: only the catalogues named change, each among those the stamp's area keeps, one number per catalogue taken as written (`Fi: 1022B-1025B` is one se-tenant strip's own number, never a range), a number another stamp already has is refused naming that stamp, an issue format is named from `issueFormats` in the vocabulary, or `none` for an ordinary stamp, and a name — in the collection's own language — replaces the one there. More stamps than one call takes go in a file, `create_import`: with kind `issue_formats` for their issue formats, `stamp_names` for their names, `catalog_numbers` for their numbers; translated names and taking a name off are `update_stamp`'s. Each stamp is answered on its own — written, unchanged when it already had everything sent, or refused with the reason — and a refused stamp does not stop the others. Updates are applied in the order sent. Anything else about a stamp is `update_stamp`'s.",
   writes: true,
   parameters: [
     {

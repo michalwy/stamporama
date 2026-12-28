@@ -27,12 +27,14 @@ import type { ChecklistState, ChecklistUpdate } from "../checklist-update-rules"
 import { duplicateCatalogNumbers, type DuplicateHolder } from "./catalog-edits";
 import { parseCellPrice } from "./catalog-prices";
 import { colnectIdHeld, parseAgentColnectId, type ColnectIdHolder } from "./colnect-ids";
-import { isApiError } from "./errors";
+import { invalidRequest, isApiError } from "./errors";
+import { NO_ISSUE_FORMAT, resolveIssueFormatWrite } from "./issue-formats";
+import type { VocabularyEntry } from "./vocabulary";
 
 // -- What an import is ------------------------------------------------------------------------
 
 /** What the rows of an import change. One kind per import: a file is one tool's rows. */
-export const IMPORT_KINDS = ["colnect_ids", "catalog_numbers", "prices", "checklists", "issues", "translations", "stamp_names"] as const;
+export const IMPORT_KINDS = ["colnect_ids", "catalog_numbers", "prices", "checklists", "issues", "translations", "stamp_names", "issue_formats"] as const;
 
 export type ImportKind = (typeof IMPORT_KINDS)[number];
 
@@ -49,6 +51,7 @@ export const IMPORT_KIND_TOOL: Record<ImportKind, string> = {
   issues: "create_issues",
   translations: "set_translations",
   stamp_names: "update_stamp",
+  issue_formats: "update_stamps",
 };
 
 /** The most rows one file carries (#3108, the owner's figure). */
@@ -67,6 +70,7 @@ export const IMPORT_MAX_ROWS: Record<ImportKind, number> = {
   issues: MAX_IMPORT_ROWS,
   translations: MAX_IMPORT_ROWS,
   stamp_names: MAX_IMPORT_ROWS,
+  issue_formats: MAX_IMPORT_ROWS,
 };
 
 /** The most bytes one file carries: room for ten thousand rows of four hundred bytes each. */
@@ -85,6 +89,7 @@ export const IMPORT_MAX_LINE_CHARS: Record<ImportKind, number> = {
   issues: 10_000,
   translations: MAX_IMPORT_LINE_CHARS,
   stamp_names: MAX_IMPORT_LINE_CHARS,
+  issue_formats: MAX_IMPORT_LINE_CHARS,
 };
 
 /** What a file of `kind` may be: its rows and its longest line. */
@@ -159,6 +164,7 @@ export const IMPORT_ROW_EXAMPLE: Record<ImportKind, string> = {
   issues: '{"area": "Poland", "year": 1950, "name": "Definitives", "catalogNumbers": ["Mi: 500-505", "Fi: 480-485"]}',
   translations: '{"key": "issue.name.cmi2p…", "language": "de", "text": "Freimarken"}',
   stamp_names: '{"stampId": "cmb1x…", "name": "Eagle", "names": {"pl": "Orzeł"}}',
+  issue_formats: '{"stampId": "cmb1x…", "issueFormat": "Souvenir sheet"}',
 };
 
 /** The fields a row of each kind may carry. `kind` is the export's own tag and is read past. */
@@ -170,6 +176,7 @@ export const IMPORT_ROW_FIELDS: Record<ImportKind, readonly string[]> = {
   issues: ["area", "year", "name", "names", "catalogNumbers", "stampsFrom", "generateStamps", "sizePreset", "prefixes", "joinedPrefixes"],
   translations: ["key", "language", "text", "replace"],
   stamp_names: ["stampId", "stampNo", "name", "names", "clear", "replace"],
+  issue_formats: ["stampId", "stampNo", "issueFormat"],
 };
 
 // -- The file ---------------------------------------------------------------------------------
@@ -792,6 +799,51 @@ export function stampNamesKept(kept: readonly { readonly language: string | null
   return `The stamp already has ${said.join(" and ")}, ${kept.length === 1 ? "which is" : "which are"} left as ${kept.length === 1 ? "it is" : "they are"}. A row replaces a name only with "replace": true.`;
 }
 
+// -- A row of an issue format (#3728) --------------------------------------------------------------
+
+/** An `issue_formats` row: a stamp and the form it was issued in, as written — the import names it
+ *  against the collection's own issue formats ({@link importIssueFormatId}). */
+export interface IssueFormatImportRow extends ImportStampRef {
+  readonly issueFormat: string;
+}
+
+/** A row that would make its stamp an ordinary one: no row of a file clears. */
+const ISSUE_FORMAT_NOT_CLEARED =
+  "A row sets or changes a stamp's issue format; to make it an ordinary stamp again, use `update_stamps` with `issue_format=none` — nobody clears a catalogue's issue formats from a file.";
+
+export function parseIssueFormatRow(raw: string): ParsedImportRow<IssueFormatImportRow> {
+  const object = readRowObject(raw, "issue_formats");
+  if (!object.ok) return object;
+  const ref = readStampRef(object.fields);
+  if ("reason" in ref) return fail(ref.reason);
+  const value = object.fields.issueFormat;
+  if (absent(value)) return fail(`The row has no "issueFormat". ${ISSUE_FORMAT_NOT_CLEARED}`);
+  if (typeof value !== "string") {
+    return fail('"issueFormat" must be text — the issue format\'s name, abbreviation or id, from `issueFormats` in `get_collection_vocabulary`.');
+  }
+  const issueFormat = value.trim();
+  if (issueFormat === "") return fail(`"issueFormat" is empty. ${ISSUE_FORMAT_NOT_CLEARED}`);
+  return { ok: true, row: { ...ref, issueFormat } };
+}
+
+/**
+ * The issue format a row names, read by `update_stamps`' own resolver — so `none` is that tool's
+ * word for an ordinary stamp here too, and is refused, as every row that would clear is. An issue
+ * format the collection does not have is the resolver's refusal, with the ones it has.
+ */
+export function importIssueFormatId(value: string, entries: readonly VocabularyEntry[]): string {
+  const id = resolveIssueFormatWrite(value, entries, "issueFormat");
+  if (id === null) throw invalidRequest(`"issueFormat" is "${NO_ISSUE_FORMAT}", an ordinary stamp. ${ISSUE_FORMAT_NOT_CLEARED}`);
+  return id;
+}
+
+/** An issue format a row names or its stamp had that was deleted since. */
+export function importIssueFormatGone(name: string, when: "preview" | "import"): string {
+  return when === "preview"
+    ? `The issue format "${name}" has been deleted since the preview, so the row was not written.`
+    : `The issue format "${name}", which the stamp had before the import, has been deleted since, so the stamp keeps the one the import gave it. Set another with \`update_stamps\`.`;
+}
+
 // -- Sentences ----------------------------------------------------------------------------------
 
 /** A row naming a target an earlier row of the file already named — the batch tools' own rule. */
@@ -1058,6 +1110,16 @@ export interface StampNamesPayload {
   readonly values: readonly { readonly language: string | null; readonly wanted: string | null; readonly before: string | null }[];
 }
 
+/** What an `issue_formats` row writes (#3728): the issue format, and the one the stamp had at the
+ *  preview, null on an ordinary stamp. By id, which is what is compared; the names beside them are
+ *  for the sentences, since an issue format may be deleted once no stamp carries it. */
+export interface IssueFormatPayload {
+  readonly stampId: string;
+  readonly issueFormatId: string;
+  readonly issueFormat: string;
+  readonly before: { readonly id: string; readonly name: string } | null;
+}
+
 /** What a `translations` row writes: the text, into the language, over what the preview found. */
 export interface TranslationPayload {
   readonly key: string;
@@ -1153,6 +1215,16 @@ export function readStampNamesPayload(value: unknown): StampNamesPayload | null 
     values.push({ language: item.language, wanted: item.wanted, before: item.before });
   }
   return { stampId: value.stampId, values };
+}
+
+/** A stored `issue_formats` payload read back, or null when it is not one. */
+export function readIssueFormatPayload(value: unknown): IssueFormatPayload | null {
+  if (!isRecord(value)) return null;
+  const { stampId, issueFormatId, issueFormat, before } = value;
+  if (typeof stampId !== "string" || typeof issueFormatId !== "string" || typeof issueFormat !== "string") return null;
+  if (before === null) return { stampId, issueFormatId, issueFormat, before };
+  if (!isRecord(before) || typeof before.id !== "string" || typeof before.name !== "string") return null;
+  return { stampId, issueFormatId, issueFormat, before: { id: before.id, name: before.name } };
 }
 
 /** A stored payload read back as its kind's, or null when it is not one — a row of another build. */
@@ -1302,7 +1374,8 @@ export interface ImportRowVerdict {
     | ChecklistPayload
     | IssuePayload
     | TranslationPayload
-    | StampNamesPayload;
+    | StampNamesPayload
+    | IssueFormatPayload;
 }
 
 /** A row of an import as it is stored. */
