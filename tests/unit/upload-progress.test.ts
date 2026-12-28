@@ -118,6 +118,7 @@ describe("the progress of a batch of files (#3725)", () => {
 
   it("says it in words", () => {
     assert.equal(transferText({ fraction: 0.421, bytesPerSecond: 3.2 * MB, secondsLeft: 11.2 }), "42% · 3.2 MB/s · 15 s left");
+    assert.equal(transferText({ fraction: 1, bytesPerSecond: MB, secondsLeft: null }), "100%");
     assert.equal(transferText({ fraction: 0, bytesPerSecond: null, secondsLeft: null }), "0%");
     assert.deepEqual(
       [0.2, 9.1, 41, 58, 61, 3599, 3601, 7200].map(timeLeftText),
