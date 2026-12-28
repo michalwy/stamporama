@@ -99,13 +99,14 @@ database's clock. `src/lib/platform/leases.ts` is the rows, `lease-keeper.ts` th
 the registry that runs the jobs.
 
 - **A queued job has a claim** (`shared-queue.ts`, #3534), written in the transaction that marks the job as
-  running. A lane says how many jobs of one collection, or of the installation, may be in hand in all
-  processes together, and people take turns (`turns.ts`), so nobody waits behind somebody else's long queue.
+  running. People take turns (`turns.ts`), so nobody waits behind somebody else's long queue, and a collection
+  that is alone gets every worker (#3724). A lane, for what must not run side by side, says how many jobs of one
+  collection, or of the installation, may be in hand in all processes together.
 - **What a person waits for goes first** (#3623, ADR-0100): every job has a class (`job-classes.ts`), a queue
   takes the higher class first, and a job that higher ones have held back for long is raised.
-  Different collections' AI reads (#3536) and card scans are worked on side by side, and different offers'
-  listing images; one AI key is never asked more at once than one process asked it, and mail goes out one
-  message at a time.
+  AI reads (#3536), different cards' scans and different offers' listing images are worked on side by side,
+  also within one collection; an AI key that is asked too much is left alone until the time its provider names,
+  and mail goes out one message at a time.
 - **What runs now, what waits and in what order is written down every ten seconds** (`jobs-now.ts`, #3636,
   ADR-0101), the latest picture only and nothing of what a job is about, for the administrator's panel and for a
   program beside the app.

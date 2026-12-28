@@ -191,6 +191,27 @@ describe("The condition mark check (#3425)", () => {
     await prisma.scanTileConditionRead.updateMany({ where: { collectionId }, data: { attempts: 0 } });
   });
 
+  it("waits as long as the provider says when the key is asked too much, with all the collection's tiles (#3724)", async () => {
+    let requests = 0;
+    globalThis.fetch = (async () => {
+      requests += 1;
+      return new Response(JSON.stringify({ type: "error", error: { type: "rate_limit_error", message: "Too many requests" } }), {
+        status: 429,
+        headers: { "content-type": "application/json", "retry-after-ms": "1", "retry-after": "40" },
+      });
+    }) as typeof fetch;
+    const asked = Date.now();
+    assert.notEqual(await workNext(), null);
+    assert.equal(requests, 3, "the client's own two tries first");
+    for (const row of await prisma.scanTileConditionRead.findMany({ where: { collectionId } })) {
+      assert.deepEqual([row.status, row.attempts], ["queued", 0], "it is no try of the tile's");
+      const wait = row.notBefore!.getTime() - asked;
+      assert.ok(wait >= 40_000 && wait < 60_000, `until ${row.notBefore?.toISOString()}`);
+    }
+    assert.equal(await workNext(), null, "no other is sent to be told the same");
+    await prisma.scanTileConditionRead.updateMany({ where: { collectionId }, data: { notBefore: null } });
+  });
+
   it("reads the front with Haiku, and asks Sonnet only when the mark is contradicted outright", async () => {
     const [a, b, c] = tileIds;
     await setTileMarks(userId, collectionId, [a], { conditionId: mnh });

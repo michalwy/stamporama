@@ -1,7 +1,7 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import type { DbTransaction } from "./db";
-import { collectionDb, forEachNotClosed, instanceTaskDb } from "./db-handles";
+import { CLOSED_TOO, collectionDb, forEachNotClosed, instanceTaskDb } from "./db-handles";
 import { PRIORITY_OF } from "./platform/job-classes";
 import type { Asked, Narrowing } from "./platform/shared-queue";
 import type { Waiting } from "./platform/turns";
@@ -9,6 +9,7 @@ import { assertCollectionProfile, ScanningProfileError } from "./catalog/stamp-s
 import { isAcceptedMime, MAX_UPLOAD_BYTES } from "./photos/process";
 import { uploadTtlMs } from "./photos";
 import {
+  allocateBatchNo,
   assertScanOwner,
   DuplicateScanError,
   ScanAuthError,
@@ -34,7 +35,7 @@ import {
 import { beginFile, completeFile, dropFile, FileUploadError, uploadedFileKey, type ArrivingFile } from "./file-uploads";
 import { chunkCount, chunkRange, fallbackUploadChunkBytes, resolveUploadChunkBytes } from "./upload-chunk-rules";
 import { isBackTurnover } from "./back-turnover";
-import { closestDuplicate, fromStoredHash } from "./perceptual-hash";
+import { closestDuplicate, fromStoredHash, toStoredHash } from "./perceptual-hash";
 import {
   asScanUploadStatus,
   canDiscardScanUpload,
@@ -90,7 +91,7 @@ import { logError } from "./platform/server-log";
  * `view` derivative, the cut and the tiles are untouched.
  *
  * **Preparing runs in the background** (#1567). Finalizing only puts the scan in a queue and answers
- * at once; the worker prepares a collection's scans one at a time, and the row's `status` is what the
+ * at once; the workers prepare as many scans at once as there are of them, and the row's `status` is what the
  * Card scans section reads. Preparing a large card inside the finalize request outlived the proxy's
  * timeout (Cloudflare's 524), however long it happened to take on a given day.
  */
@@ -604,63 +605,106 @@ export interface QueuedScan {
 }
 
 /**
- * The scans whose preparation can begin.
+ * The scans that wait, as jobs that stand in the queue (`platform/shared-queue.ts`). Those on hold (`later`)
+ * would not come right beside what is on its way:
  *
- * **A back sent with its front waits for it** (#2163): its batch number is written when the front
- * becomes a card, so while the front is still arriving or in the queue — sent again after a failed
- * send, say, and now behind its own back — the back is passed over. Once the front is a card, failed
- * or gone, the back takes its turn, and its preparation says so if there is no card to join.
+ * - **a back sent with its front** (#2163): its batch number is written when the front becomes a card, so
+ *   while the front is still arriving or in the queue — sent again after a failed send, say, and now behind
+ *   its own back — the back is passed over. Once the front is a card, failed or gone, the back takes its
+ *   turn, and its preparation says so if there is no card to join;
+ * - **another scan of a card that has one being prepared, or one that waits from before it** (#3724): a back is
+ *   paired with the front as it is then, and of two scans of one side the later one stays.
+ *
+ * All else goes side by side, in as many processes as there are.
  */
-const readyToPrepare = {
-  status: "queued",
-  OR: [
-    { frontUploadId: null },
-    { frontUpload: { is: { status: { notIn: [...SCAN_UPLOAD_ON_ITS_WAY] } } } },
-  ],
-} satisfies Prisma.ScanUploadWhereInput;
-
-/** The collections with scans to prepare, how many, and since when. */
-export async function collectionsWithScansToPrepare(only: Narrowing): Promise<Waiting[]> {
-  const rows = await instanceTaskDb("background_work").scanUpload.groupBy({
-    by: ["collectionId"],
-    where: { ...readyToPrepare, ...only },
-    _count: { _all: true },
-    _min: { queuedAt: true },
-  });
-  return rows.map(({ collectionId, _count, _min }) => ({
-    collectionId,
-    class: "interactive",
-    jobs: _count._all,
-    since: _min.queuedAt!,
-  }));
-}
-
-/** The scans that wait, as jobs that stand in the queue (`platform/shared-queue.ts`). A back whose front is on
- * its way is on hold. */
 export const standingScanUploads = () => Prisma.sql`
   SELECT s."collectionId", s."id", ${PRIORITY_OF.interactive}::int AS "priority", 0 AS "behind", s."queuedAt" AS "turn",
          s."queuedAt", s."queuedAt" AS "since", NULL::int AS "attempts",
-         COALESCE(f."status" IN (${Prisma.join([...SCAN_UPLOAD_ON_ITS_WAY])}), false) AS "later", NULL::timestamp AS "until"
-  FROM "scan_upload" s LEFT JOIN "scan_upload" f ON f."id" = s."frontUploadId"
+         EXISTS (
+           SELECT 1 FROM "scan_upload" f
+           WHERE f."id" = s."frontUploadId" AND f."status" IN (${Prisma.join([...SCAN_UPLOAD_ON_ITS_WAY])})
+         ) OR EXISTS (
+           SELECT 1 FROM "scan_upload" o
+           WHERE o."purchaseId" = s."purchaseId" AND o."batchNo" = s."batchNo" AND o."id" <> s."id"
+             AND (o."status" = 'preparing' OR (o."status" = 'queued' AND (o."queuedAt", o."id") < (s."queuedAt", s."id")))
+         ) AS "later",
+         NULL::timestamp AS "until"
+  FROM "scan_upload" s
   WHERE s."status" = 'queued'`;
 
-/** Take the collection's scan that has waited longest and mark it being prepared, or null when none is
- * waiting. */
+/** The collections with scans to prepare, how many, and since when. */
+export async function collectionsWithScansToPrepare(only: Narrowing): Promise<Waiting[]> {
+  // By hand, so the closed collections are left out here.
+  const rows = await instanceTaskDb("background_work", CLOSED_TOO).$queryRaw<Omit<Waiting, "class">[]>`
+    SELECT "collectionId", count(*)::int AS "jobs", min("since") AS "since"
+    FROM (${standingScanUploads()}) AS "standing"
+    WHERE NOT "later" AND "collectionId" NOT IN (SELECT "id" FROM "closed_collection")
+      ${only.collectionId ? Prisma.sql`AND "collectionId" = ANY(${only.collectionId.in})` : Prisma.empty}
+    GROUP BY "collectionId"`;
+  return rows.map((row) => ({ ...row, class: "interactive" }));
+}
+
+/**
+ * Take the collection's scan that has waited longest and mark it being prepared, or null when none is
+ * waiting. **A new front is given its card's number here** (#3724, {@link numberFront}), before any other of the
+ * collection's is taken, whichever is ready first. It keeps the number when it is prepared again, and one that
+ * never becomes a card leaves it unused.
+ */
 export async function takeNextScanUpload(
   tx: DbTransaction,
   collectionId: string
 ): Promise<(QueuedScan & Asked) | null> {
-  const next = await tx.scanUpload.findFirst({
-    where: { ...readyToPrepare, collectionId },
-    orderBy: [{ queuedAt: "asc" }, { id: "asc" }],
-    select: { id: true, collectionId: true, queuedAt: true },
-  });
+  const [next] = await tx.$queryRaw<NextScan[]>`
+    SELECT s."id", s."queuedAt", s."createdAt", s."side", s."purchaseId", s."batchNo"
+    FROM (${standingScanUploads()}) AS "standing" JOIN "scan_upload" s ON s."id" = "standing"."id"
+    WHERE NOT "standing"."later" AND "standing"."collectionId" = ${collectionId}
+    ORDER BY "standing"."turn", "standing"."id" LIMIT 1`;
   if (!next) return null;
+  const { id, queuedAt } = next;
+  const batchNo = next.side === "front" ? (next.batchNo ?? (await numberFront(tx, next))) : next.batchNo;
+  // Written once: a second write to the row in one transaction would wait for whoever changes the collection.
   const { count } = await tx.scanUpload.updateMany({
-    where: { id: next.id, status: "queued" },
-    data: { status: "preparing" },
+    where: { id, status: "queued" },
+    data: { status: "preparing", batchNo, dhash: null },
   });
-  return count === 1 ? { ...next, queuedAt: next.queuedAt! } : null;
+  return count === 1 ? { id, collectionId, queuedAt } : null;
+}
+
+interface NextScan {
+  id: string;
+  queuedAt: Date;
+  createdAt: Date;
+  side: string;
+  purchaseId: string;
+  batchNo: number | null;
+}
+
+/**
+ * The number of a new front's card. **Cards are numbered in the order their uploads were opened**, which is the
+ * order the files were chosen in: a small file can arrive before a large one that was chosen first. So the
+ * order's fronts opened before this one that have yet to arrive or to be taken are given theirs with it.
+ */
+async function numberFront(tx: DbTransaction, { id, createdAt, purchaseId }: NextScan): Promise<number> {
+  const before = await tx.scanUpload.findMany({
+    where: {
+      purchaseId,
+      side: "front",
+      batchNo: null,
+      status: { in: ["uploading", "queued"] },
+      OR: [{ createdAt: { lt: createdAt } }, { createdAt, id: { lt: id } }],
+    },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { id: true },
+  });
+  const last = await allocateBatchNo(tx, purchaseId, before.length + 1);
+  if (before.length > 0) {
+    // By hand, so that `updatedAt` stays: it says when a piece last arrived.
+    await tx.$executeRaw`
+      UPDATE "scan_upload" s SET "batchNo" = ${last - before.length - 1}::int + b."place"::int
+      FROM unnest(${before.map((scan) => scan.id)}::text[]) WITH ORDINALITY AS b("id", "place")
+      WHERE s."id" = b."id" AND s."batchNo" IS NULL`;
+  }
+  return last;
 }
 
 /** The scans that say they are being prepared. */
@@ -743,7 +787,8 @@ export class ScanTakenOverError extends Error {
  * is there, and waits for its cut as one detection found nothing on does.
  *
  * **A front that looks like a scan already uploaded is held** (#3273): its perceptual hash is
- * compared with the collection's front scans before anything is stored, and a close one leaves the
+ * compared with the collection's front scans, and with those being prepared beside it
+ * ({@link screenFront}), before anything is stored, and a close one leaves the
  * row `duplicate`, naming that scan, with the parts kept — *Upload anyway* queues it again and it is
  * not compared a second time; *Discard* throws it away. Nothing is refused: the collector decides.
  * The hold is reported by throwing {@link DuplicateScanError}, which the worker does not count as a
@@ -774,30 +819,6 @@ export async function prepareScanUpload({
     );
   }
 
-  const screen =
-    upload.side === "front" && !upload.allowDuplicate
-      ? async (dhash: bigint) => {
-          const sheets = await collectionDb(collectionId).scanSheet.findMany({
-            where: {
-              collectionId,
-              side: "front",
-              dhash: { not: null },
-              // A front sent to replace a batch's uncut scan is not a copy of the scan it replaces.
-              ...(upload.batchNo != null
-                ? { NOT: { purchaseId: upload.purchaseId, batchNo: upload.batchNo } }
-                : {}),
-            },
-            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-            select: { id: true, dhash: true },
-          });
-          const match = closestDuplicate(
-            dhash,
-            sheets.map((s) => ({ id: s.id, hash: s.dhash == null ? null : fromStoredHash(s.dhash) }))
-          );
-          if (match) throw new DuplicateScanError(match.id);
-        }
-      : undefined;
-
   let sheet: UploadedSheet;
   let scan: string | null = null;
   try {
@@ -814,7 +835,7 @@ export async function prepareScanUpload({
         label: upload.label,
         scanningProfileId: upload.scanningProfileId,
         turnover: upload.turnover,
-        screen,
+        screen: upload.side === "front" ? (dhash) => screenFront(upload, dhash) : undefined,
       },
       async (tx, sheetId) => {
         // `update`, not `updateMany`: a scan discarded while it was being prepared has no row, one
@@ -867,6 +888,66 @@ export async function prepareScanUpload({
     });
   }
   return sheet;
+}
+
+/** How long a front waits before it looks again whether the one it looks like has become a card. */
+const LOOK_AGAIN_MS = 500;
+
+/**
+ * Compare a front with the collection's scans (#3273), and with those being prepared beside it (#3724). It
+ * throws {@link DuplicateScanError} if it looks like one that is a card.
+ *
+ * One that looks like a scan still being prepared waits for it to become a card, to be held with a card to
+ * name, or to turn out not to become one. Which of two alike goes first is settled one after another, under a
+ * lock of the collection's: a front that nothing stands in the way of writes its hash down there, for the
+ * next to find. A front that waits has written none, so no two wait for each other.
+ */
+async function screenFront(
+  upload: Pick<UploadRow, "id" | "collectionId" | "purchaseId" | "batchNo" | "allowDuplicate"> & { updatedAt: Date },
+  dhash: bigint
+): Promise<void> {
+  const { id, collectionId, purchaseId, batchNo, allowDuplicate, updatedAt } = upload;
+  const hashed = <T extends { dhash: bigint | null }>(rows: T[]) =>
+    rows.map((row) => ({ ...row, hash: row.dhash == null ? null : fromStoredHash(row.dhash) }));
+  for (;;) {
+    const beside = await collectionDb(collectionId).$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`scan-hashes/${collectionId}`}, 0))`;
+      if (!allowDuplicate) {
+        // Before the cards: one that becomes a card in between is then found as that.
+        const preparing = await tx.scanUpload.findMany({
+          where: { collectionId, side: "front", status: "preparing", sheetId: null, id: { not: id }, dhash: { not: null } },
+          orderBy: [{ queuedAt: "asc" }, { id: "asc" }],
+          select: { id: true, dhash: true },
+        });
+        const cards = await tx.scanSheet.findMany({
+          where: {
+            collectionId,
+            side: "front",
+            dhash: { not: null },
+            // A front sent to replace a batch's uncut scan is not a copy of the scan it replaces.
+            ...(batchNo != null ? { NOT: { purchaseId, batchNo } } : {}),
+          },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          select: { id: true, dhash: true },
+        });
+        const card = closestDuplicate(dhash, hashed(cards));
+        if (card) throw new DuplicateScanError(card.id);
+        const other = closestDuplicate(dhash, hashed(preparing));
+        if (other) return other.id;
+      }
+      // `updatedAt` stays what it is, by which the preparation knows the row for its own.
+      const { count } = await tx.scanUpload.updateMany({
+        where: { id, status: "preparing", updatedAt },
+        data: { dhash: toStoredHash(dhash), updatedAt },
+      });
+      if (count === 0) throw new ScanTakenOverError();
+      return null;
+    });
+    if (beside === null) return;
+    const ours = { id, status: "preparing", updatedAt };
+    if ((await collectionDb(collectionId).scanUpload.count({ where: ours })) === 0) throw new ScanTakenOverError();
+    await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS));
+  }
 }
 
 /**

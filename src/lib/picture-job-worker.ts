@@ -109,7 +109,6 @@ export const pictureJobQueue: SharedQueueSpec<ClaimedPictureJob> = {
   // Two, so that a small photo does not wait for a large card. Large pictures still go one at a time in a
   // process, by the room there is to decode them (`decode-room.ts`).
   slots: { any: 2 },
-  lane: { any: 2 },
   run: runPictureJob,
 };
 

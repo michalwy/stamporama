@@ -28,13 +28,15 @@ import { errorText } from "../../src/lib/platform/error-text";
 import type { QueueWorker } from "../../src/lib/platform/jobs";
 import { sharedQueue, type SharedQueueSpec } from "../../src/lib/platform/shared-queue";
 import { createPurchase } from "../../src/lib/purchases";
-import { QUEUE_WORKERS, sampleQueues } from "../../src/lib/queue-workers";
+import { workersWanted } from "../../src/lib/platform/metrics";
+import { QUEUE_WORKERS, readQueueFigures, sampleQueues } from "../../src/lib/queue-workers";
 import { scanUploadQueue } from "../../src/lib/scan-upload-worker";
 import { aiUser, removeAiUser, waitingTiles } from "./fixtures/ai-collection";
 import { waitingJobs } from "./fixtures/shared-queue-workers";
 
 // What each queue says another worker could start now (#3540; ADR-0097 decision 10): not what is not due,
-// is paused, waits for something else or would find its lane full. How the room in a lane is counted is
+// is paused, waits for something else or would find its lane full, and all the rest, whosever it is and however
+// much of it is in hand (#3724). How the room in a lane is counted is
 // `turns.test.ts`'s, the queue of one that Delcampe has is `delcampe-category-pass.test.ts`'s, and what
 // becomes of the figures is `worker.test.ts`'s.
 
@@ -106,7 +108,7 @@ describe("what another worker could start (#3540)", () => {
     });
   }
 
-  it("tiles the AI is to read: due, not paused, and what somebody asked for beside a full lane", async () => {
+  it("tiles the AI is to read: due and not paused, however many of the collection are being read", async () => {
     const row = (i: number, data: object) => ({ tileId: tiles[i], collectionId: one, queuedAt: minutesAgo(50), ...data });
     await prisma.scanTileSuggestion.createMany({
       data: [
@@ -138,14 +140,11 @@ describe("what another worker could start (#3540)", () => {
     assert.deepEqual(await load(suggestionQueue), [3, 5, 0]);
     await prisma.scanTileSuggestion.updateMany({ where: { tileId: tiles[1] }, data: { status: "done" } });
     assert.deepEqual(await load(suggestionQueue), [2, 4, 0], "one that is tried again waits since it was due");
-    const { any } = suggestionQueue.lane!;
-    await take(suggestionQueue, one, any);
-    assert.deepEqual(await load(suggestionQueue), [1, 2, any], "the place for what was asked for");
-    await prisma.scanTileSuggestion.updateMany({ where: { tileId: tiles[3] }, data: { status: "done" } });
-    assert.deepEqual(await load(suggestionQueue), [0, null, any]);
+    await take(suggestionQueue, one, 20);
+    assert.deepEqual(await load(suggestionQueue), [2, 4, 20]);
   });
 
-  it("condition marks: due and not paused, within the collection's lane", async () => {
+  it("condition marks: due and not paused, however many of the collection are being read", async () => {
     const row = (i: number, data: object) => ({ tileId: tiles[i], collectionId: one, queuedAt: minutesAgo(50), ...data });
     await prisma.scanTileConditionRead.createMany({
       data: [
@@ -169,8 +168,8 @@ describe("what another worker could start (#3540)", () => {
     });
     await prisma.scanTileConditionRead.updateMany({ where: { tileId: tiles[0] }, data: { status: "done" } });
     assert.deepEqual(await load(conditionQueue), [1, 3, 0]);
-    await take(conditionQueue, one, conditionQueue.lane!.any);
-    assert.deepEqual(await load(conditionQueue), [0, null, conditionQueue.lane!.any]);
+    await take(conditionQueue, one, 20);
+    assert.deepEqual(await load(conditionQueue), [1, 3, 20]);
   });
 
   it("photos to be read: not one that is being read, nor one whose picture is gone", async () => {
@@ -180,8 +179,8 @@ describe("what another worker could start (#3540)", () => {
     await prisma.aiPhotoRead.create({ data: { collectionId: one, createdAt: minutesAgo(30) } });
     assert.deepEqual(await load(photoReadQueue), [1, 6, 0]);
     assert.deepEqual(await line(photoReadQueue), { next: [["interactive", 6, 1]], putOff: [] });
-    await take(photoReadQueue, one, photoReadQueue.lane!.any);
-    assert.deepEqual(await load(photoReadQueue), [0, null, photoReadQueue.lane!.any]);
+    await take(photoReadQueue, one, 20);
+    assert.deepEqual(await load(photoReadQueue), [1, 6, 20]);
   });
 
   it("catalogue fills to be prepared: not one that is being prepared, nor one in a collection that has one in hand", async () => {
@@ -255,7 +254,7 @@ describe("what another worker could start (#3540)", () => {
     assert.equal((await sharedQueue(batchRoundQueue, { collectionId: { in: [one] } }).line(10))?.waiting, 0);
   });
 
-  it("work on pictures: what waits, within the collection's lane", async () => {
+  it("work on pictures: what waits, however much of the collection's is being done", async () => {
     const job = (collectionId: string, data: object) => ({ collectionId, kind: "photo", input: {}, ...data });
     await prisma.pictureJob.createMany({
       data: [
@@ -267,15 +266,14 @@ describe("what another worker could start (#3540)", () => {
         job(two, { createdAt: minutesAgo(1) }),
       ],
     });
-    const { any } = pictureJobQueue.lane!;
-    assert.deepEqual(await load(pictureJobQueue), [any + 1, 3, 0]);
+    assert.deepEqual(await load(pictureJobQueue), [4, 3, 0]);
     const next = [3, 1, 2, 1].map((minutes) => ["interactive", minutes, 1]);
     assert.deepEqual(await line(pictureJobQueue), { next, putOff: [] }, "a person's collections take turns");
-    await take(pictureJobQueue, one, any);
-    assert.deepEqual(await load(pictureJobQueue), [1, 1, any]);
+    await take(pictureJobQueue, one, 20);
+    assert.deepEqual(await load(pictureJobQueue), [4, 3, 20]);
   });
 
-  it("card scans: one of a collection, and not a back whose front is on its way", async () => {
+  it("card scans: all but a back whose front is on its way, and a card's second scan", async () => {
     const purchaseOf = async (id: string) =>
       (await createPurchase(user, id, { currency: "EUR", purchasedAt: "2026-12-01" })).id;
     const [ofOne, ofTwo] = [await purchaseOf(one), await purchaseOf(two)];
@@ -298,20 +296,37 @@ describe("what another worker could start (#3540)", () => {
     await scan(one, { status: "queued", queuedAt: minutesAgo(10) });
     await scan(one, { status: "queued", queuedAt: minutesAgo(9) });
     await scan(two, { status: "queued", queuedAt: minutesAgo(4) });
-    assert.deepEqual(await load(scanUploadQueue), [2, 10, 0]);
+    // Two backs of one card, the second to take the first one's place.
+    await scan(two, { side: "back", batchNo: 7, status: "queued", queuedAt: minutesAgo(3) });
+    await scan(two, { side: "back", batchNo: 7, status: "queued", queuedAt: minutesAgo(2) });
+    assert.deepEqual(await load(scanUploadQueue), [4, 10, 0]);
     assert.deepEqual(await line(scanUploadQueue), {
       next: [
         ["interactive", 10, 1],
         ["interactive", 4, 1],
         ["interactive", 9, 1],
+        ["interactive", 3, 1],
       ],
-      putOff: [["interactive", 20, 1, null]],
+      putOff: [
+        ["interactive", 20, 1, null],
+        ["interactive", 2, 1, null],
+      ],
     });
-    await take(scanUploadQueue, one, 1);
-    assert.deepEqual(await load(scanUploadQueue), [1, 4, 1], "one collection's long queue behind its scan in hand");
+    await take(scanUploadQueue, one, 5);
+    assert.deepEqual(await load(scanUploadQueue), [4, 10, 5], "however many are in hand");
     await prisma.scanUpload.update({ where: { id: front.id }, data: { status: "done" } });
-    await prisma.lease.deleteMany({ where: { name: { startsWith: `job/${scanUploadQueue.id}/${one}/` } } });
-    assert.deepEqual(await load(scanUploadQueue), [2, 20, 0]);
+    assert.deepEqual(await load(scanUploadQueue), [5, 20, 5]);
+  });
+
+  it("asks for more workers when one collection has more than one worker does at once (#3724)", async () => {
+    const wanted = async <T>(queue: SharedQueueSpec<T>) =>
+      workersWanted(await readQueueFigures([sharedQueue(queue, { collectionId: { in: [one] } }) as QueueWorker]));
+    await prisma.lease.deleteMany({ where: { name: { startsWith: `job/${suggestionQueue.id}/${one}/` } } });
+    await prisma.scanTileSuggestion.updateMany({ where: { collectionId: one }, data: { status: "queued", notBefore: null } });
+    assert.equal(await prisma.scanTileSuggestion.count({ where: { collectionId: one } }), 7);
+    assert.equal(await wanted(suggestionQueue), 2);
+    await take(suggestionQueue, one, 5);
+    assert.equal(await wanted(suggestionQueue), 3, "the tiles that are being read count too");
   });
 
   it("listing photos: offers and lot photos, but never two of one offer", async () => {

@@ -18,8 +18,17 @@ export type AiCallPurpose = "translate" | "message" | "lot" | "certificate" | "c
 
 export type AiCallResult<T> =
   | { ok: true; value: T; costMicroUsd: number }
-  /** `failure`: how the provider failed, when it did — busy (`unavailable`), the key refused, … */
-  | { ok: false; reason: AiBlockedReason | "failed"; message: string; failure?: AiFailureKind };
+  | FailedCall;
+
+export interface FailedCall {
+  ok: false;
+  reason: AiBlockedReason | "failed";
+  message: string;
+  /** How the provider failed, when it did — busy (`unavailable`), the key refused, … */
+  failure?: AiFailureKind;
+  /** When the provider said to come back, of a request too many. */
+  retryAt?: Date;
+}
 
 /** What the collector is told when the call never left. */
 export const AI_BLOCKED_TEXT: Record<AiBlockedReason, string> = {
@@ -51,7 +60,7 @@ export interface StructuredCallInput {
 /** One answered request, its stop reason checked and its cost on the ledger. */
 type SentCall =
   | { ok: true; response: Anthropic.Message; costMicroUsd: number }
-  | { ok: false; reason: AiBlockedReason | "failed"; message: string; failure?: AiFailureKind };
+  | FailedCall;
 
 /** Open access, send, write the ledger row and latch a refused key — what every call shares. */
 async function send(
@@ -72,7 +81,7 @@ async function send(
     });
   } catch (err) {
     const failure = await noteAiFailure(input.collectionId, err);
-    return { ok: false, reason: "failed", message: failure.message, failure: failure.kind };
+    return { ok: false, reason: "failed", message: failure.message, failure: failure.kind, retryAt: failure.retryAt };
   }
   const costMicroUsd = await recordAiUsage(input.collectionId, {
     purpose: input.purpose,

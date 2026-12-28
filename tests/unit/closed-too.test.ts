@@ -27,6 +27,7 @@ const REACHES_WHAT_IS_CLOSED: Record<string, string> = {
   "src/lib/oauth-server.ts": "tells a grant whose collections are gone from one whose collections are closed, and lets an app give up its own",
   "src/lib/platform/shared-queue.ts": "puts back a job that was being done when its collection was closed, and counts what is in hand",
   "src/lib/scan-upload-parts.ts": "asks which uploads there are, so as to delete the parts of none of them",
+  "src/lib/scan-uploads.ts": "its statement leaves the closed ones out by itself, with the view",
   "src/lib/shell/closing.ts": "closes and restores",
   "src/lib/shell/collection-setup.ts": "the address of a closed collection stays taken",
 };

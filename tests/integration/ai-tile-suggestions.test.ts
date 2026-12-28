@@ -625,6 +625,32 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
     if (next) await prisma.scanTileSuggestion.update({ where: { tileId: next.tileId }, data: { status: "queued" } });
   });
 
+  it("waits as long as the provider says when the key is asked too much, with all the collection's tiles (#3724)", async () => {
+    const ids = tileIds.slice(0, 3);
+    const before = await prisma.scanTileSuggestion.findMany({ where: { tileId: { in: ids } } });
+    await prisma.scanTileSuggestion.updateMany({ where: { tileId: { in: ids } }, data: { status: "queued", notBefore: null, attempts: 0 } });
+    stubProvider([
+      {
+        status: 429,
+        body: { type: "error", error: { type: "rate_limit_error", message: "Too many requests" } },
+        headers: { "retry-after-ms": "1", "retry-after": "40" },
+      },
+    ]);
+    const asked = Date.now();
+    await workNext();
+    assert.equal(sent.length, 3, "the client's own two tries first");
+    const rows = await prisma.scanTileSuggestion.findMany({ where: { tileId: { in: ids } } });
+    for (const row of rows) {
+      assert.deepEqual([row.status, row.attempts], ["queued", 0], "it is no try of the tile's");
+      const wait = row.notBefore!.getTime() - asked;
+      assert.ok(wait >= 40_000 && wait < 60_000, `until ${row.notBefore?.toISOString()}`);
+    }
+    assert.equal(await claimNextSuggestion(new Date(), collectionId), null, "no other is sent to be told the same");
+    for (const { tileId, status, notBefore, attempts } of before) {
+      await prisma.scanTileSuggestion.update({ where: { tileId }, data: { status, notBefore, attempts } });
+    }
+  });
+
   it("goes past a tile settled or set aside since it was queued", async () => {
     await discardTiles(userId, collectionId, [tileIds[2]]);
     await prisma.scanTileSuggestion.update({ where: { tileId: tileIds[1] }, data: { notBefore: null } });

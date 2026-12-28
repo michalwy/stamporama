@@ -245,16 +245,13 @@ const POLL_INTERVAL_MS = 3_000;
 /** Side by side: somebody stands with the stamp in hand, and a read is mostly waiting on the provider. */
 const CONCURRENCY = 4;
 
-/** The worker's queue (ADR-0018). A press wakes it, so the poll is only for a wake that was lost. As many
- *  at a time in one collection, in all processes together, as in one process: its key is never asked more
- *  at once. */
+/** The worker's queue (ADR-0018). A press wakes it, so the poll is only for a wake that was lost. */
 export const photoReadQueue: SharedQueueSpec<ClaimedPhotoRead> = {
   id: AI_PHOTO_WORKER,
   tag: "ai-photo-read",
   pollEveryMs: POLL_INTERVAL_MS,
   classes: ["interactive"],
   slots: { any: CONCURRENCY },
-  lane: { any: CONCURRENCY },
   async waiting(only) {
     const rows = await instanceTaskDb("background_work").aiPhotoRead.groupBy({
       by: ["collectionId"],

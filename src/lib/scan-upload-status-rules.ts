@@ -9,7 +9,7 @@
  * it is discarded. Preparing — joining the parts, decoding
  * a ~140 Mpx card and writing the `view` — used to run inside the request that finished the upload,
  * and a large card outlived the proxy in front of the app (Cloudflare's 524 at about 100 s). It runs
- * in the background now, one scan at a time, and the page reads this state instead of waiting.
+ * in the background now, and the page reads this state instead of waiting.
  */
 
 export const SCAN_UPLOAD_STATUSES = [
@@ -216,9 +216,9 @@ export function duplicateOfText(d: ScanDuplicateOf | null | undefined, uploadedO
 }
 
 /**
- * How many scans are before each waiting one in its collection's queue: the one being prepared, then
+ * How many scans are before each waiting one in its collection's queue: those being prepared, then
  * every scan that joined the queue earlier. The collection's and not the order's, because a collection's
- * scans are prepared one after another; and not the installation's, because another person's are not
+ * scans are taken in one line; and not the installation's, because another person's are not
  * before it (#3535): people take turns, and with several workers they do not wait for each other.
  */
 export function queueAhead(
