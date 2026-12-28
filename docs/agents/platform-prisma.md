@@ -193,6 +193,8 @@ an archived collection, one that is to be deleted, and a deleted account with it
 - **Where a request comes in with something other than a slug**, a token or a link, wrap the first read in
   `unlessClosed(…)` and answer its `null` as you answer an unknown one. A job lets the error through:
   `sharedQueue` puts the job back, to wait for a restore.
+- **A pass over many collections goes through them with `forEachNotClosed(rows, work)`** (#3716): one that is
+  closed after the list was read is gone past, and does not end the pass for the rest.
 - **`CLOSED_TOO` is for deleting, restoring and bookkeeping**, never for showing a collection or working on
   it. A file that uses it goes on the list in `tests/unit/closed-too.test.ts`, with the reason.
 - **A statement by hand across collections needs `CLOSED_TOO`** (the type offers `$queryRaw` with nothing

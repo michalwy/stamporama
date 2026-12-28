@@ -2,7 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
-import { collectionDb, credentialDb, instanceTaskDb, isOpen } from "./db-handles";
+import { collectionDb, credentialDb, forEachNotClosed, instanceTaskDb, isOpen } from "./db-handles";
 import {
   shareLinkStatus,
   shareLinkVisitCutoff,
@@ -205,11 +205,11 @@ export async function sweepShareLinkVisits(now: Date = new Date()): Promise<{ vi
   const cutoff = shareLinkVisitCutoff(now);
   const collections = await instanceTaskDb("background_work").collection.findMany({ select: { id: true } });
   const swept = { visits: 0, links: 0 };
-  for (const { id } of collections) {
+  await forEachNotClosed(collections, async ({ id }) => {
     const { visits, links } = await sweepCollection(id, cutoff);
     swept.visits += visits;
     swept.links += links;
-  }
+  });
   return swept;
 }
 

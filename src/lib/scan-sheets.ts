@@ -4,7 +4,7 @@ import { readFile, stat } from "node:fs/promises";
 import type { Prisma } from "@/generated/prisma/client";
 import { ownedCollection } from "./collection-owner";
 import type { DbTransaction } from "./db";
-import { collectionDb, instanceTaskDb } from "./db-handles";
+import { collectionDb, forEachNotClosed, instanceTaskDb } from "./db-handles";
 import { COPY_CONDITION_WHERE } from "./condition-price-only";
 import { currentReads, isConditionTrait, storedConditionReads, tilePictures } from "./condition-traits";
 import type { MarkCheckSettings, TileConditionCheck, TileMarkCheck } from "./tile-mark-check";
@@ -2880,9 +2880,9 @@ export async function purgeFinishedScanSheets(
     select: { id: true, scanSheetTtlDays: true },
   });
 
-  for (const collection of collections) {
+  await forEachNotClosed(collections, async (collection) => {
     const cutoff = scanSheetCutoff(now, resolveScanSheetTtlMs(collection.scanSheetTtlDays));
-    if (!cutoff) continue;
+    if (!cutoff) return;
 
     const sheets = await collectionDb(collection.id).scanSheet.findMany({
       where: {
@@ -2912,7 +2912,7 @@ export async function purgeFinishedScanSheets(
       result.sheets += 1;
       result.bytes += sheet.sizeBytes + (sheet.piecesBytes ?? 0);
     }
-  }
+  });
 
   return result;
 }

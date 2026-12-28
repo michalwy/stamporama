@@ -412,6 +412,47 @@ describe("the code that says whom it acts for", () => {
     await assert.rejects(mail.getMailSettings(own.userId, theirs), /not found/);
   });
 
+  it("goes past a collection that is closed while a pass over all of them is under way (#3716)", async (t) => {
+    const prisma = (await import("../../src/lib/db")).clientAt(database.url);
+    t.after(() => prisma.$disconnect());
+    const pair = ["passed-one", "passed-two"];
+    for (const id of pair) {
+      await prisma.collection.create({ data: { id, slug: id, name: id, baseCurrency: "EUR", ownerId: own.userId } });
+      const upload = { collectionId: id, storageBackend: "filesystem", mime: "image/png", width: 1, height: 1, sizeBytes: 1 };
+      await prisma.photoUpload.create({ data: { ...upload, storageKey: `staging/${id}`, createdAt: new Date(0) } });
+    }
+    const left = async () => (await prisma.photoUpload.findMany({ where: { collectionId: { in: pair } } })).map((row) => row.collectionId);
+
+    const { getStorage } = await import("../../src/lib/storage");
+    const { gcStaleUploads } = await import("../../src/lib/photos");
+    // The pass has its list by the time it deletes a file, so whichever of the two comes second is closed by then.
+    let second: string | undefined;
+    t.mock.method(getStorage("filesystem"), "delete", async (key: string) => {
+      const first = pair.find((id) => key.includes(id));
+      if (!first || second) return;
+      second = pair.find((id) => id !== first)!;
+      await prisma.collection.update({ where: { id: second }, data: { archivedAt: new Date() } });
+    });
+    await gcStaleUploads();
+    assert.ok(second);
+    assert.deepEqual(await left(), [second], "nobody acts for the closed one");
+
+    const seen: string[] = [];
+    await handles.forEachNotClosed([mine, second, theirs], async (id) => {
+      await handles.collectionDb(id).collection.findUniqueOrThrow({ where: { id } });
+      seen.push(id);
+    });
+    assert.deepEqual(seen, [mine, theirs]);
+    await assert.rejects(
+      handles.forEachNotClosed([mine, theirs], async (id) => {
+        throw new Error(`Not ${id}`);
+      }),
+      new RegExp(`Not ${mine}`),
+      "any other error ends it"
+    );
+    await prisma.collection.deleteMany({ where: { id: { in: pair } } });
+  });
+
   // The lists, the search and the overview act for their collection too, but ask modules that still
   // wait for the rest, and those say nothing yet: each is tried here once its module has been moved.
   it("finds what a short number names", async () => {

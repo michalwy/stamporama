@@ -1,7 +1,7 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import type { DbTransaction } from "./db";
-import { collectionDb, instanceTaskDb } from "./db-handles";
+import { collectionDb, forEachNotClosed, instanceTaskDb } from "./db-handles";
 import {
   assertCollectionOwner,
   discardStagedUploads,
@@ -144,9 +144,9 @@ export async function sweepPictureJobs(now: number = Date.now()): Promise<number
   const old = { status: { in: ["done", "failed"] }, finishedAt: { lt: new Date(now - uploadTtlMs()) } };
   const collections = await instanceTaskDb("background_work").pictureJob.groupBy({ by: ["collectionId"], where: old });
   let swept = 0;
-  for (const { collectionId } of collections) {
+  await forEachNotClosed(collections, async ({ collectionId }) => {
     swept += (await collectionDb(collectionId).pictureJob.deleteMany({ where: { collectionId, ...old } })).count;
-  }
+  });
   return swept;
 }
 

@@ -1,5 +1,5 @@
 import "server-only";
-import { collectionDb, instanceTaskDb } from "./db-handles";
+import { collectionDb, forEachNotClosed, instanceTaskDb } from "./db-handles";
 import { pieceCopyOf, valuateItemRows, valueModifierOf, type ValuationRow } from "./item-valuation";
 import { getCollectionBaseCurrency, safeRateMap } from "./pricing";
 import { convertRecordedValue } from "./piece-value-conversion-rules";
@@ -28,7 +28,7 @@ export async function convertRecordedPieceValues(): Promise<PieceValueConversion
   const collections = await instanceTaskDb("background_work").collection.findMany({
     select: { id: true },
   });
-  for (const { id } of collections) await convertCollection(id, result);
+  await forEachNotClosed(collections, ({ id }) => convertCollection(id, result));
   return result;
 }
 

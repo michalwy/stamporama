@@ -4,7 +4,7 @@ import { Readable } from "node:stream";
 import { buffer } from "node:stream/consumers";
 import { ownedCollection } from "./collection-owner";
 import type { DbTransaction } from "./db";
-import { collectionDb, instanceTaskDb } from "./db-handles";
+import { collectionDb, forEachNotClosed, instanceTaskDb } from "./db-handles";
 import type { Prisma } from "@/generated/prisma/client";
 import {
   getActiveStorage,
@@ -1457,7 +1457,7 @@ export async function gcStaleUploads(now: number = Date.now()): Promise<number> 
     select: { id: true },
   });
   let swept = 0;
-  for (const { id: collectionId } of collections) {
+  await forEachNotClosed(collections, async ({ id: collectionId }) => {
     const stale = await collectionDb(collectionId).photoUpload.findMany({
       where: { collectionId, createdAt: { lt: cutoff } },
       select: { id: true },
@@ -1466,6 +1466,6 @@ export async function gcStaleUploads(now: number = Date.now()): Promise<number> 
       collectionId,
       stale.map((u) => u.id)
     );
-  }
+  });
   return swept;
 }

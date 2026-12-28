@@ -1,6 +1,6 @@
 import "server-only";
 import type { DbTransaction } from "../db";
-import { collectionDb, instanceTaskDb } from "../db-handles";
+import { collectionDb, forEachNotClosed, instanceTaskDb } from "../db-handles";
 import { makeOfferLabeller, type OfferLabeller } from "../offer-labels";
 import { allocateEntityNumber } from "../platform/entity-numbers";
 import { OFFER_SETS_ORDER_BY, OFFER_SETS_SELECT } from "./set-rows";
@@ -86,7 +86,9 @@ export async function syncFollowingPostTitles(
 export async function syncEveryFollowingPostTitle(): Promise<number> {
   const collections = await instanceTaskDb("background_work").collection.findMany({ select: { id: true } });
   let changed = 0;
-  for (const { id } of collections) changed += await syncFollowingPostTitles(id);
+  await forEachNotClosed(collections, async ({ id }) => {
+    changed += await syncFollowingPostTitles(id);
+  });
   return changed;
 }
 

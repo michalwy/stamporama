@@ -1,7 +1,7 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import type { DbTransaction } from "./db";
-import { collectionDb, instanceTaskDb } from "./db-handles";
+import { collectionDb, forEachNotClosed, instanceTaskDb } from "./db-handles";
 import { PRIORITY_OF } from "./platform/job-classes";
 import type { Asked, Narrowing } from "./platform/shared-queue";
 import type { Waiting } from "./platform/turns";
@@ -1102,7 +1102,7 @@ export async function gcStaleScanUploads(
     where: { updatedAt: { lt: cutoff }, status: "interrupted", storageBackend: { not: null } },
     select: { ...PARTS_PLACE, collectionId: true },
   });
-  for (const upload of interrupted) await dropInterruptedParts(upload.collectionId, upload);
+  await forEachNotClosed(interrupted, (upload) => dropInterruptedParts(upload.collectionId, upload));
   await removeLeftoverDirectories(cutoff);
 
   // A done row's parts went when its sheet was made, so it frees a row and no bytes.
