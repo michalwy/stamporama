@@ -10,7 +10,9 @@ import { baseBtn } from "@/app/button-style";
 import { Icon } from "@/app/icons";
 import { CONVERSATION_ATTACHMENT_ACCEPT, formatAttachmentSize } from "@/lib/conversation-attachment-rules";
 import type { SaleAttachmentData } from "@/lib/sale-attachments";
-import { saleAttachmentUrl, uploadSaleAttachments } from "../sale-attachment-upload";
+import { UploadsProgress } from "../../shared/uploads-progress";
+import { firstError, useUploads } from "../../shared/use-uploads";
+import { saleAttachmentUpload, saleAttachmentUrl } from "../sale-attachment-upload";
 
 // A sale's own files (#2198): photos of the packed parcel and its contents, the posting receipt, a
 // tracking slip — what settles a dispute about a lost or damaged parcel. Built like a purchase's
@@ -54,19 +56,16 @@ export function SaleAttachmentsCard({
   const router = useRouter();
   const [viewing, setViewing] = useState<number | null>(null);
   const [removing, setRemoving] = useState<SaleAttachmentData | null>(null);
-  const [uploading, setUploading] = useState(0);
+  const uploads = useUploads();
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const busy = isPending || uploading > 0;
+  const busy = isPending || uploads.view !== null;
   const pictures = attachments.filter((file) => file.kind === "image");
 
   async function addFiles(files: File[]) {
     setUploadError(null);
-    setUploading(files.length);
-    const { added, error: refused } = await uploadSaleAttachments(collectionId, saleId, files, () =>
-      setUploading((n) => n - 1)
-    );
-    if (refused) setUploadError(refused);
-    if (added > 0) router.refresh();
+    const results = await uploads.send(files, saleAttachmentUpload(collectionId, saleId));
+    setUploadError(firstError(results));
+    if (results.some((result) => "value" in result)) router.refresh();
   }
 
   return (
@@ -84,7 +83,7 @@ export function SaleAttachmentsCard({
         }}
       />
 
-      {(attachments.length > 0 || uploading > 0 || uploadError) && (
+      {(attachments.length > 0 || uploads.view || uploadError) && (
         <section
           style={{
             border: "1px solid var(--color-border)",
@@ -104,9 +103,6 @@ export function SaleAttachmentsCard({
             <Icon name="attachment" />
             <span style={{ fontWeight: 600, color: "var(--color-text-primary)" }}>Attachments</span>
             {attachments.length > 0 && <span style={CHIP}>{attachments.length}</span>}
-            {uploading > 0 && (
-              <span style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)" }}>Uploading…</span>
-            )}
             <span style={{ flex: 1 }} />
             <button
               type="button"
@@ -118,6 +114,7 @@ export function SaleAttachmentsCard({
             </button>
           </div>
 
+          <UploadsProgress uploads={uploads.view} style={{ padding: "0.75rem 1.25rem 0" }} />
           {uploadError && (
             <p role="alert" style={{ margin: 0, padding: "0.5rem 1.25rem 0", fontSize: "0.8125rem", color: "var(--color-error)" }}>
               {uploadError}

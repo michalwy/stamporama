@@ -72,13 +72,14 @@ function toData(row: Row): SaleAttachmentData {
 
 /**
  * Add files to a sale in a collection the caller owns, all or none. Answers the new attachments in
- * the order given.
+ * the order given. `addedAt` is for files sent beside others (`attachmentChosenAt`); now, without it.
  */
 export async function addSaleAttachments(
   ownerId: string,
   collectionId: string,
   saleId: string,
-  inputs: readonly ConversationAttachmentInput[]
+  inputs: readonly ConversationAttachmentInput[],
+  addedAt: Date | null = null
 ): Promise<SaleAttachmentData[]> {
   if (inputs.length === 0) return [];
   const sale = await collectionDb(collectionId).sale.findFirst({
@@ -122,6 +123,7 @@ export async function addSaleAttachments(
         thumbKey,
         widthPx: file.widthPx,
         heightPx: file.heightPx,
+        ...(addedAt && { createdAt: new Date(addedAt.getTime() + rows.length) }),
       });
     }
     const created = await collectionDb(collectionId).$transaction(async (tx) => {

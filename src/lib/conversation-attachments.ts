@@ -166,13 +166,15 @@ function attachmentPrefix(collectionId: string): string {
 
 /**
  * Attach files to an entry in a collection the caller owns, all or none. Answers the new
- * attachments in the order given.
+ * attachments in the order given. `addedAt` is for files sent beside others (`attachmentChosenAt`); now, without
+ * it.
  */
 export async function addConversationAttachments(
   ownerId: string,
   collectionId: string,
   entryId: string,
-  inputs: readonly ConversationAttachmentInput[]
+  inputs: readonly ConversationAttachmentInput[],
+  addedAt: Date | null = null
 ): Promise<ConversationAttachmentData[]> {
   if (inputs.length === 0) return [];
   const entry = await collectionDb(collectionId).conversationEntry.findFirst({
@@ -212,9 +214,16 @@ export async function addConversationAttachments(
         thumbKey,
         widthPx: file.widthPx,
         heightPx: file.heightPx,
+        ...(addedAt && { createdAt: new Date(addedAt.getTime() + rows.length) }),
       });
     }
     const created = await collectionDb(collectionId).$transaction(async (tx) => {
+      // Counted again with the entry held: files sent side by side (#3725) all pass the count above.
+      await tx.$queryRaw`SELECT "id" FROM "conversation_entry" WHERE "id" = ${entryId} FOR UPDATE`;
+      const held = await tx.conversationAttachment.count({ where: { collectionId, entryId } });
+      if (held + rows.length > MAX_ATTACHMENTS_PER_ENTRY) {
+        throw new ConversationAttachmentError(tooManyAttachmentsMessage(held, rows.length));
+      }
       const added = [];
       for (const data of rows) added.push(await tx.conversationAttachment.create({ data, select: ATTACHMENT_SELECT }));
       return added;

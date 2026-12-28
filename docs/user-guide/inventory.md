@@ -2595,8 +2595,8 @@ copy and stamp rows, the read-only photo strip, an offer's photos and its attach
 listing workspace, and the scan tiles of a purchase. Clicking still opens the full-size lightbox;
 the preview is for a quick look without leaving the list.
 
-Photos upload **as soon as you drop them** — each thumbnail shows its own upload progress bar,
-and an overall bar beside the **Photos** heading tracks all in-flight uploads together — but nothing is
+Photos upload **as soon as you drop them**, three at a time — each thumbnail shows its own progress
+bar, speed and time left, and beside the **Photos** heading are those of all of them together — but nothing is
 attached to the copy until you **Save** the dialog. The Save button waits while an upload is
 still in progress. If you **Cancel** or close the dialog instead, the
 staged uploads are discarded and never attached.

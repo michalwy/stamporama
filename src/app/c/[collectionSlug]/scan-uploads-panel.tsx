@@ -22,6 +22,7 @@ import {
   useUploadRound,
   type QueuedScan,
 } from "./shared/scan-upload-queue";
+import { transferText } from "./shared/upload-progress";
 import { usePersistedFlag } from "./shared/use-persisted-flag";
 
 /**
@@ -40,6 +41,9 @@ import { usePersistedFlag } from "./shared/use-persisted-flag";
  * (#3626, `scanPanelOrder`): uploading and being prepared, then failed and refused, then waiting to
  * upload, then uploaded and waiting to be prepared. Within a group server rows come first: they are
  * older, and a sent file joins their queue behind them.
+ *
+ * **Speed and time left** (#3725) stand on each file being sent and, under the heading, for all of them
+ * together; the latter not where the panel is open on a single file, which would say it twice.
  *
  * **What leaves it.** A scan ready to cut is a batch card in the Card scans section, and the editor
  * opens on it there as before; a scan that could not be prepared, or that a closed page never sent,
@@ -123,9 +127,9 @@ export function ScanUploadsPanel({
 
   if (!shown) return null;
 
-  const uploading = queued.find((q) => q.state === "uploading");
+  const uploading = queued.some((q) => q.state === "uploading");
   const summary = scanProgressSummary({
-    uploading: uploading ? { position: round.sent + 1, of: Math.max(round.total, round.sent + 1) } : null,
+    uploading: uploading ? { done: round.sent, of: round.files } : null,
     waiting: queued.filter((q) => q.state === "opening" || q.state === "waiting").length,
     notUploaded: queued.filter((q) => q.state === "failed" || q.state === "refused").length,
     preparing: preparing.length,
@@ -177,9 +181,12 @@ export function ScanUploadsPanel({
         <strong style={{ flex: 1, minWidth: 0 }}>{summary}</strong>
         <Icon name={folded ? "expand" : "collapse"} size="sm" />
       </button>
-      {folded && uploading && (
-        <div style={{ padding: "0 0.75rem 0.5rem" }}>
-          <ProgressBar fraction={uploading.fraction} />
+      {uploading && (folded || round.files > 1) && (
+        <div style={{ display: "flex", flexDirection: "column", gap: "0.375rem", padding: "0 0.75rem 0.625rem" }}>
+          <span style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)", fontVariantNumeric: "tabular-nums" }}>
+            {transferText(round)}
+          </span>
+          <ProgressBar fraction={round.fraction} />
         </div>
       )}
       {!folded && (
@@ -239,7 +246,7 @@ function queuedScanText(scan: QueuedScan): string {
     case "waiting":
       return "Waiting to upload";
     case "uploading":
-      return `Uploading… ${Math.round(scan.fraction * 100)}%`;
+      return scan.transfer ? `Uploading… ${transferText(scan.transfer)}` : "Uploading…";
     case "failed":
       return "Upload failed";
     case "refused":
@@ -249,7 +256,7 @@ function queuedScanText(scan: QueuedScan): string {
 
 /**
  * A file this tab is sending (#1568), before its bytes are all in: waiting its turn, going up with
- * the share the server has acknowledged (#590), failed part-way — with the reason and a retry that
+ * its share, its speed and the time left (#3725), failed part-way — with the reason and a retry that
  * resumes from what the server holds — or refused outright, with the reason and nothing to retry,
  * since the same file would be refused again.
  */
@@ -264,7 +271,7 @@ function QueuedRow({ scan, href }: { scan: QueuedScan; href: string }) {
       stage={queuedScanText(scan)}
       failed={failed}
       error={failed ? scan.error : null}
-      bar={scan.state === "uploading" ? <ProgressBar fraction={scan.fraction} /> : null}
+      bar={scan.transfer && <ProgressBar fraction={scan.transfer.fraction} />}
       actions={
         <>
           {scan.state === "failed" && (

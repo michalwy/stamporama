@@ -21,6 +21,8 @@ import { phoneGoalRowMark } from "@/lib/phone-goal-view";
 import { phoneSearchHit, phoneSearchMiss } from "@/lib/phone-search-view";
 import { THUMB_OBJECT_FIT } from "@/app/photo-viewer";
 import { stagePhoto } from "@/app/c/[collectionSlug]/shared/stage-photo";
+import { UploadsProgress } from "@/app/c/[collectionSlug]/shared/uploads-progress";
+import { useUploads } from "@/app/c/[collectionSlug]/shared/use-uploads";
 import { PhoneCameraButton } from "../phone-camera-button";
 
 /**
@@ -73,7 +75,8 @@ export function PhonePurchaseForm({
   const [searchText, setSearchText] = useState("");
   const [query, setQuery] = useState("");
   const [photos, setPhotos] = useState<TakenPhoto[]>([]);
-  const [uploading, setUploading] = useState(0);
+  const uploads = useUploads();
+  const uploading = uploads.view !== null;
   const [photoError, setPhotoError] = useState<string | null>(null);
 
   const search = useQuery<CollectionSearchResult>({
@@ -105,20 +108,14 @@ export function PhonePurchaseForm({
 
   async function takePhoto(file: File) {
     setPhotoError(null);
-    setUploading((n) => n + 1);
-    try {
-      const staged = await stagePhoto(collectionId, file);
-      setPhotos((all) => [...all, { uploadId: staged.id, previewUrl: URL.createObjectURL(file) }]);
-    } catch (err) {
-      setPhotoError(err instanceof Error ? err.message : "The photo could not be uploaded.");
-    } finally {
-      setUploading((n) => n - 1);
-    }
+    const [result] = await uploads.send([file], (f, onProgress) => stagePhoto(collectionId, f, onProgress));
+    if ("error" in result) setPhotoError(result.error);
+    else setPhotos((all) => [...all, { uploadId: result.value.id, previewUrl: URL.createObjectURL(file) }]);
   }
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (uploading > 0) return;
+    if (uploading) return;
     setError(null);
     const formData = new FormData(e.currentTarget);
     for (const s of picked) formData.append("stampId", s.stampId);
@@ -315,7 +312,7 @@ export function PhonePurchaseForm({
             ))}
           </div>
         )}
-        {uploading > 0 && <p style={NOTE}>Uploading {uploading === 1 ? "the photo" : `${uploading} photos`}…</p>}
+        <UploadsProgress uploads={uploads.view} />
         {photoError && <p style={ERROR}>{photoError}</p>}
         <PhoneCameraButton
           label={photos.length > 0 ? "Take another photo" : "Take a photo"}
@@ -330,8 +327,8 @@ export function PhonePurchaseForm({
         </p>
       )}
 
-      <button type="submit" disabled={isPending || uploading > 0} style={PRIMARY}>
-        {isPending ? "Saving…" : uploading > 0 ? "Uploading the photos…" : "Start the purchase"}
+      <button type="submit" disabled={isPending || uploading} style={PRIMARY}>
+        {isPending ? "Saving…" : uploading ? "Uploading the photos…" : "Start the purchase"}
       </button>
       <p style={NOTE}>
         The lots, the copies and the cost split are done at the desk, where it is marked to complete.

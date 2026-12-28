@@ -996,7 +996,8 @@ attachments** to put images of your own into the plan. There are two places to p
   to show single details on their own — a perforation, a flaw, a cancel. Each gets the same label as
   that copy's tile in a collage, so a buyer quoting the label still lands on the right stamp. Pick as
   many as you like in one go; a ✓ marks each selected photo.
-- **Upload images** — drop in any pictures, several at once if you like. They belong to the offer,
+- **Upload images** — drop in any pictures, several at once if you like; three upload at a time, with
+  their speed and the time left. They belong to the offer,
   not to a copy, so the parts of the label template that read inventory data come out empty; any
   plain text you wrote into the template still shows. Nothing goes up unlabelled either way: an
   attachment is rendered like every other image, with the same strip below it.

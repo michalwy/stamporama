@@ -133,6 +133,17 @@ describe("a sale's own files (#2198)", () => {
   });
 
   describe("in the domain", () => {
+    it("lists files sent side by side in the order they were chosen (#3725)", async () => {
+      const saleId = await newSale();
+      const chosen = Date.now() - 1_000;
+      // The first chosen is the last to arrive.
+      for (const i of [2, 1, 0]) {
+        await addSaleAttachments(userId, collectionId, saleId, [{ name: `${i}.pdf`, bytes: PDF }], new Date(chosen + i));
+      }
+      const listed = await listSaleAttachments(userId, collectionId, saleId);
+      assert.deepEqual(listed?.map((file) => file.fileName), ["0.pdf", "1.pdf", "2.pdf"]);
+    });
+
     it("keeps a picture with its thumbnail and a PDF as it came, oldest first", async () => {
       const saleId = await newSale();
       const jpeg = await picture(200);

@@ -17,6 +17,8 @@ import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { Icon } from "@/app/icons";
 import { ThumbPreview, THUMB_OBJECT_FIT } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
 import { stagePhoto } from "@/app/c/[collectionSlug]/shared/stage-photo";
+import { UploadsProgress } from "@/app/c/[collectionSlug]/shared/uploads-progress";
+import { firstError, useUploads } from "@/app/c/[collectionSlug]/shared/use-uploads";
 import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
 import { formControl } from "@/app/control-style";
 
@@ -80,6 +82,8 @@ interface Staged {
   width: number;
   height: number;
   sizeBytes: number;
+  /** Its place among all that were chosen: several arrive at once, in any order (#3725). */
+  order: number;
   /** Local object URL, so the preview needs no round trip. */
   previewUrl: string;
 }
@@ -142,7 +146,10 @@ export function AddAttachmentDialog({
   // Copy photos picked, keyed by photo id, so the same copy's front and back are independent.
   const [picked, setPicked] = useState<Map<string, PickedCopyPhoto>>(new Map());
   const [staged, setStaged] = useState<Staged[]>([]);
-  const [uploading, setUploading] = useState(0);
+  const uploads = useUploads();
+  const uploading = uploads.view !== null;
+  /** How many were chosen so far, for the place of the next. */
+  const chosen = useRef(0);
   const [uploadError, setUploadError] = useState<string | undefined>();
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -156,24 +163,21 @@ export function AddAttachmentDialog({
       return next;
     });
 
-  async function uploadOne(file: File) {
-    const photo = await stagePhoto(collectionId, file);
-    setStaged((prev) => [...prev, { ...photo, previewUrl: URL.createObjectURL(file) }]);
-  }
-
   async function uploadFiles(files: FileList | File[]) {
     setUploadError(undefined);
     const images = [...files].filter((f) => f.type.startsWith("image/"));
-    setUploading((n) => n + images.length);
-    for (const file of images) {
-      try {
-        await uploadOne(file);
-      } catch (err) {
-        setUploadError(err instanceof Error ? err.message : "Failed to upload the image.");
-      } finally {
-        setUploading((n) => n - 1);
-      }
-    }
+    const before = chosen.current;
+    chosen.current += images.length;
+    const results = await uploads.send(images, (file, onProgress) => stagePhoto(collectionId, file, onProgress), {
+      // Shown as each arrives, in the order they were chosen: it is the order they are attached in.
+      onEach: (result, i) => {
+        if (!("value" in result)) return;
+        const added = { ...result.value, previewUrl: URL.createObjectURL(result.file), order: before + i };
+        setStaged((prev) => [...prev, added].sort((a, b) => a.order - b.order));
+      },
+    });
+    const failed = firstError(results);
+    if (failed) setUploadError(failed);
   }
 
   // The tiles a collage would be built from, in layout order: the copy photos in the order they were
@@ -185,7 +189,7 @@ export function AddAttachmentDialog({
   ];
   // Separate attachments stay per tab, as they have always been; a collage is the whole selection.
   const count = asCollage ? collageTiles.length : tab === "copy" ? picked.size : staged.length;
-  const canAttach = count > 0 && uploading === 0;
+  const canAttach = count > 0 && !uploading;
   const rows = Math.ceil(collageTiles.length / columns);
 
   function attach() {
@@ -567,7 +571,7 @@ export function AddAttachmentDialog({
                 </div>
               ))}
               {staged.length === 0 && (
-                <span style={NOTE}>{uploading > 0 ? "Uploading…" : "Drop images here"}</span>
+                <span style={NOTE}>{uploading ? "Uploading…" : "Drop images here"}</span>
               )}
               <input
                 ref={fileInput}
@@ -582,11 +586,11 @@ export function AddAttachmentDialog({
               />
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-              <DialogSecondaryButton onClick={() => fileInput.current?.click()} disabled={uploading > 0}>
+              <DialogSecondaryButton onClick={() => fileInput.current?.click()} disabled={uploading}>
                 Choose files
               </DialogSecondaryButton>
-              {uploading > 0 && <span style={{ ...NOTE, fontSize: "0.75rem" }}>Uploading {uploading}…</span>}
             </div>
+            <UploadsProgress uploads={uploads.view} style={{ maxWidth: "32rem" }} />
             {uploadError && <DialogError>{uploadError}</DialogError>}
           </div>
         )}

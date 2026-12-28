@@ -12,10 +12,12 @@ import {
   sendSheet,
   type OpenedSheetUpload,
 } from "./upload-sheet-chunks";
+import { FILES_AT_ONCE } from "./upload-limits";
+import { UploadProgress, type Transfer, type WholeTransfer } from "./upload-progress";
 
 /**
- * The card scans this tab is sending (#1568) — several files chosen at once, sent **one after
- * another** at their own pace while the collector does something else.
+ * The card scans this tab is sending (#1568) — several files chosen at once, sent **a few at a
+ * time** (#3725) at their own pace while the collector does something else.
  *
  * **A module, not a component's state.** The Card scans section that started a batch is unmounted
  * the moment the collector moves to another screen, and a queue held there would stop with it — or
@@ -24,14 +26,14 @@ import {
  * back whenever it is drawn again. Nothing about it is the collection's, so it sits beside no
  * provider and needs none.
  *
- * **One file at a time, in the order chosen**, a few of its parts at once (#3579). Each joins the server's preparation queue (#1567) the
- * moment its last piece arrives, so preparing the first overlaps sending the next, and the cards are
- * numbered in the order the files were picked. Sending them side by side would only split one
- * connection between them and finish all of them later.
+ * **{@link FILES_AT_ONCE} files at a time, begun in the order chosen**, each a few parts at once (#3579), all
+ * on the connections one page may take (`upload-limits.ts`). Each joins the server's preparation queue
+ * (#1567) the moment its last piece arrives, so preparing the first overlaps sending the others.
  *
- * **Every file is opened as it is chosen**, before any is sent: a file the app will not take is
- * refused on its own while the others go ahead, and the server knows the whole batch from the start
- * — which is what lets it report the files a closed tab never sent. As the tab closes it says so
+ * **Every file is opened as it is chosen, one after another in the order chosen**, and that is the order
+ * the cards are numbered in, whichever file arrives first (#3724): never open them side by side. It also has
+ * a file the app will not take refused on its own while the others go ahead, and the server know the whole
+ * batch from the start — which is what lets it report the files a closed tab never sent. As the tab closes it says so
  * (`pagehide`, a beacon) and the browser asks first while anything is unsent (`beforeunload`); for a
  * tab that could not say so, the files it holds are kept alive once a minute and the server takes
  * silence for closure (`SCAN_UPLOAD_STALL_MS`).
@@ -47,7 +49,7 @@ import {
 export type QueuedScanState =
   /** Being described to the server, which may still refuse it. */
   | "opening"
-  /** Accepted, waiting for the files before it to be sent. */
+  /** Accepted, waiting for its turn to be sent. */
   | "waiting"
   /** Its pieces are going up now. */
   | "uploading"
@@ -70,12 +72,12 @@ export interface QueuedScan {
   /** A back sent with its front (#2163): the front's upload, once the front is opened. */
   frontUploadId: string | null;
   state: QueuedScanState;
-  /** Pieces acknowledged over pieces expected, while uploading (and where a failure stopped). */
-  fraction: number;
+  /** How far it has got, how fast and how long still (#3725), while uploading; null otherwise. */
+  transfer: Transfer | null;
   error: string | null;
 }
 
-interface Entry extends QueuedScan {
+interface Entry extends Omit<QueuedScan, "transfer"> {
   /** A back sent with its front (#2163): the front's entry, whose upload it names when opened. */
   frontKey: string | null;
   file: File;
@@ -93,20 +95,20 @@ export interface SentScan {
 
 let entries: readonly Entry[] = [];
 /**
- * The files of the current round of sending — counted from the moment a file is added to a queue
- * with nothing left to send, until nothing is again — and how many of them have been sent. What
- * *Uploading 3 of 12* counts. A file that fails or is refused leaves the round; tried again, it
- * rejoins it.
+ * How far the files on their way are, each and together, over the current round of sending: from the
+ * moment a file is added to a queue with nothing left to send, until nothing is again. What *2 of 12 done*
+ * counts. A file that fails or is refused leaves the round; tried again, it rejoins it.
  */
-export interface UploadRound {
-  sent: number;
-  total: number;
-}
-let round: UploadRound = { sent: 0, total: 0 };
+const progress = new UploadProgress(() => {
+  // A new list, or nobody who reads it would look again.
+  entries = [...entries];
+  emit();
+});
 /** The file each sent upload was, so a scan the server is preparing is still named by its file. */
 const sentFileNames = new Map<string, string>();
 let nextKey = 0;
-let pumping = false;
+/** Files are opened one after another, those of the next batch after those of this one. */
+let opening: Promise<void> = Promise.resolve();
 const listeners = new Set<() => void>();
 const sentListeners = new Set<(sent: SentScan) => void>();
 
@@ -119,18 +121,9 @@ function patch(key: string, change: Partial<Entry>) {
   emit();
 }
 
-/** Still to be sent, or being sent: the files of the current round not yet in. */
-function toSend(): Entry[] {
-  return entries.filter((e) => e.state === "opening" || e.state === "waiting" || e.state === "uploading");
-}
-
-/** Count files into the round — a new one if nothing was still to be sent. */
-function joinRound(count: number) {
-  round = toSend().length === 0 ? { sent: 0, total: count } : { ...round, total: round.total + count };
-}
-
-function leaveRound() {
-  round = { ...round, total: Math.max(round.sent, round.total - 1) };
+/** Count files into the round of sending — a new one if nothing was still to be sent. */
+function joinRound(added: readonly Entry[]) {
+  progress.add(added.map(({ key, file }) => ({ key, bytes: file.size })));
 }
 
 function remove(key: string) {
@@ -168,7 +161,6 @@ function entryOf(
     ...fields,
     frontUploadId: null,
     state: "opening",
-    fraction: 0,
     error: null,
     file,
     scanningProfileId: target.scanningProfileId,
@@ -247,11 +239,10 @@ export function enqueueCardPairs(input: {
 
 function addEntries(added: Entry[]): void {
   if (added.length === 0) return;
-  joinRound(added.length);
   entries = [...entries, ...added];
   installPageHooks();
-  emit();
-  void (async () => {
+  joinRound(added);
+  opening = opening.then(async () => {
     // The uploads opened so far, by entry — held here rather than read back from the queue, which a
     // small front may already have left by the time its back is opened.
     const opened = new Map<string, string>();
@@ -260,7 +251,7 @@ function addEntries(added: Entry[]): void {
       // has none, and its back has no card to join.
       const frontUploadId = entry.frontKey ? (opened.get(entry.frontKey) ?? null) : null;
       if (entry.frontKey && !frontUploadId) {
-        leaveRound();
+        progress.leave(entry.key);
         patch(entry.key, { state: "refused", error: "Its front was not accepted." });
         continue;
       }
@@ -278,62 +269,58 @@ function addEntries(added: Entry[]): void {
         });
         opened.set(entry.key, upload.id);
         patch(entry.key, { state: "waiting", upload, frontUploadId });
-        void pump();
+        pump();
       } catch (err) {
-        leaveRound();
+        progress.leave(entry.key);
         patch(entry.key, { state: "refused", error: errorText(err, "Failed to upload the scan.") });
       }
     }
-  })();
+  });
 }
 
-/** Send what is waiting, one file at a time, until nothing is. */
-async function pump(): Promise<void> {
-  if (pumping) return;
-  pumping = true;
-  try {
-    for (;;) {
-      const next = entries.find((e) => e.state === "waiting");
-      if (!next?.upload) break;
-      await send(next, next.upload);
-    }
-  } finally {
-    pumping = false;
+/** Begin what is waiting, in the order chosen, as far as there is room beside the files being sent. */
+function pump(): void {
+  while (entries.filter((e) => e.state === "uploading").length < FILES_AT_ONCE) {
+    const next = entries.find((e) => e.state === "waiting");
+    if (!next?.upload) return;
+    // `uploading` from here on, before anything is waited for.
+    void send(next, next.upload).finally(pump);
   }
 }
 
 async function send(entry: Entry, upload: OpenedSheetUpload): Promise<void> {
+  progress.begin(entry.key);
   patch(entry.key, { state: "uploading", error: null });
   try {
     await sendSheet({
       collectionId: entry.collectionId,
       upload,
       file: entry.file,
-      onProgress: ({ fraction }) => patch(entry.key, { fraction }),
+      onProgress: (fraction, alreadyThere) => progress.report(entry.key, fraction, alreadyThere),
       onResized: (resized) => patch(entry.key, { upload: resized }),
     });
     await finalizeSheetUpload(entry.collectionId, upload.id);
   } catch (err) {
-    leaveRound();
+    progress.leave(entry.key);
     patch(entry.key, { state: "failed", error: errorText(err, "Failed to upload the scan.") });
     return;
   }
   // In the server's queue now, where the panel draws it from the collection's scans being prepared.
   sentFileNames.set(upload.id, entry.fileName);
-  round = { ...round, sent: round.sent + 1 };
+  progress.finish(entry.key);
   remove(entry.key);
   const sent = { collectionId: entry.collectionId, purchaseId: entry.purchaseId, uploadId: upload.id };
   for (const listener of sentListeners) listener(sent);
 }
 
-/** Send a failed file again, from where the server got to. It takes its turn after the file being
- * sent now, not before it. */
+/** Send a failed file again, from where the server got to. It takes its turn after the files being
+ * sent now, not before them. */
 export function retryQueuedScan(key: string): void {
   const entry = entries.find((e) => e.key === key);
   if (!entry || entry.state !== "failed") return;
-  joinRound(1);
+  joinRound([entry]);
   patch(key, { state: "waiting", error: null });
-  void pump();
+  pump();
 }
 
 /** Drop a file from the batch: a refusal read, or a failure not worth trying again. What the server
@@ -432,13 +419,13 @@ export function useCollectionQueuedScans(collectionId: string): QueuedScan[] {
   );
 }
 
-const NO_ROUND: UploadRound = { sent: 0, total: 0 };
+const NO_ROUND: WholeTransfer = { files: 0, sent: 0, fraction: 0, bytesPerSecond: null, secondsLeft: null };
 
-/** The current round of sending, for *Uploading 3 of 12*. */
-export function useUploadRound(): UploadRound {
+/** The current round of sending as a whole: *2 of 12 done*, its speed and the time left. */
+export function useUploadRound(): WholeTransfer {
   return useSyncExternalStore(
     subscribe,
-    () => round,
+    () => progress.whole,
     () => NO_ROUND
   );
 }
@@ -461,7 +448,7 @@ function toScan(e: Entry): QueuedScan {
     label: e.label,
     frontUploadId: e.frontUploadId,
     state: e.state,
-    fraction: e.fraction,
+    transfer: progress.file(e.key),
     error: e.error,
   };
 }

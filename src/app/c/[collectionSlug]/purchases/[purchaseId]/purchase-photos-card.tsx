@@ -8,6 +8,8 @@ import { PhotoLightbox, THUMB_OBJECT_FIT, ThumbPreview } from "@/app/photo-viewe
 import { baseBtn } from "@/app/button-style";
 import { Icon } from "@/app/icons";
 import { stagePhoto } from "@/app/c/[collectionSlug]/shared/stage-photo";
+import { UploadsProgress } from "@/app/c/[collectionSlug]/shared/uploads-progress";
+import { firstError, useUploads } from "@/app/c/[collectionSlug]/shared/use-uploads";
 
 // A purchase's photos (#2011, ADR-0072): pictures of what was bought as a whole — a stockbook, a set,
 // a box — mostly taken on the phone at the fair, so the desk can tell which parcel is which. Not of
@@ -52,23 +54,15 @@ export function PurchasePhotosCard({
 }: PurchasePhotosCardProps) {
   const [viewing, setViewing] = useState<number | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
-  const [uploading, setUploading] = useState(0);
+  const uploads = useUploads();
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const busy = isPending || uploading > 0;
+  const busy = isPending || uploads.view !== null;
 
   async function addFiles(files: File[]) {
     setUploadError(null);
-    setUploading(files.length);
-    const ids: string[] = [];
-    for (const file of files) {
-      try {
-        ids.push((await stagePhoto(collectionId, file)).id);
-      } catch (err) {
-        setUploadError(err instanceof Error ? err.message : "A photo could not be uploaded.");
-      } finally {
-        setUploading((n) => n - 1);
-      }
-    }
+    const results = await uploads.send(files, (file, onProgress) => stagePhoto(collectionId, file, onProgress));
+    setUploadError(firstError(results));
+    const ids = results.flatMap((result) => ("value" in result ? [result.value.id] : []));
     if (ids.length === 0) return;
     run(async () => {
       const { addPurchasePhotosAction } = await import("@/app/actions/purchases");
@@ -97,7 +91,7 @@ export function PurchasePhotosCard({
         }}
       />
 
-      {(photoIds.length > 0 || uploading > 0 || uploadError) && (
+      {(photoIds.length > 0 || uploads.view || uploadError) && (
         <section
           style={{
             border: "1px solid var(--color-border)",
@@ -117,9 +111,6 @@ export function PurchasePhotosCard({
             <Icon name="purchasePhotos" />
             <span style={{ fontWeight: 600, color: "var(--color-text-primary)" }}>Photos</span>
             {photoIds.length > 0 && <span style={CHIP}>{photoIds.length}</span>}
-            {uploading > 0 && (
-              <span style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)" }}>Uploading…</span>
-            )}
             <span style={{ flex: 1 }} />
             <button
               type="button"
@@ -131,6 +122,7 @@ export function PurchasePhotosCard({
             </button>
           </div>
 
+          <UploadsProgress uploads={uploads.view} style={{ padding: "0.75rem 1.25rem 0" }} />
           {uploadError && (
             <p role="alert" style={{ margin: 0, padding: "0.5rem 1.25rem 0", fontSize: "0.8125rem", color: "var(--color-error)" }}>
               {uploadError}

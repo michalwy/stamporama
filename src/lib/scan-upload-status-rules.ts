@@ -276,10 +276,10 @@ export function scanPanelOrder<T extends { state: ScanPanelRowState }>(rows: rea
 
 /** What the panel of scans being added says when it is folded (#2099). */
 export interface ScanProgressCounts {
-  /** The file being sent now, counted among the files of this round of sending: the third of twelve.
-   * Null while nothing is going up. */
-  uploading: { position: number; of: number } | null;
-  /** Files still waiting their turn to be sent, while none is going up (the moment between two). */
+  /** How many files of this round of sending are in, of how many. Null while nothing is going up.
+   * Several go up at once (#3725), so none of them is *the third of twelve*. */
+  uploading: { done: number; of: number } | null;
+  /** Files still waiting their turn to be sent, while none is going up. */
   waiting: number;
   /** Files whose sending failed or was refused, waiting for *Try again*, *Discard* or *Dismiss*. */
   notUploaded: number;
@@ -287,11 +287,13 @@ export interface ScanProgressCounts {
   preparing: number;
 }
 
-/** The panel's one folded line: *Uploading 3 of 12 · Preparing 1*. Each part only when it counts. */
+/** The panel's one folded line: *Uploading, 2 of 12 done · Preparing 1*. Each part only when it counts. */
 export function scanProgressSummary(c: ScanProgressCounts): string {
   const parts: string[] = [];
-  if (c.uploading) parts.push(`Uploading ${c.uploading.position} of ${c.uploading.of}`);
-  else if (c.waiting > 0) parts.push(`Waiting to upload ${c.waiting}`);
+  if (c.uploading) {
+    const { done, of } = c.uploading;
+    parts.push(of > 1 ? `Uploading, ${done} of ${of} done` : "Uploading");
+  } else if (c.waiting > 0) parts.push(`Waiting to upload ${c.waiting}`);
   if (c.preparing > 0) parts.push(`Preparing ${c.preparing}`);
   if (c.notUploaded > 0) parts.push(`${c.notUploaded} not uploaded`);
   return parts.join(" · ");

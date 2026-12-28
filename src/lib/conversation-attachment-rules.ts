@@ -67,6 +67,16 @@ export function cleanAttachmentName(name: string, type: ConversationAttachmentTy
   return cleaned;
 }
 
+/**
+ * When a file sent with others was chosen, as its page says (#3725): several go up at once and are listed by
+ * when they were added, so each one's time is its place. Null for no time, one still to come or one more than
+ * a day old, which leaves the moment it arrived.
+ */
+export function attachmentChosenAt(said: unknown, now: number): Date | null {
+  const at = typeof said === "string" && /^\d{1,15}$/.test(said) ? Number(said) : NaN;
+  return at <= now && at > now - 24 * 60 * 60 * 1000 ? new Date(at) : null;
+}
+
 /** A size as the card and a refusal say it. */
 export function formatAttachmentSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;

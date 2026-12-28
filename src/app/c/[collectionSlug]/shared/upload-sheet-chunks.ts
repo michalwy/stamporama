@@ -1,6 +1,8 @@
 import type { ScanUploadProgress } from "@/lib/scan-uploads";
 import { FALLBACK_UPLOAD_CHUNK_BYTES } from "@/lib/upload-chunk-rules";
 import { pictureTypeOf, SendFileError, sendFile } from "./send-file";
+import { onConnection } from "./upload-limits";
+import type { OnProgress } from "./upload-progress";
 import { scansApiBase } from "./use-scans-query";
 
 /**
@@ -33,11 +35,6 @@ import { scansApiBase } from "./use-scans-query";
  * the order's scans. It used to be done inside the finalize request, and a large card outlived the
  * proxy in front of the app (Cloudflare's 524 at about 100 s).
  */
-
-export interface SheetUploadProgress {
-  /** Chunks acknowledged over chunks expected. */
-  fraction: number;
-}
 
 /** How many times one chunk is re-sent before the upload gives up, and how long it waits between
  * attempts. Short and few: a connection that has dropped four times over ten seconds is not about to
@@ -140,7 +137,7 @@ export async function sendSheet(input: {
   collectionId: string;
   upload: OpenedSheetUpload;
   file: File;
-  onProgress: (progress: SheetUploadProgress) => void;
+  onProgress: OnProgress;
   onResized: (upload: OpenedSheetUpload) => void;
 }): Promise<void> {
   let { upload } = input;
@@ -150,7 +147,7 @@ export async function sendSheet(input: {
       collectionId,
       uploadId: upload.id,
       file,
-      onProgress: (fraction) => onProgress({ fraction }),
+      onProgress,
     }).catch((err: unknown) => {
       throw err instanceof SendFileError ? new SheetUploadError(err.message) : err;
     });
@@ -176,7 +173,7 @@ export async function sendSheetChunks(input: {
   collectionId: string;
   upload: ChunkedSheetUpload;
   file: File;
-  onProgress: (progress: SheetUploadProgress) => void;
+  onProgress: OnProgress;
   onResized: (upload: OpenedSheetUpload) => void;
 }): Promise<void> {
   const { id } = input.upload;
@@ -214,8 +211,10 @@ export async function sendSheetChunks(input: {
     // A server that holds no more than before has refused the part without saying so; asking again
     // would ask for ever.
     if (ack.received <= index) throw new SheetUploadError("The server did not accept part of the scan.");
+    const before = index;
     index = ack.received;
-    input.onProgress({ fraction: chunks > 0 ? index / chunks : 1 });
+    // An upload taken up again is told with its first part how many the server had.
+    input.onProgress(index / chunks, index > before + 1);
   }
 }
 
@@ -325,11 +324,13 @@ async function putChunk(
     }
     let res: Response;
     try {
-      res = await fetch(url, {
-        method: "PUT",
-        headers: { "content-type": "application/octet-stream" },
-        body,
-      });
+      res = await onConnection(() =>
+        fetch(url, {
+          method: "PUT",
+          headers: { "content-type": "application/octet-stream" },
+          body,
+        })
+      );
     } catch (err) {
       // The network dropped — the case retries exist for.
       lastError = err;

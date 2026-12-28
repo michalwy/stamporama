@@ -7,10 +7,9 @@ import { phoneButton } from "@/app/phone-screen";
 import { THUMB_OBJECT_FIT } from "@/app/photo-viewer";
 import { PhoneCameraButton } from "@/app/c/[collectionSlug]/phone/purchases/phone-camera-button";
 import type { SaleAttachmentData } from "@/lib/sale-attachments";
-import {
-  saleAttachmentUrl,
-  uploadSaleAttachments,
-} from "@/app/c/[collectionSlug]/sales/sale-attachment-upload";
+import { saleAttachmentUpload, saleAttachmentUrl } from "@/app/c/[collectionSlug]/sales/sale-attachment-upload";
+import { UploadsProgress } from "@/app/c/[collectionSlug]/shared/uploads-progress";
+import { firstError, useUploads } from "@/app/c/[collectionSlug]/shared/use-uploads";
 
 /**
  * A sale's own files on the phone's *Sales to do* (#2198): the photos of the packed parcel, the
@@ -38,18 +37,15 @@ export function PhoneSaleAttachments({
 }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
-  const [uploading, setUploading] = useState(0);
+  const uploads = useUploads();
   const [error, setError] = useState<string | null>(null);
-  const busy = disabled || uploading > 0;
+  const busy = disabled || uploads.view !== null;
 
   async function addPhotos(files: File[]) {
     setError(null);
-    setUploading(files.length);
-    const { added, error: refused } = await uploadSaleAttachments(collectionId, saleId, files, () =>
-      setUploading((n) => n - 1)
-    );
-    if (refused) setError(refused);
-    if (added > 0) router.refresh();
+    const results = await uploads.send(files, saleAttachmentUpload(collectionId, saleId));
+    setError(firstError(results));
+    if (results.some((result) => "value" in result)) router.refresh();
   }
 
   return (
@@ -77,7 +73,7 @@ export function PhoneSaleAttachments({
           ))}
         </div>
       )}
-      {uploading > 0 && <p style={NOTE}>Adding {uploading === 1 ? "the photo" : `${uploading} photos`}…</p>}
+      <UploadsProgress uploads={uploads.view} />
       {error && (
         <p role="alert" style={ERROR}>
           {error}
@@ -139,6 +135,5 @@ const BUTTON: CSSProperties = {
   fontWeight: 500,
 };
 
-const NOTE: CSSProperties = { margin: 0, fontSize: "0.875rem", color: "var(--color-text-muted)" };
 
 const ERROR: CSSProperties = { margin: 0, fontSize: "0.875rem", color: "var(--color-error)" };
