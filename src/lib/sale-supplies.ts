@@ -275,6 +275,51 @@ export async function deleteSaleSupplyLine(
   });
 }
 
+// ── One unit for a packing card (#3718) ─────────────────────────────────────────────────────
+
+/** Units of one supply the sale's lines carry. */
+export async function saleSupplyUnitsTx(tx: DbTransaction, saleId: string, supplyId: string): Promise<number> {
+  const sum = await tx.saleSupplyLine.aggregate({ where: { saleId, supplyId }, _sum: { quantity: true } });
+  return sum._sum.quantity ?? 0;
+}
+
+/** Use one more unit of a supply on the sale, on the line it already has or on a new one; refused if
+ * stock does not have it (#2229). The caller holds the sale's row. */
+export async function takeSaleSupplyUnitTx(tx: DbTransaction, saleId: string, supplyId: string): Promise<void> {
+  const line = await tx.saleSupplyLine.findFirst({
+    where: { saleId, supplyId },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { id: true },
+  });
+  const shortBefore = line ? (await shortOf(tx, line.id)).short : 0;
+  const { id } = line
+    ? await tx.saleSupplyLine.update({
+        where: { id: line.id },
+        data: { quantity: { increment: 1 } },
+        select: { id: true },
+      })
+    : await tx.saleSupplyLine.create({ data: { saleId, supplyId, quantity: 1 }, select: { id: true } });
+  await settleSupplies(tx, [supplyId]);
+  await assertCovered(tx, id, shortBefore);
+}
+
+/** Give back one unit {@link takeSaleSupplyUnitTx} used: the line goes when that was its last. A sale
+ * whose lines no longer name the supply — the collector removed it by hand — has nothing to give back. */
+export async function returnSaleSupplyUnitTx(tx: DbTransaction, saleId: string, supplyId: string): Promise<void> {
+  const line = await tx.saleSupplyLine.findFirst({
+    where: { saleId, supplyId },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { id: true, quantity: true },
+  });
+  if (!line) return;
+  if (line.quantity > 1) {
+    await tx.saleSupplyLine.update({ where: { id: line.id }, data: { quantity: { decrement: 1 } } });
+  } else {
+    await tx.saleSupplyLine.delete({ where: { id: line.id } });
+  }
+  await settleSupplies(tx, [supplyId]);
+}
+
 // ── A carrier service's usual supplies (#1899) ──────────────────────────────────────────────
 
 /**

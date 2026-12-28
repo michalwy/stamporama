@@ -313,7 +313,7 @@ export const SALE_SHARE_STYLESHEET = `${SHARE_STYLESHEET}
   color: var(--color-warning);
   background: var(--color-warning-soft);
 }
-/* A copy not found at the packing table (#3162): solid in the error colours, so it is the loudest
+/* A copy not found (#3162) or damaged (#3718) at the packing table: solid in the error colours, so it is the loudest
    mark on the page — a fact about the parcel, not about the stamp. */
 .ss-set-cap .ss-miss, .ss-miss {
   display: inline-block;
@@ -363,7 +363,7 @@ export const SALE_SHARE_STYLESHEET = `${SHARE_STYLESHEET}
 .ss-missing-pics { margin-top: 0.75rem; }
 .ss-missing-pics .ss-set .ts-thumb,
 .ss-missing-pics .ss-set .ts-choice-nopic { width: min(6rem, 24vw); height: min(6rem, 24vw); }
-/* Inside the banner every copy is missing: the frame and the pill would only repeat its title. */
+/* Inside a banner every copy is what its title says: the frame and the pill would only repeat its title. */
 .ss-missing-pics .ss-miss { display: none; }
 .ss-missing-pics .ss-set-copy[data-missing="true"] .ss-set-pics { outline: none; }
 .ss-missing-pics .ss-set-copy[data-missing="true"] .ts-thumb { opacity: 1; }

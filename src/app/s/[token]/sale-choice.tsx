@@ -11,7 +11,7 @@ import { CopyViewer } from "./copy-viewer";
 import { ChoiceViewer, type ViewerChoice } from "./choice-viewer";
 import { useChoiceProgress } from "./confirm-choice";
 import { SetPieces } from "./copy-pieces";
-import { MissingPill, UnknownVariant } from "./copy-pills";
+import { LeftOutPill, UnknownVariant } from "./copy-pills";
 
 // **Which of these copies would you like?** (#699) — the buyer's half, and the only client code on
 // this page.
@@ -153,9 +153,13 @@ export function LineSetChoice({
               className="ts-choice-opt"
               data-picked={isPicked ? "true" : undefined}
               data-closed={open ? undefined : "true"}
-              // A single copy not found at the packing table (#3162) is framed in the error colour;
+              // A single copy not found (#3162) or damaged (#3718) at the packing table is framed in the error colour;
               // a set's copies say it in their own columns.
-              data-missing={option.pieces.length === 1 && option.pieces[0].missing ? "true" : undefined}
+              data-missing={
+                option.pieces.length === 1 && (option.pieces[0].missing || option.pieces[0].damaged)
+                  ? "true"
+                  : undefined
+              }
             >
               <div className="ts-choice-pics">
                 {/* On the picture rather than beside the radio (#2897): a caption there widened the
@@ -238,7 +242,7 @@ export function LineSetChoice({
               {option.pieces.length === 1 && option.pieces[0].unknownVariant && (
                 <UnknownVariant labels={labels} />
               )}
-              {option.pieces.length === 1 && option.pieces[0].missing && <MissingPill labels={labels} />}
+              {option.pieces.length === 1 && <LeftOutPill piece={option.pieces[0]} labels={labels} />}
               </div>
             </div>
           );

@@ -169,6 +169,7 @@ describe("every policy works for a role it binds", () => {
     ["offer_photo_attachment_tile", "attachmentId", "offer_photo_attachment", "photoId", "photo", { id: "gen_random_uuid()", sortOrder: "7", source: "'upload'" }],
     ["sale_line_item", "saleLineId", "sale_line", "itemId", "item"],
     ["sale_supply_line", "saleId", "sale", "supplyId", "packing_supply", { id: "gen_random_uuid()", quantity: "1" }],
+    ["sale_packing_card", "saleId", "sale", "supplyId", "packing_supply", { id: "gen_random_uuid()", cardNo: "7", name: "'7'" }],
     ["carrier_service_supply", "serviceId", "carrier_service", "supplyId", "packing_supply", { id: "gen_random_uuid()", quantity: "1" }],
     ["trade_section", "tradeId", "trade", "defaultConditionId", "stamp_condition", { id: "gen_random_uuid()", name: "'7'" }],
     ["trade_line", "tradeId", "trade", "stampId", "stamp", { id: "gen_random_uuid()", side: "'receive'", sectionId: "(select min(id) from trade_section)", conditionId: "(select min(id) from stamp_condition)" }],

@@ -183,6 +183,36 @@ model SaleSupplyLine {
   @@map("sale_supply_line")
 }
 
+// A card a sale is packed onto in Packing mode (#3718): a transport card, a glassine envelope, anything
+// the copies of one sale are put on together.
+//
+// `name` is what the buyer reads on the packing list — *Card 1*, or what the collector typed — and
+// **the supply's name never takes its place**: the list goes in the parcel. `supplyId` is null for a
+// card that is none of the collector's supplies (one that came with a purchase and is used again).
+//
+// Starting a card of a supply adds a unit of it to the sale's supply lines, unless the sale already
+// carries one no card stands for; `supplyTaken` says which it was, so that removing the card, or
+// changing what it is, gives back what it took and nothing else.
+model SalePackingCard {
+  id          String   @id @default(cuid())
+  saleId      String
+  // 1, 2, 3… in the order the cards were started. A removed card's number is not given out again
+  // while a later one stands.
+  cardNo      Int
+  name        String
+  supplyId    String?
+  supplyTaken Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  sale   Sale           @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  supply PackingSupply? @relation(fields: [supplyId], references: [id], onDelete: SetNull)
+  items  SaleLineItem[]
+
+  @@unique([saleId, cardNo])
+  @@index([supplyId])
+  @@map("sale_packing_card")
+}
+
 // A sale transaction (ADR-0012). Single platform, single currency. Shared amounts —
 // buyer-paid handling (+), my actual shipping (−), platform commission (−, entered manually) —
 // are allocated proportionally to line sale prices by the pure engine (#163). `fxRateToBase`
@@ -316,6 +346,10 @@ model Sale {
   buyerRating   String?
   buyerRatedAt  DateTime?
   createdAt     DateTime @default(now())
+  // The order Packing mode walks the sale in (#3718), as `src/lib/packing-mode.ts` writes and parses it
+  // — kept here rather than in the browser, so packing goes on in the same order on another computer.
+  // Null until packing starts.
+  packingOrder  String?
 
   collection    Collection        @relation(fields: [collectionId], references: [id], onDelete: Cascade)
   platform      Platform          @relation("SalePlatform", fields: [platformId], references: [id], onDelete: Restrict)
@@ -326,6 +360,7 @@ model Sale {
   lines         SaleLine[]
   // Packing supplies the parcel used (#1898): with the postage, what *my shipping* is.
   supplyLines   SaleSupplyLine[]
+  packingCards  SalePackingCard[]
   statusEvents  SaleStatusEvent[]
   // What a cancelled sale had sold (#2500) — see `SaleCancelledLine`. Empty on any other sale.
   cancelledLines SaleCancelledLine[]
@@ -733,15 +768,25 @@ model SaleLineItem {
   // step. It excludes `packed` both ways: marking it missing clears `packed`, packing it clears this.
   // The buyer's copy-choice page shows it, highlighted, so the buyer learns it from the link.
   missingAt  DateTime?
+  // When the copy was found **damaged** at the packing table (#3718): it stays out of the parcel. A
+  // mark like `missingAt` in every way, and exclusive with it and with `packed`: nothing else on the
+  // sale, the copy or its offer changes, and the buyer's page shows it.
+  damagedAt  DateTime?
+  // The card the copy was packed onto in Packing mode (#3718), and its place in the order the sale was
+  // packed in. Both null on a copy that is not packed, and on one ticked *packed* outside the mode.
+  packingCardId String?
+  packedSeq     Int?
   // The sale's collection (#3469), written by a trigger and by nothing else, which the policy that keeps
   // the row to one collection compares (#3549, ADR-0095).
   collectionId String @default(dbgenerated())
 
   saleLine SaleLine @relation(fields: [saleLineId], references: [id], onDelete: Cascade)
   item     Item     @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  packingCard SalePackingCard? @relation(fields: [packingCardId], references: [id], onDelete: SetNull)
 
   @@id([saleLineId, itemId])
   @@unique([itemId])
+  @@index([packingCardId])
   @@map("sale_line_item")
 }
 

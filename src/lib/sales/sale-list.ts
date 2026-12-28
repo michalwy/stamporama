@@ -19,6 +19,7 @@ import {
   isSaleCancelled,
   isSaleStatus,
   packingCounts,
+  packingMarks,
   SALE_CANCELLED,
   type SaleRecordStatus,
 } from "../sale-status";
@@ -376,7 +377,7 @@ export async function listSalesAwaitingFulfilment(
       createdAt: true,
       platform: { select: { name: true } },
       buyer: { select: { name: true } },
-      lines: { select: { price: true, items: { select: { packed: true, missingAt: true } } } },
+      lines: { select: { price: true, items: { select: { packed: true, missingAt: true, damagedAt: true } } } },
       trackingCode: true,
       shippingOptionName: true,
       ...PARCEL_IN_FORCE_SELECT,
@@ -416,9 +417,9 @@ export async function listSalesAwaitingFulfilment(
           sentAsServiceName: parcel.sentAs?.name ?? null,
           shippingOptionName: row.shippingOptionName,
         }),
-        // A copy found missing is not one left to pack (#3162).
+        // A copy found missing (#3162) or damaged (#3718) is not one left to pack.
         unpackedItemCount: packingCounts(
-          row.lines.flatMap((l) => l.items).map((i) => ({ packed: i.packed, missing: i.missingAt !== null }))
+          row.lines.flatMap((l) => l.items).map(packingMarks)
         ).unpacked,
       },
     ];

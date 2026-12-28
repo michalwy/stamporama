@@ -9,6 +9,7 @@ import {
   addSaleLines,
   createSale,
   getSaleDetail,
+  setSaleLineItemDamaged,
   setSaleLineItemMissing,
   setSaleStatus,
   swapSaleLineSet,
@@ -28,6 +29,8 @@ import {
   readSaleShareView,
   saveBuyerSetChoice,
 } from "../../src/lib/sale-share-choice";
+import { createPackingSupply, createPurchaseSupplyLine } from "../../src/lib/packing-supplies";
+import { startPackingCard } from "../../src/lib/sales/packing-cards";
 import { salesWithConfirmedBuyerChoice } from "../../src/lib/sales/sale-list";
 
 // The buyer chooses their own copy through a share link (#699).
@@ -854,6 +857,28 @@ describe("the buyer's copy choice link (#699)", () => {
       view = (await readSaleShareView(a))!;
       assert.deepEqual(view.missing.map((p) => p.label), [await itemNo(pendingCopy)]);
       assert.deepEqual(view.otherLines[0].pieces.map((p) => p.missing), [false]);
+    });
+
+    it("names a damaged copy apart from the missing, and nothing of the cards or supplies (#3718)", async () => {
+      const { saleId } = await saleWithPendingLine();
+      const { offerId, setIds } = await quantityOffer(2);
+      const settled = await setItemIds(setIds[0]);
+      await addSaleLines(userId, collectionId, saleId, [{ offerId, offerSetId: setIds[0], price: "6.75", itemIds: settled }]);
+      const supplyId = await createPackingSupply(userId, collectionId, "Reused stock sheet");
+      const purchase = await prisma.purchase.create({
+        data: { collectionId, purchaseNo: 3718, purchasedAt: new Date("2026-01-01"), currency: "EUR" },
+      });
+      await createPurchaseSupplyLine(userId, collectionId, purchase.id, { supplyId, quantity: 1, price: 1 });
+      const { access: a } = await access(saleId);
+      await startPackingCard(userId, collectionId, saleId, { supplyId, name: "Card for the buyer" });
+      await setSaleLineItemDamaged(userId, collectionId, settled[0], true);
+
+      const view = (await readSaleShareView(a))!;
+      const label = `#${(await prisma.item.findUniqueOrThrow({ where: { id: settled[0] }, select: { itemNo: true } })).itemNo}`;
+      assert.deepEqual(view.damaged.map((p) => p.label), [label]);
+      assert.deepEqual(view.missing, []);
+      assert.deepEqual(view.otherLines[0].pieces.map((p) => [p.damaged, p.missing]), [[true, false]]);
+      assert.doesNotMatch(JSON.stringify(view), /Reused stock sheet|Card for the buyer/);
     });
   });
 

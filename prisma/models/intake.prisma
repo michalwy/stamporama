@@ -692,6 +692,8 @@ model PackingSupply {
   lines      PurchaseSupplyLine[]
   // What sales packed with it (#1898).
   saleLines  SaleSupplyLine[]
+  // The cards of sales that are one of it (#3718).
+  packingCards SalePackingCard[]
   // The carrier services that usually use it (#1899, moved there by #1909).
   serviceDefaults CarrierServiceSupply[]
   // What was taken out of stock without a sale (#1900).

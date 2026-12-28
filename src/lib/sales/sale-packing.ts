@@ -10,8 +10,9 @@ import { getLocations, type LocationData } from "../locations";
 import { isMultiStampCount } from "../multi-stamp";
 import { offerLabellerOf, STAMP_LABEL_SELECT } from "../offer-labels";
 import type { PackingCopy, PackingFormatSubject } from "../packing-list";
-import { normalizeRole, sortPhotos } from "../photo-order";
+import { normalizeRole, sortPhotos, type PhotoRole } from "../photo-order";
 import type { SaleLineName } from "../sale-line-name";
+import { packingMarks } from "../sale-status";
 import { STAMP_ISSUE_FORMAT_DISPLAY_SELECT, stampIssueFormatLabel } from "../stamp-issue-formats";
 import { packingLookAlikes } from "./packing-look-alikes";
 import { OFFER_SETS_ORDER_BY } from "./sale-core";
@@ -31,6 +32,25 @@ export interface SalePackingCopy extends PackingCopy, PackingFormatSubject {
   id: string;
   /** The sale line (sold set) this copy left on. */
   saleLineId: string;
+  /** Found damaged at the packing table (#3718), so not in the parcel. */
+  damaged: boolean;
+  /** The card it was packed onto in Packing mode (#3718), or null. */
+  packingCardId: string | null;
+  /** Its place in the order the sale was packed in, or null outside Packing mode. */
+  packedSeq: number | null;
+  /** The stamp's main catalogue number as it sorts, or null. */
+  catalogSortKey: string | null;
+  /** Front, back, then the rest. */
+  photos: readonly { id: string; role: PhotoRole }[];
+}
+
+/** A card of the sale (#3718) as the buyer may read it. **Its supply is not here**: the packing list
+ *  goes in the parcel, and what the collector's supplies are called is theirs (the owner,
+ *  2026-12-28). Packing mode reads it apart (`packing-mode-read.ts`). */
+export interface SalePackingCardHead {
+  id: string;
+  cardNo: number;
+  name: string;
 }
 
 /** One sold set, as its section is headed. */
@@ -56,6 +76,10 @@ export interface SalePacking {
   shippingOptionName: string | null;
   /** Copies found missing at the packing table (#3162). */
   missingItemCount: number;
+  /** Copies found damaged there (#3718). */
+  damagedItemCount: number;
+  /** The cards it was packed onto, in the order they were started. */
+  cards: SalePackingCardHead[];
   lines: SalePackingLine[];
   copies: SalePackingCopy[];
   /** What the rows are labelled with, read once for the sheet. */
@@ -119,6 +143,8 @@ export async function readSalePacking(
   // Other copies of the same stamp left on a copy's ref (#3383): the pieces not to pull by mistake.
   const lookAlikes = await packingLookAlikes(collectionId, placed);
 
+  const marks = lineRows.flatMap((l) => l.items.map(packingMarks));
+
   return {
     saleNo: sale.saleNo,
     platformName: sale.platform.name,
@@ -128,7 +154,9 @@ export async function readSalePacking(
     currency: sale.currency,
     status: sale.status,
     shippingOptionName: sale.shippingOptionName,
-    missingItemCount: lineRows.reduce((n, l) => n + l.items.filter((i) => i.missingAt !== null).length, 0),
+    missingItemCount: marks.filter((m) => m.missing).length,
+    damagedItemCount: marks.filter((m) => m.damaged).length,
+    cards: sale.packingCards,
     lines: lineRows.map((l) => ({
       id: l.id,
       offerId: l.offerId,
@@ -145,8 +173,10 @@ export async function readSalePacking(
         {
           ...copy,
           saleLineId: at.line.id,
-          packed: at.sold.packed,
-          missing: at.sold.missingAt !== null,
+          ...packingMarks(at.sold),
+          packingCardId: at.sold.packed ? at.sold.packingCardId : null,
+          packedSeq: at.sold.packed ? at.sold.packedSeq : null,
+          catalogSortKey: copy.stampLabel.primaryCatalogSortKey,
           freeExtra: at.line.freeExtra,
           offerNo: at.line.offer?.offerNo ?? null,
           lookAlikes: lookAlikes.get(copy.id) ?? [],
@@ -171,6 +201,7 @@ function readHead(collectionId: string, saleId: string) {
       shippingOptionName: true,
       platform: { select: { name: true } },
       buyer: { select: { name: true } },
+      packingCards: { orderBy: { cardNo: "asc" }, select: { id: true, cardNo: true, name: true } },
     },
   });
 }
@@ -199,7 +230,16 @@ async function readLines(collectionId: string, saleId: string) {
         offer: {
           select: { offerNo: true, name: true, sets: { orderBy: OFFER_SETS_ORDER_BY, select: { id: true } } },
         },
-        items: { select: { itemId: true, packed: true, missingAt: true } },
+        items: {
+          select: {
+            itemId: true,
+            packed: true,
+            missingAt: true,
+            damagedAt: true,
+            packingCardId: true,
+            packedSeq: true,
+          },
+        },
       },
     }),
     db.offerSet.findMany({

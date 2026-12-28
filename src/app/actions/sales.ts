@@ -29,6 +29,7 @@ import {
   setSaleStatus,
   setSaleLineItemPacked,
   setSaleLineItemMissing,
+  setSaleLineItemDamaged,
   markSaleCopiesPacked,
   confirmSaleReview,
   listSaleMergeCandidates,
@@ -43,6 +44,14 @@ import {
   type SaleMoveCandidate,
 } from "@/lib/sales/sale-core";
 import { countBuyerCancelledSales } from "@/lib/sales/sale-list";
+import {
+  packOntoCard,
+  removePackingCard,
+  setPackingWalk,
+  startPackingCard,
+  updatePackingCard,
+} from "@/lib/sales/packing-cards";
+import { formatPackingWalk, parsePackingWalk, type PackingWalk } from "@/lib/packing-mode";
 import { isSaleStatus, type SaleStatus } from "@/lib/sale-status";
 import { isSaleMergePick, type SaleMergeChoices } from "@/lib/sale-merge-rules";
 import { isCancelOfferOutcome, type CancelOfferOutcome } from "@/lib/sale-cancel-rules";
@@ -611,6 +620,103 @@ export async function setSaleLineItemMissingAction(
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to update the missing mark.");
+  }
+}
+
+/** Mark one sold copy damaged, or fit to go after all (#3718): not in the parcel, and nothing else. */
+export async function setSaleLineItemDamagedAction(
+  collectionId: string,
+  itemId: string,
+  damaged: boolean
+): Promise<SaleActionState> {
+  const session = await getSession();
+  try {
+    await setSaleLineItemDamaged(session.user.id, collectionId, itemId, damaged);
+    return { status: "success" };
+  } catch (e) {
+    return fail(e, "Failed to update the damaged mark.");
+  }
+}
+
+// ── Packing mode (#3718) ──────────────────────────────────────────────────────────────────────
+
+/** A walk as the browser sent it, or null for anything that is none. */
+function walkOf(walk: PackingWalk | null | undefined): PackingWalk | null {
+  return walk ? parsePackingWalk(formatPackingWalk(walk)) : null;
+}
+
+/** Start the next card of a sale: a packing supply, or — null — none of them. */
+export async function startPackingCardAction(
+  collectionId: string,
+  saleId: string,
+  input: { supplyId: string | null; name: string; walk?: PackingWalk }
+): Promise<CreateSaleActionState> {
+  const session = await getSession();
+  try {
+    const id = await startPackingCard(session.user.id, collectionId, saleId, {
+      supplyId: input.supplyId || null,
+      name: input.name,
+      walk: walkOf(input.walk),
+    });
+    return { status: "success", id };
+  } catch (e) {
+    return fail(e, "Failed to start the card.");
+  }
+}
+
+/** Rename a card, or change what it is. */
+export async function updatePackingCardAction(
+  collectionId: string,
+  cardId: string,
+  input: { name?: string; supplyId?: string | null }
+): Promise<SaleActionState> {
+  const session = await getSession();
+  try {
+    await updatePackingCard(session.user.id, collectionId, cardId, input);
+    return { status: "success" };
+  } catch (e) {
+    return fail(e, "Failed to change the card.");
+  }
+}
+
+/** Remove a card with nothing on it. */
+export async function removePackingCardAction(collectionId: string, cardId: string): Promise<SaleActionState> {
+  const session = await getSession();
+  try {
+    await removePackingCard(session.user.id, collectionId, cardId);
+    return { status: "success" };
+  } catch (e) {
+    return fail(e, "Failed to remove the card.");
+  }
+}
+
+/** Put a sold copy on a card: packed, there. */
+export async function packOntoCardAction(
+  collectionId: string,
+  cardId: string,
+  itemId: string
+): Promise<SaleActionState> {
+  const session = await getSession();
+  try {
+    await packOntoCard(session.user.id, collectionId, cardId, itemId);
+    return { status: "success" };
+  } catch (e) {
+    return fail(e, "Failed to pack the copy.");
+  }
+}
+
+/** Keep the order a sale is packed in. */
+export async function setPackingWalkAction(
+  collectionId: string,
+  saleId: string,
+  walk: PackingWalk
+): Promise<SaleActionState> {
+  const session = await getSession();
+  try {
+    await setPackingWalk(session.user.id, collectionId, saleId, walk);
+    return { status: "success" };
+  } catch (e) {
+    return fail(e, "Failed to keep the order.");
   }
 }
 

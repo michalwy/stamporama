@@ -317,6 +317,7 @@ const calls: Record<string, RouteCall> = {
     params: ({ id }) => ({ saleId: id("sale") }),
     query: ({ id }) => ({ areaId: id("collection_area"), conditionIds: id("stamp_condition") }),
   },
+  "GET sales/[saleId]/packing-mode": { params: ({ id }) => ({ saleId: id("sale") }) },
   "GET sales/by-colnect-order": { query: ({ of }) => ({ orderId: of("sale.colnect", (mark) => `${mark}-order`) }) },
   "GET sales/by-delcampe-order": { query: ({ of }) => ({ orderId: of("sale.delcampe", (mark) => `${mark}-order`) }) },
   "POST sales/colnect-order/buyer": {

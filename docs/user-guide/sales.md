@@ -525,7 +525,7 @@ The top of a sale's screen is laid out in three rows, each with one job:
   parcel's tracking number, the frozen exchange rate and — on the right — the net proceeds. Marks
   such as *To review · API* and *Buyer rated* are here too.
 - **What to do now.** The [**Status**](#fulfillment-status) control and the button that advances
-  it, then, under **Next**, whatever this sale's state calls for: **Rate buyer on Colnect**
+  it, [**Packing mode**](#packing-mode) with how many copies are left to pack, then, under **Next**, whatever this sale's state calls for: **Rate buyer on Colnect**
   ([Assistant](assistant.md#rating-the-buyer)), **Confirm** for a sale an assistant recorded, the
   *All copies packed* hint. When rating the buyer has finished or failed, what happened is shown in
   a bar of its own under this row; **✕** closes it.
@@ -672,27 +672,81 @@ taken from, so a stamp found missing from the parcel can still be looked for the
 **not** put it back: the copy stays unfiled until you file it again — see
 [Copies that leave](locations.md#copies-that-leave).
 
-### A copy you cannot find
+### Packing mode
 
-**A copy that cannot be found at the packing table can be marked missing.** In the copy row's **⋮**
-menu, **Mark as missing**: the row turns red and its **Pack** chip reads **Missing**, the Sold units
-heading adds *· 1 missing* in red, and the **Packed** filter gains a **Missing (N)** option while any
-copy is missing. When the copy turns up, click its **Missing** chip, or choose **Found it — not
-missing** in the **⋮** menu: it is back to **Pack**. Packing a missing copy also clears the mark.
+**Packing mode** packs the sale at the computer, one copy at a time, so the picture is always there when
+a postmark needs a closer look. Open it with **Packing mode** at the top of the sale; the number on the
+button is how many copies are left to pack.
 
-The mark is only a mark. The copy stays sold on its set, the sale's amounts, the copy's location and
-its offer are untouched, and nothing is sent to the marketplace: a refund, a cancelled line or a
-message to the buyer stays your own next step. A missing copy is neither packed nor still to pack,
-so it does not hold back the *All copies packed* hint, is not counted by the question asked on the
+**It starts with two questions**: the order to pack in, and what you are packing onto.
+
+- **Order** — **Location** (the walk along your shelves), **Area + catalogue no.**, **Series**, **Issue
+  date** or **Copy no.** With **Keep lots together** each sold set is packed whole, one after another.
+  You can change both at any time, at the top of the window. The [free extras](#free-extras) always come
+  last.
+- **What are you packing onto?** — one of your [packing supplies](#packing-supplies) that is on hand, or
+  **Not from my supplies** for one you are using again: nothing is taken from stock for it. The **name** is
+  what the buyer reads on the packing list. It starts as *Card 1* and never says which supply it is.
+
+Then each copy comes on screen: its picture as large as the window allows (**Front** and **Back**, and a
+magnifier under the pointer), where to **take it from**, a warning with pictures when
+[the same stamp is more than once on that ref](#another-copy-of-the-same-stamp-on-one-ref), the rest of
+its lot, and the card it goes onto. Click another copy of the lot to take that one next. The buttons at
+the bottom have keys:
+
+| Key | What it does |
+| --- | --- |
+| **Enter** | **Packed — next**: the copy is on the card, and the next one comes up |
+| **S** | **Skip**: it comes back after the other sold copies, before the free extras |
+| **Backspace** | **Back**: undoes the last step, and the copy is on screen again |
+| **M** | **Missing**: it [cannot be found](#a-copy-that-does-not-go-in-the-parcel) |
+| **D** | **Damaged**: you have it, and it [does not go in the parcel](#a-copy-that-does-not-go-in-the-parcel) |
+| **N** | **Close the card, start the next** |
+
+**A card takes its supply when you start it**: one is taken from stock and added to the sale's
+[packing supplies](#packing-supplies). **Change** says it is something else, and **Remove** drops a card
+with nothing on it; either way what it took goes back. Supplies already on the sale, such as those your
+carrier service fills in, are used up by the first cards, so nothing is counted twice.
+
+What is on the card is listed beside the picture, latest first; **✕** takes a copy off again. **All
+cards** opens an earlier card, to look at it or to add to it.
+
+**Everything is saved as you go.** Close the window whenever you like and open **Packing mode** again, on
+this computer or another: it goes on where you stopped. Only what you skipped is remembered by the
+browser you skipped it in.
+
+**At the end** you see the cards with how many copies are on each, what is **not in the parcel**, and the
+supplies used, where you can add the envelope. **Packing list** prints it, and **Mark sale as Packed**
+moves the [status](#fulfillment-status) — it never moves by itself.
+
+Packing on the sale's own list, with the checkboxes above, works as before; those copies are packed but
+on no card. A set [moved to another sale](#moving-sold-sets-to-another-sale) stays packed and leaves its
+card behind, and when you [merge two sales](#merging-two-sales) the other sale's cards come along,
+numbered after the ones already there.
+
+### A copy that does not go in the parcel
+
+**A copy that cannot be found at the packing table can be marked missing, and one you find spoiled can be
+marked damaged.** In the copy row's **⋮** menu, **Mark as missing** or **Mark as damaged**, or **M** and
+**D** in [Packing mode](#packing-mode): the row turns red and its **Pack** chip reads **Missing** or
+**Damaged**, the Sold units heading adds *· 1 missing* or *· 1 damaged* in red, and the **Packed** filter
+gains an option for each while there is any. When the copy can go after all, click its red chip, or
+choose **Found it — not missing** or **Pack it after all — not damaged** in the **⋮** menu: it is back
+to **Pack**. Packing the copy also clears the mark.
+
+Either is only a mark. The copy stays sold on its set, the sale's amounts, the copy itself, its location
+and its offer are untouched, and nothing is sent to the marketplace: a refund, a cancelled line or a
+message to the buyer stays your own next step. A missing or damaged copy is neither packed nor still to
+pack, so it does not hold back the *All copies packed* hint, is not counted by the question asked on the
 way to **Packed**, and **Mark all packed and move** leaves it as it is. The printed
-[packing list](#printing-a-packing-list) says **MISSING** beside it and counts the missing copies in
-its header.
+[packing list](#printing-a-packing-list) says **MISSING** beside a missing one and counts them in its
+header.
 
 **The buyer sees it on the copy-choice page** ([Letting the buyer choose](#letting-the-buyer-choose)):
-a red *Not found while packing* banner at the top of the page shows the missing copies with their
-pictures and numbers, each copy is marked *✕ Not found* and framed in red wherever the page shows it,
-and the *Show the rest of this order* switch says how many are missing behind it. Marking a copy
-found takes all of it off the page again.
+a red banner at the top of the page shows the missing copies, and another the damaged ones, with their
+pictures and numbers, each copy is marked and framed in red wherever the page shows it, and the *Show the
+rest of this order* switch says how many there are behind it. Taking the mark off takes all of it off the
+page again.
 
 Remove a sold set from its card's **⋮** menu (its copies become available again). To remove several
 at once — a buyer who dropped part of an order, or a sale recorded with the wrong sets — tick their
