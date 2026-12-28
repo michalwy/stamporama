@@ -72,6 +72,7 @@ export function CopyThumb({
       <img
         src={photoThumbUrl(collectionId, photoId)}
         alt=""
+        loading="lazy"
         style={{ width: "100%", height: "100%", objectFit: THUMB_OBJECT_FIT, borderRadius: "0.1875rem" }}
       />
     </ThumbPreview>
@@ -92,7 +93,7 @@ export function CopyLine({
 }: {
   collectionId: string;
   copy: PackingModeCopy;
-  detail: string;
+  detail: React.ReactNode;
   current?: boolean;
   faded?: boolean;
   hint?: string;

@@ -8,6 +8,7 @@ import {
   orderPackingWalk,
   packingCardChoices,
   packingMovedFrom,
+  packingQueue,
   packingRound,
   parsePackingSession,
   parsePackingWalk,
@@ -18,6 +19,7 @@ import {
   takePackingCopy,
   type PackingPlacedCopy,
   type PackingRoundCopy,
+  type PackingSession,
   type PackingState,
   type PackingWalk,
   type PackingWalkFields,
@@ -202,17 +204,18 @@ describe("what the next card can be", () => {
   });
 });
 
-describe("the locations still to pack from (#3733)", () => {
-  const at = (id: string, code: string | null, over: Partial<PackingPlacedCopy> = {}): PackingPlacedCopy => ({
-    ...copy(Number(id)),
-    id,
-    state: "todo",
-    locationId: code && `loc-${code}`,
-    location: code,
-    locationPath: code && `Shelf / ${code}`,
-    ...over,
-  });
+type Placed = PackingPlacedCopy & PackingWalkFields;
+const at = (id: string, code: string | null, over: Partial<Placed> = {}): Placed => ({
+  ...copy(Number(id)),
+  id,
+  state: "todo",
+  locationId: code && `loc-${code}`,
+  location: code,
+  locationPath: code && `Shelf / ${code}`,
+  ...over,
+});
 
+describe("the locations still to pack from (#3733)", () => {
   it("counts what is not packed yet, in shelf order, the unfiled last", () => {
     const copies = [
       at("1", null),
@@ -264,5 +267,70 @@ describe("the locations still to pack from (#3733)", () => {
     let s = settlePackingCopy(EMPTY_PACKING_SESSION, "1", "packed");
     s = settlePackingCopy(s, "2", "packed");
     assert.equal(packingMovedFrom(copies, takePackingCopy(s, "2"), copies[1])?.id, "1");
+  });
+});
+
+describe("the queue of the next copies (#3735)", () => {
+  /** The order the round really brings them in, each packed as it comes and the skipped gone through. */
+  const played = (copies: Placed[], session: PackingSession): string[] => {
+    const order: string[] = [];
+    let [now, s] = [copies, session];
+    for (;;) {
+      const round = packingRound(now, s);
+      if (round.kind === "done") return order;
+      if (round.kind === "skipped") {
+        s = revisitSkippedPacking(s);
+        continue;
+      }
+      order.push(round.id);
+      now = now.map((c) => (c.id === round.id ? { ...c, state: "packed" } : c));
+      s = settlePackingCopy(s, round.id, "packed");
+    }
+  };
+  const copies = [
+    at("1", "A"),
+    at("2", "A", { state: "packed" }),
+    at("3", "B"),
+    at("4", "B"),
+    at("5", "C"),
+    at("6", "A", { freeExtra: true }),
+    at("7", "A", { freeExtra: true }),
+  ];
+
+  it("comes as the round will show it, skipped, out of turn or left for the extras", () => {
+    const skipped = skipPackingCopy(skipPackingCopy(EMPTY_PACKING_SESSION, "1"), "3");
+    const sessions: PackingSession[] = [
+      EMPTY_PACKING_SESSION,
+      skipped,
+      takePackingCopy(skipped, "5"),
+      skipPackingCopy(skipped, "6"),
+      skipPackingCopy(EMPTY_PACKING_SESSION, "6"),
+      { ...EMPTY_PACKING_SESSION, skipped: ["1", "3", "4", "5"], leave: "extras" },
+      { ...EMPTY_PACKING_SESSION, skipped: ["1", "3", "4", "5"] },
+    ];
+    for (const s of sessions) {
+      assert.deepEqual(packingQueue(copies, s).map((e) => e.copy.id), played(copies, s), JSON.stringify(s));
+    }
+    assert.deepEqual(packingQueue(copies, skipped).map((e) => e.copy.id), ["4", "5", "1", "3", "6", "7"]);
+  });
+
+  it("marks where the location and the lot change", () => {
+    const lots = [
+      at("1", "A", { lineId: "x" }),
+      at("2", "B", { lineId: "x" }),
+      at("3", "B", { lineId: "y" }),
+      at("4", "B", { freeExtra: true }),
+      at("5", "B", { freeExtra: true }),
+    ];
+    assert.deepEqual(
+      packingQueue(lots, EMPTY_PACKING_SESSION).map((e) => [e.newLocation, e.newLot]),
+      [
+        [false, true],
+        [true, false],
+        [false, true],
+        [false, true],
+        [false, false],
+      ]
+    );
   });
 });

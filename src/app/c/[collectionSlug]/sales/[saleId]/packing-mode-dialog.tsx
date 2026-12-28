@@ -65,6 +65,7 @@ import {
   SECTION_CAPTION,
 } from "./packing-mode-parts";
 import { PackingModeEnd } from "./packing-mode-end";
+import { PackingQueue } from "./packing-queue";
 
 type ActionResult = { status: string; message?: string };
 
@@ -539,13 +540,13 @@ export function PackingModeDialog({
                     onAll={() => setLocationsOpen(true)}
                   />
                   <LookAlikes collectionId={collectionId} copy={current} onCompare={setCompared} />
-                  <Lot
+                  <PackingQueue
                     collectionId={collectionId}
-                    copy={current}
-                    lot={data.lots[current.lineId]}
-                    queue={queue}
+                    copies={queue}
+                    session={session}
+                    lots={data.lots}
+                    lotsTogether={walk.lotsTogether}
                     cards={cards}
-                    skipped={session.skipped}
                     onTake={take}
                   />
                 </>
@@ -915,69 +916,6 @@ function LookAlikes({
         {copy.lookAlikes.map((l) => tile(l.photos[0]?.id, `Leave ${formatItemNo(l.itemNo)}`, false, l.itemNo))}
       </div>
     </div>
-  );
-}
-
-/** The rest of the sold set this copy left in: what is packed and where, and what is still to come. */
-function Lot({
-  collectionId,
-  copy,
-  lot,
-  queue,
-  cards,
-  skipped,
-  onTake,
-}: {
-  collectionId: string;
-  copy: PackingModeCopy;
-  lot: PackingModeData["lots"][string] | undefined;
-  queue: readonly PackingModeCopy[];
-  cards: readonly PackingModeCard[];
-  skipped: readonly string[];
-  onTake: (id: string) => void;
-}) {
-  const own = queue.filter((c) => c.lineId === copy.lineId);
-  if (!lot || own.length < 2) return null;
-  const detail = (c: PackingModeCopy) => {
-    if (c.id === copy.id) return "on screen";
-    if (c.state === "packed") return cards.find((k) => k.id === c.cardId)?.name ?? "packed";
-    if (c.state !== "todo") return c.state;
-    const place = c.locationRef ?? c.location ?? "no location";
-    return skipped.includes(c.id) ? `skipped · ${place}` : place;
-  };
-  return (
-    <>
-      <div style={{ display: "flex", flexDirection: "column", gap: "0.125rem" }}>
-        <span style={SECTION_CAPTION}>{lot.freeExtra ? "Free extras" : "Lot"}</span>
-        {!lot.freeExtra && (
-          <span style={{ fontSize: "0.8125rem", color: "var(--color-text-secondary)", overflowWrap: "anywhere" }}>
-            {lot.title}
-          </span>
-        )}
-      </div>
-      {own.map((c) => (
-        <CopyLine
-          key={c.id}
-          collectionId={collectionId}
-          copy={c}
-          detail={`${formatItemNo(c.itemNo)} · ${detail(c)}`}
-          current={c.id === copy.id}
-          faded={c.state !== "todo"}
-          hint="Take it next"
-          onPick={c.state === "todo" && c.id !== copy.id ? () => onTake(c.id) : undefined}
-          end={
-            c.state === "packed" ? (
-              <span style={{ color: "var(--color-accent)", display: "inline-flex" }}>
-                <Icon name="check" size="sm" />
-              </span>
-            ) : undefined
-          }
-        />
-      ))}
-      <span style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
-        {own.filter((c) => c.state === "packed").length} of {own.length} packed
-      </span>
-    </>
   );
 }
 
