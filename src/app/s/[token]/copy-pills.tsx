@@ -1,5 +1,6 @@
 "use client";
 
+import type { SaleSharePieceView } from "@/lib/sale-share-choice";
 import type { SaleShareLabels } from "@/lib/sale-share-labels";
 
 // The two per-copy pills of the buyer page, in a file of their own so that the copy columns
@@ -12,8 +13,16 @@ export function UnknownVariant({ labels }: { labels: SaleShareLabels }) {
   return <span className="ss-unk">? {labels.unknownVariant}</span>;
 }
 
-/** *Not found* (#3162): the copy was not found at the packing table. Solid, in the error colours —
- *  louder than *Variant not determined*, because it is about what the buyer will receive. */
-export function MissingPill({ labels }: { labels: SaleShareLabels }) {
-  return <span className="ss-miss">✕ {labels.missingPill}</span>;
+/** *Not found* (#3162) or *Damaged* (#3718): the copy is on the order and is not put in the parcel.
+ *  Solid, in the error colours — louder than *Variant not determined*, because it is about what the
+ *  buyer will receive. Nothing for a copy that is neither. */
+export function LeftOutPill({
+  piece,
+  labels,
+}: {
+  piece: Pick<SaleSharePieceView, "missing" | "damaged">;
+  labels: SaleShareLabels;
+}) {
+  if (!piece.missing && !piece.damaged) return null;
+  return <span className="ss-miss">✕ {piece.missing ? labels.missingPill : labels.damagedPill}</span>;
 }

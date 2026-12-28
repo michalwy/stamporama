@@ -340,8 +340,16 @@ export function parsePackingRowOrder(value: string | null | undefined): PackingR
   return (PACKING_ROW_ORDERS as readonly string[]).includes(value ?? "") ? (value as PackingRowOrder) : "ref";
 }
 
+/** What the orders below read of a row — so Packing mode (#3718) walks a sale by the sheet's own rules. */
+export type PackingOrderFields = Pick<
+  PackingListRow,
+  "catalog" | "condition" | "itemNo" | "locationRef" | "locationPath" | "issueName" | "issued"
+>;
+
 /** The comparator behind each order a collector can pick. */
-export function packingRowComparator(order: PackingRowOrder): (a: PackingListRow, b: PackingListRow) => number {
+export function packingRowComparator(
+  order: PackingRowOrder
+): (a: PackingOrderFields, b: PackingOrderFields) => number {
   switch (order) {
     case "ref":
       return compareByLocation;
@@ -684,7 +692,7 @@ function compareSets(a: PackingListGroup, b: PackingListGroup): number {
 }
 
 /** Rows by location path (unfiled last), then as {@link compareByShelf}. */
-function compareByLocation(a: PackingListRow, b: PackingListRow): number {
+function compareByLocation(a: PackingOrderFields, b: PackingOrderFields): number {
   if (a.locationPath !== b.locationPath) {
     if (a.locationPath === null) return 1;
     if (b.locationPath === null) return -1;
@@ -695,7 +703,7 @@ function compareByLocation(a: PackingListRow, b: PackingListRow): number {
 }
 
 /** Rows by in-location ref (prefix then number, blanks last), then catalog label, then condition. */
-function compareByShelf(a: PackingListRow, b: PackingListRow): number {
+function compareByShelf(a: PackingOrderFields, b: PackingOrderFields): number {
   const byRef = compareLocationRef(a.locationRef, b.locationRef);
   if (byRef !== 0) return byRef;
   return compareByCatalog(a, b);
@@ -703,7 +711,7 @@ function compareByShelf(a: PackingListRow, b: PackingListRow): number {
 
 /** Rows by issue date — year, month, day, each unknown after the known — then as
  *  {@link compareByCatalog} (#2838). */
-function compareByIssueDate(a: PackingListRow, b: PackingListRow): number {
+function compareByIssueDate(a: PackingOrderFields, b: PackingOrderFields): number {
   for (const part of ["year", "month", "day"] as const) {
     const x = a.issued[part];
     const y = b.issued[part];
@@ -716,7 +724,7 @@ function compareByIssueDate(a: PackingListRow, b: PackingListRow): number {
 }
 
 /** Rows by series name (none last), then as {@link compareByIssueDate} (#2838). */
-function compareBySeries(a: PackingListRow, b: PackingListRow): number {
+function compareBySeries(a: PackingOrderFields, b: PackingOrderFields): number {
   if (a.issueName !== b.issueName) {
     if (a.issueName === null) return 1;
     if (b.issueName === null) return -1;
@@ -728,7 +736,7 @@ function compareBySeries(a: PackingListRow, b: PackingListRow): number {
 
 /** Rows by catalog label, then condition, then copy number — the order of a sheet that prints no
  *  shelf refs. The copy number settles two copies of one stamp (#2708), so they read ascending. */
-function compareByCatalog(a: PackingListRow, b: PackingListRow): number {
+function compareByCatalog(a: PackingOrderFields, b: PackingOrderFields): number {
   const byCatalog = COLLATOR.compare(a.catalog, b.catalog);
   if (byCatalog !== 0) return byCatalog;
   const byCondition = COLLATOR.compare(a.condition ?? "", b.condition ?? "");

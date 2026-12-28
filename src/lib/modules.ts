@@ -274,6 +274,7 @@ export const MODULES: readonly ModuleDefinition[] = [
       "shipping-options",
       "carrier*",
       "packing-list",
+      "packing-mode",
       "tracking-rules",
       "service-supplies",
       "free-extra-*",

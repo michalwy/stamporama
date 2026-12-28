@@ -9,6 +9,7 @@ runsAsTheRestrictedRole("sale parcels", [
   "ai-buyer-message.test.ts",
   "buyer-page-by-link.test.ts",
   "carrier-tracking.test.ts",
+  "packing-cards.test.ts",
   "packing-look-alikes.test.ts",
   "sale-buyer-message.test.ts",
   "sale-copies-packed.test.ts",

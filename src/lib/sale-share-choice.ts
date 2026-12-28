@@ -24,6 +24,7 @@ import type { SaleShareAccess } from "./sale-share";
 import { loadTradeShareNames } from "./trade-share-translation";
 import { isUnknownVariantCopy, VARIANT_FLAG_SELECT } from "./variant-classification";
 import { sortSetItems } from "./offer-set-order";
+import { packingMarks } from "./sale-status";
 
 // **Which of these copies would you like?** (#699; ADR-0013 §7) — the question the buyer's link
 // asks, and the answer on its way back.
@@ -110,6 +111,9 @@ export interface SaleSharePieceView {
    *  wherever it is drawn and names it in a banner at the top. Only a copy on the order can be — a
    *  candidate of another set is not in the parcel to be missed. */
   missing: boolean;
+  /** The copy is on this order and was found **damaged** at the packing table (#3718), so it is not
+   *  in the parcel: marked and named as a missing one is. */
+  damaged: boolean;
   /** The same copy as the measuring viewer opens it; null when it has no front or back. */
   copy: SaleShareCopyView | null;
 }
@@ -163,6 +167,8 @@ export interface SaleShareView {
    *  the banner at the top of the page names them, so the buyer learns it without opening anything.
    *  Each is also marked where the page draws it. Empty on nearly every order. */
   missing: SaleSharePieceView[];
+  /** The order's copies found **damaged** there (#3718), named in a banner of their own. */
+  damaged: SaleSharePieceView[];
   /** Whether a pick may still be made — up to the parcel being packed or the seller locking the
    *  choice (#2802), and no further. */
   open: boolean;
@@ -231,7 +237,9 @@ export async function readSaleShareView(
       items: {
         select: {
           itemId: true,
+          packed: true,
           missingAt: true,
+          damagedAt: true,
           item: {
             select: {
               stamp: { select: { primaryCatalogSortKey: true } },
@@ -243,13 +251,14 @@ export async function readSaleShareView(
     },
   });
 
-  // Copies found missing at the packing table (#3162), in the order's own order: each line's copies
-  // as the page draws them (the set's order, else catalogue order).
-  const missingIds = new Set(
-    allLines.flatMap((line) => line.items.filter((li) => li.missingAt !== null).map((li) => li.itemId))
-  );
-  const missingOrder = allLines.flatMap((line) =>
-    line.items.some((li) => li.missingAt !== null)
+  // Copies found missing (#3162) or damaged (#3718) at the packing table, in the order's own order:
+  // each line's copies as the page draws them (the set's order, else catalogue order).
+  const sold = allLines.flatMap((line) => line.items.map((li) => ({ itemId: li.itemId, ...packingMarks(li) })));
+  const missingIds = new Set(sold.filter((li) => li.missing).map((li) => li.itemId));
+  const damagedIds = new Set(sold.filter((li) => li.damaged).map((li) => li.itemId));
+  const isLeftOut = (itemId: string) => missingIds.has(itemId) || damagedIds.has(itemId);
+  const leftOutOrder = allLines.flatMap((line) =>
+    line.items.some((li) => isLeftOut(li.itemId))
       ? sortSetItems(
           line.items.map((li) => ({
             itemId: li.itemId,
@@ -259,7 +268,7 @@ export async function readSaleShareView(
           }))
         )
           .map((row) => row.itemId)
-          .filter((itemId) => missingIds.has(itemId))
+          .filter(isLeftOut)
       : []
   );
 
@@ -369,7 +378,7 @@ export async function readSaleShareView(
   }
 
   // Every scan on the page in one query, never one per option; the copies' numbers likewise.
-  const allItemIds = new Set([...itemsBySet.values(), ...itemsByOtherLine.values(), missingOrder].flat());
+  const allItemIds = new Set([...itemsBySet.values(), ...itemsByOtherLine.values(), leftOutOrder].flat());
   const photos = await photoIdsFor(collectionId, allItemIds);
   const facts = await pieceFactsFor(collectionId, allItemIds);
   const itemNos = new Map([...facts].map(([itemId, fact]) => [itemId, fact.itemNo]));
@@ -386,6 +395,7 @@ export async function readSaleShareView(
         photoIds: photos.get(itemId) ?? [],
         unknownVariant: fact.stamp ? isUnknownVariantCopy(fact.stamp, fact.asMainType) : false,
         missing: missingIds.has(itemId),
+        damaged: damagedIds.has(itemId),
         copy: sides.length === 0 ? null : { label, sides },
       },
     ];
@@ -419,7 +429,8 @@ export async function readSaleShareView(
     soldAt: sale.soldAt.toISOString(),
     lines,
     otherLines,
-    missing: missingOrder.flatMap(pieceOf),
+    missing: leftOutOrder.filter((id) => missingIds.has(id)).flatMap(pieceOf),
+    damaged: leftOutOrder.filter((id) => damagedIds.has(id)).flatMap(pieceOf),
     open,
     closedMessage: open
       ? null

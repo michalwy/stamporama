@@ -7,7 +7,7 @@ import type { SaleShareLabels } from "@/lib/sale-share-labels";
 import { openViewerAt, type ViewerAt } from "@/lib/sale-share-viewer";
 import { SharePhotos } from "@/app/share/share-photos";
 import { ChoiceViewer } from "./choice-viewer";
-import { MissingPill, UnknownVariant } from "./copy-pills";
+import { LeftOutPill, UnknownVariant } from "./copy-pills";
 
 // **Every copy of a set, side by side** (#3120; the owner, 2026-12-13). A lot of a series is the whole
 // run, and a buyer choosing between two runs has to see every stamp of each — not the first copy's
@@ -17,7 +17,8 @@ import { MissingPill, UnknownVariant } from "./copy-pills";
 //
 // A copy filed under a stamp whose variant is not settled says so under its pictures (*Variant not
 // determined*): per copy, because copies of one listing can differ in it. A copy not found at the
-// packing table (#3162) says *Not found*, framed in the error colour.
+// packing table (#3162) says *Not found*, and one found damaged there (#3718) *Damaged*, framed in the
+// error colour.
 
 /** The columns, one per copy. Clicking a picture opens the line's viewer on the whole set (#3150)
  *  where the copy has a front or a back; a copy with only other scans keeps the plain lightbox. */
@@ -35,7 +36,7 @@ export function SetPieces({
   return (
     <div className="ss-set">
       {pieces.map((piece) => (
-        <div key={piece.label} className="ss-set-copy" data-missing={piece.missing ? "true" : undefined}>
+        <div key={piece.label} className="ss-set-copy" data-missing={piece.missing || piece.damaged ? "true" : undefined}>
           <div className="ss-set-pics">
             {piece.photoIds.length > 0 ? (
               <SharePhotos
@@ -51,7 +52,7 @@ export function SetPieces({
             {piece.caption && <b>{piece.caption}</b>}
             <span>{piece.label}</span>
             {piece.unknownVariant && <UnknownVariant labels={labels} />}
-            {piece.missing && <MissingPill labels={labels} />}
+            <LeftOutPill piece={piece} labels={labels} />
           </div>
         </div>
       ))}

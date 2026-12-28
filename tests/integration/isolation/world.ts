@@ -462,6 +462,7 @@ export function rowsOf(world: World): Record<string, Row> {
     sale_status_event: { status: "ordered" },
     sale_cancelled_line: { price: 1, position: 0 },
     sale_supply_line: { quantity: 1 },
+    sale_packing_card: { cardNo: 1 },
     sale_supply_use: { quantity: 1, batchId: id("purchase_supply_line"), lineId: id("sale_supply_line") },
     sale_attachment: { ...file, contentType: "image/jpeg", storageKey: `${id("collection")}/sale.jpg`, fileName: `${mark}.jpg` },
     // Sealed too, so that the seller's own reads can show the address (#3678).

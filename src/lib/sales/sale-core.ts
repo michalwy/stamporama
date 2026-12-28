@@ -65,6 +65,7 @@ import { saleAttachmentRefs } from "../sale-attachments";
 import { buildTrackingUrl } from "../tracking-rules";
 import { keepConversationWithBuyer } from "../conversation-log";
 import { readShareAddress, type ShareAddress } from "../share-address";
+import { packingCardName } from "../packing-mode";
 import { settleSupplies } from "../supply-settlement";
 import {
   SALE_SUPPLY_COST_SELECT,
@@ -104,6 +105,7 @@ import {
   isSaleSent,
   isSaleStatus,
   packingCounts,
+  packingMarks,
   SALE_CANCELLED,
   UNSENT_SALE_STATUSES,
   type SaleStatus,
@@ -174,7 +176,9 @@ export type SaleBlockReason =
   /** A sale that cannot be cancelled (#2500): already sent, already cancelled, or changed meanwhile. */
   | "cannot-cancel"
   /** A change to a cancelled sale's sold sets or status (#2500) — it is a record now. */
-  | "sale-cancelled";
+  | "sale-cancelled"
+  /** A packing card asked for something it cannot do (#3718): one with copies on it is not removed. */
+  | "packing-card";
 
 /** Raised when a sale action is refused by a domain guard. `message` is user-facing; the server
  * action maps it to an `{ status: "error" }` response. */
@@ -705,10 +709,13 @@ export async function setSaleLineItemPacked(
     throw new NotFoundError("Sold copy not found or access denied.");
   }
   await collectionDb(collectionId).$transaction(async (tx) => {
-    // Packing a copy is finding it (#3162): the missing mark goes with it.
+    // Packing a copy is finding it (#3162): the missing mark goes with it, and so does the damaged one
+    // (#3718). Unpacking takes it off its card.
     await tx.saleLineItem.update({
       where: { itemId },
-      data: packed ? { packed, missingAt: null } : { packed },
+      data: packed
+        ? { packed, missingAt: null, damagedAt: null }
+        : { packed, packingCardId: null, packedSeq: null },
     });
     if (packed) {
       await takeOffLocationTx(tx, { id: itemId }, { source: "sale_packing", sourceId: row.saleLine.saleId });
@@ -732,10 +739,37 @@ export async function setSaleLineItemMissing(
   itemId: string,
   missing: boolean
 ): Promise<void> {
+  await setLeftOut(ownerId, collectionId, itemId, "missingAt", missing);
+}
+
+/**
+ * Mark one sold copy **damaged**, or fit to go after all (#3718): it was in hand at the packing table
+ * and is not put in the parcel. The owner, 2026-12-28: a mark on the sale and nothing more, exactly as
+ * *missing* is — amounts, copy, location and offer stay as they are — and the three, packed, missing
+ * and damaged, exclude each other.
+ */
+export async function setSaleLineItemDamaged(
+  ownerId: string,
+  collectionId: string,
+  itemId: string,
+  damaged: boolean
+): Promise<void> {
+  await setLeftOut(ownerId, collectionId, itemId, "damagedAt", damaged);
+}
+
+/** Set or clear one of the two marks that keep a sold copy out of the parcel. */
+async function setLeftOut(
+  ownerId: string,
+  collectionId: string,
+  itemId: string,
+  mark: "missingAt" | "damagedAt",
+  on: boolean
+): Promise<void> {
   const row = await collectionDb(collectionId).saleLineItem.findUnique({
     where: { itemId, item: { collectionId } },
     select: {
       missingAt: true,
+      damagedAt: true,
       saleLine: { select: { sale: { select: { collection: { select: { ownerId: true } } } } } },
     },
   });
@@ -744,7 +778,16 @@ export async function setSaleLineItemMissing(
   }
   await collectionDb(collectionId).saleLineItem.update({
     where: { itemId },
-    data: missing ? { missingAt: row.missingAt ?? new Date(), packed: false } : { missingAt: null },
+    data: on
+      ? {
+          missingAt: null,
+          damagedAt: null,
+          [mark]: row[mark] ?? new Date(),
+          packed: false,
+          packingCardId: null,
+          packedSeq: null,
+        }
+      : { [mark]: null },
   });
 }
 
@@ -777,15 +820,15 @@ export async function markSaleCopiesPacked(
     throw new NotFoundError("Sale not found or access denied.");
   }
   return collectionDb(collectionId).$transaction(async (tx) => {
-    // A copy found missing (#3162) is left as it is: nobody can put it in the parcel, and it is not
-    // what "they did all go in, the marks were never made" is about.
+    // A copy found missing (#3162) or damaged (#3718) is left as it is: it does not go in the parcel,
+    // and it is not what "they did all go in, the marks were never made" is about.
     const result = await tx.saleLineItem.updateMany({
-      where: { saleLine: { saleId }, packed: false, missingAt: null },
+      where: { saleLine: { saleId }, packed: false, missingAt: null, damagedAt: null },
       data: { packed: true },
     });
     await takeOffLocationTx(
       tx,
-      { saleLineItems: { some: { saleLine: { saleId }, missingAt: null } } },
+      { saleLineItems: { some: { saleLine: { saleId }, packed: true } } },
       { source: "sale_packing", sourceId: saleId }
     );
     return result.count;
@@ -2607,6 +2650,8 @@ export interface SaleDetail {
   /** How many of the sale's copies were found **missing** at the packing table (#3162) — counted
    * neither as packed nor as to pack. */
   missingItemCount: number;
+  /** How many were found **damaged** there (#3718) — counted the same way. */
+  damagedItemCount: number;
   lines: SaleDetailLine[];
   /** The buyer's link for choosing their own copy (#699), or null when the sale has none. Here
    *  rather than behind a second fetch, so the header can say a question is out there — and whether
@@ -2804,6 +2849,7 @@ export async function getSaleDetail(
         select: {
           packed: true,
           missingAt: true,
+          damagedAt: true,
           itemId: true,
           item: { select: { ...STAMP_LABEL_SELECT, ...SALE_PROFIT_COPY_SELECT.item.select } },
         },
@@ -2883,12 +2929,13 @@ export async function getSaleDetail(
 
   // "All packed" hint (#192): true only when every copy that can go in the parcel is packed. Never
   // changes the status — the detail view surfaces it as a prompt to advance to `packed`. A copy found
-  // missing (#3162) is neither packed nor to pack.
+  // missing (#3162) or damaged (#3718) is neither packed nor to pack.
   const allCopies = sale.lines.flatMap((l) => l.items);
-  const packing = packingCounts(allCopies.map((i) => ({ packed: i.packed, missing: i.missingAt !== null })));
+  const packing = packingCounts(allCopies.map(packingMarks));
   const allItemsPacked = packing.allPacked;
   const unpackedItemCount = packing.unpacked;
   const missingItemCount = packing.missing;
+  const damagedItemCount = packing.damaged;
 
   // Where *Write on Colnect* goes (#2919), asked of the platform module
   // registry (#3313): the sales core imports no marketplace.
@@ -3004,6 +3051,7 @@ export async function getSaleDetail(
     allItemsPacked: allItemsPacked,
     unpackedItemCount,
     missingItemCount,
+    damagedItemCount,
     lines,
     share: sale.shareToken
       ? {
@@ -3264,6 +3312,8 @@ async function cancelSaleIn(
     // Deleting the lines cascades their copies (#192's packed marks with them): every copy is free.
     await tx.saleLine.deleteMany({ where: { saleId } });
     await tx.saleSupplyLine.deleteMany({ where: { saleId } });
+    // Nothing is packed any more, so there is no card to pack it onto (#3718).
+    await tx.salePackingCard.deleteMany({ where: { saleId } });
     // The packing supplies it used go back to stock and cover any other sale short of them (#1898).
     await settleSupplies(
       tx,
@@ -3544,6 +3594,7 @@ export async function mergeSales(
       (choices.postage === "sum" ? postageSumRefusal(remaining, other) : null);
     if (refusal) throw new SaleActionBlockedError("cannot-merge", refusal);
 
+    await movePackingCards(tx, otherSaleId, remainingSaleId);
     await tx.saleLine.updateMany({ where: { saleId: otherSaleId }, data: { saleId: remainingSaleId } });
     await tx.saleSupplyLine.updateMany({
       where: { saleId: otherSaleId },
@@ -3583,6 +3634,41 @@ export async function mergeSales(
       otherRow.supplyLines.map((l) => l.supplyId)
     );
     return remainingSaleId;
+  });
+}
+
+/**
+ * The other sale's packing cards onto the remaining one (#3718), numbered after its own and packed
+ * after them, with the copies on them and the supply units they stand for. A card still called by its
+ * number is called by the new one, so the packing list never prints two *Card 1*. Runs before the
+ * lines move, while the other sale's copies can still be told apart.
+ */
+async function movePackingCards(tx: DbTransaction, otherSaleId: string, remainingSaleId: string): Promise<void> {
+  const [cards, lastCard, lastPacked] = await Promise.all([
+    tx.salePackingCard.findMany({
+      where: { saleId: otherSaleId },
+      orderBy: { cardNo: "asc" },
+      select: { id: true, cardNo: true, name: true },
+    }),
+    tx.salePackingCard.aggregate({ where: { saleId: remainingSaleId }, _max: { cardNo: true } }),
+    tx.saleLineItem.aggregate({ where: { saleLine: { saleId: remainingSaleId } }, _max: { packedSeq: true } }),
+  ]);
+  if (cards.length === 0) return;
+  const after = lastCard._max.cardNo ?? 0;
+  for (const card of cards) {
+    const cardNo = after + card.cardNo;
+    await tx.salePackingCard.update({
+      where: { id: card.id },
+      data: {
+        saleId: remainingSaleId,
+        cardNo,
+        name: card.name === packingCardName(card.cardNo) ? packingCardName(cardNo) : card.name,
+      },
+    });
+  }
+  await tx.saleLineItem.updateMany({
+    where: { saleLine: { saleId: otherSaleId }, packedSeq: { not: null } },
+    data: { packedSeq: { increment: lastPacked._max.packedSeq ?? 0 } },
   });
 }
 
@@ -3799,6 +3885,11 @@ async function moveSaleLinesIn(
   }
 
   await tx.saleLine.updateMany({ where: { id: { in: lineIds } }, data: { saleId: to.id } });
+  // A packed copy stays packed, but the card it lay on is the source sale's (#3718).
+  await tx.saleLineItem.updateMany({
+    where: { saleLineId: { in: lineIds } },
+    data: { packingCardId: null, packedSeq: null },
+  });
   // Free extras moved onto a sale that has its own join that sale's one line (#2420).
   await foldFreeExtraLines(tx, to.id);
   return {
@@ -3833,6 +3924,8 @@ export interface SaleCopyItem extends ItemListItem {
   packed: boolean;
   /** Found missing at the packing table (#3162); never together with {@link packed}. */
   missing: boolean;
+  /** Found damaged there (#3718); never together with either. */
+  damaged: boolean;
   /** The number (#416) of the offer this copy left through, or null — a line keeps its sale when the
    * offer is later deleted (`SetNull`), and a historical sale then has no listing to name. Printed
    * on the packing list (#474) as the reference the marketplace correspondence is about. */
@@ -3857,6 +3950,7 @@ async function withPacked(collectionId: string, items: ItemListItem[]): Promise<
       itemId: true,
       packed: true,
       missingAt: true,
+      damagedAt: true,
       saleLine: {
         select: { id: true, freeExtra: true, offerSetId: true, offer: { select: { offerNo: true } } },
       },
@@ -3875,8 +3969,7 @@ async function withPacked(collectionId: string, items: ItemListItem[]): Promise<
     return {
       ...i,
       ...takenFrom.get(i.id),
-      packed: row?.packed ?? false,
-      missing: row ? row.missingAt !== null : false,
+      ...(row ? packingMarks(row) : { packed: false, missing: false, damaged: false }),
       offerNo: row?.saleLine.offer?.offerNo ?? null,
       saleLineId: row?.saleLine.id ?? "",
       freeExtra: row?.saleLine.freeExtra ?? false,

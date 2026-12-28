@@ -10,24 +10,24 @@
 
 /**
  * The summary for a sale's `lines` with `unpackedCount` of their copies not yet packed and
- * `missingCount` found missing (#3162), or null for a sale with no sold sets. Every copy packed reads
- * *all packed*; a sale whose sets hold no copies says nothing about packing. A missing copy is
- * neither packed nor to pack, so a sale with one never reads *all packed*: the screen states the
- * missing count beside this, in its own colour.
+ * `leftOutCount` found missing (#3162) or damaged (#3718), or null for a sale with no sold sets. Every
+ * copy packed reads *all packed*; a sale whose sets hold no copies says nothing about packing. A copy
+ * left out is neither packed nor to pack, so a sale with one never reads *all packed*: the screen
+ * states those counts beside this, in their own colour.
  */
 export function soldUnitsSummary(
   lines: readonly { copyCount: number }[],
   unpackedCount: number,
-  missingCount = 0
+  leftOutCount = 0
 ): string | null {
   if (lines.length === 0) return null;
   const copies = lines.reduce((sum, l) => sum + l.copyCount, 0);
   const parts = [plural(lines.length, "set", "sets"), plural(copies, "copy", "copies")];
   if (copies > 0) {
     parts.push(
-      unpackedCount === 0 && missingCount === 0
+      unpackedCount === 0 && leftOutCount === 0
         ? "all packed"
-        : `${Math.max(0, copies - unpackedCount - missingCount)} packed`
+        : `${Math.max(0, copies - unpackedCount - leftOutCount)} packed`
     );
   }
   return parts.join(" · ");

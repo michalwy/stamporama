@@ -151,10 +151,27 @@ export default async function SaleSharePage({ params, searchParams }: SharePageP
           {view.orderRef ? ` · ${labels.order} ${view.orderRef}` : ""}
         </p>
 
-        {/* Copies not found at the packing table (#3162), first thing on the page whatever else it
+        {/* Copies not found at the packing table (#3162), and those found damaged (#3718), first thing on the page whatever else it
             says: the buyer learns it here without opening anything, and each copy is marked again
             where the page draws it. */}
-        <MissingCopies token={token} view={view} language={language} labels={labels} />
+        <LeftOutCopies
+          token={token}
+          title={labels.missingTitle}
+          note={labels.missingNote}
+          pieces={view.missing}
+          scanning={view.scanning}
+          language={language}
+          labels={labels}
+        />
+        <LeftOutCopies
+          token={token}
+          title={labels.damagedTitle}
+          note={labels.damagedNote}
+          pieces={view.damaged}
+          scanning={view.scanning}
+          language={language}
+          labels={labels}
+        />
 
         {view.lines.length === 0 ? (
           // Nothing outstanding: either the seller settled every line themselves, or they never had
@@ -310,12 +327,11 @@ function RestOfOrder({
   labels: SaleShareLabels;
 }) {
   if (view.otherLines.length === 0) return null;
-  // A copy not found at the packing table behind the switch (#3162) is counted on it; the banner at
-  // the top already names it, so the switch stays off as it always is.
-  const missing = view.otherLines.reduce(
-    (sum, line) => sum + line.pieces.filter((piece) => piece.missing).length,
-    0
-  );
+  // A copy not found at the packing table (#3162), or damaged there (#3718), behind the switch is
+  // counted on it; the banner at the top already names it, so the switch stays off as it always is.
+  const behind = view.otherLines.flatMap((line) => line.pieces);
+  const missing = behind.filter((piece) => piece.missing).length;
+  const damaged = behind.filter((piece) => piece.damaged).length;
   return (
     <details className="ss-rest">
       <summary>
@@ -323,6 +339,9 @@ function RestOfOrder({
         {fillCount(labels.restShow, view.otherLines.length)}
         {missing > 0 && (
           <span className="ss-rest-missing">· {fillCount(labels.restMissing, missing)}</span>
+        )}
+        {damaged > 0 && (
+          <span className="ss-rest-missing">· {fillCount(labels.restDamaged, damaged)}</span>
         )}
       </summary>
       <p className="ss-rest-note">{labels.restNote}</p>
@@ -345,22 +364,28 @@ function RestOfOrder({
   );
 }
 
-/** **Not found while packing** (#3162): the order's copies the seller could not find at the packing
- *  table, in a banner in the error colours at the top of the page — their pictures, which stamp each
- *  is and its number, opening in the same look-only viewer as the rest of the page. Nothing on the
- *  order is missing on nearly every visit, and then there is nothing here at all. */
-function MissingCopies({
+/** Copies of the order that are not put in the parcel, in a banner in the error colours at the top of
+ *  the page: **not found while packing** (#3162), and in a banner of its own **damaged** (#3718) —
+ *  their pictures, which stamp each is and its number, opening in the same look-only viewer as the
+ *  rest of the page. Nearly every order has none, and then there is nothing here at all. */
+function LeftOutCopies({
   token,
-  view,
+  title,
+  note,
+  pieces,
+  scanning,
   language,
   labels,
 }: {
   token: string;
-  view: SaleShareView;
+  title: string;
+  note: string;
+  pieces: SaleShareView["missing"];
+  scanning: SaleShareView["scanning"];
   language: string;
   labels: SaleShareLabels;
 }) {
-  if (view.missing.length === 0) return null;
+  if (pieces.length === 0) return null;
   return (
     <section className="ss-missing" role="status">
       <div className="ss-missing-head">
@@ -368,16 +393,16 @@ function MissingCopies({
           !
         </span>
         <div>
-          <p className="ss-missing-title">{labels.missingTitle}</p>
-          <p className="ss-missing-text">{labels.missingNote}</p>
+          <p className="ss-missing-title">{title}</p>
+          <p className="ss-missing-text">{note}</p>
         </div>
       </div>
       <div className="ss-missing-pics">
         <OtherLinePieces
           token={token}
-          title={labels.missingTitle}
-          pieces={view.missing}
-          scanning={view.scanning}
+          title={title}
+          pieces={pieces}
+          scanning={scanning}
           labels={labels}
           language={language}
         />

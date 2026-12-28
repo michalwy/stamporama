@@ -46,6 +46,7 @@ import { BuyerMessageDialog } from "./buyer-message-dialog";
 import { PaidTotalDialog } from "./paid-total-dialog";
 import { ShipmentDialog } from "./shipment-dialog";
 import { UnpackedCopiesDialog } from "./unpacked-copies-dialog";
+import { PackingModeDialog } from "./packing-mode-dialog";
 import { SaleSuppliesCard } from "./sale-supplies-card";
 import { SaleAttachmentsCard } from "./sale-attachments-card";
 import { SaleNoteCard } from "./sale-note-card";
@@ -182,6 +183,8 @@ type Dialog =
   /** The ticked sets to remove (#2315), and those a refusal named as no longer on the sale. */
   | { kind: "removeSets"; lineIds: string[]; goneLineIds?: string[] }
   | { kind: "unpacked"; next: SaleStatus }
+  /** *Packing mode* (#3718): the sale packed one copy at a time. */
+  | { kind: "packing" }
   /** *Cancel sale* (#2500): the buyer never paid. */
   | { kind: "cancel" };
 
@@ -261,7 +264,11 @@ export function SaleDetailPanel({
   const packedIdx = SALE_STATUS_ORDER.indexOf("packed");
   const showPackedHint = sale.allItemsPacked && statusIdx >= 0 && statusIdx < packedIdx;
   // The Sold units heading's figures (#2231), refreshed with the sale on every pack, add, remove and move.
-  const soldSummary = soldUnitsSummary(sale.lines, sale.unpackedItemCount, sale.missingItemCount);
+  const soldSummary = soldUnitsSummary(
+    sale.lines,
+    sale.unpackedItemCount,
+    sale.missingItemCount + sale.damagedItemCount
+  );
 
   /**
    * The other direction of the same fact (#973): the sale is being moved to `packed` **or past
@@ -412,6 +419,23 @@ export function SaleDetailPanel({
     });
   }
 
+  // Drawn on the screen, and again at the end of Packing mode (#3718), where more can be added.
+  const suppliesCard = (
+    <SaleSuppliesCard
+      collectionId={collectionId}
+      saleId={sale.id}
+      supplies={sale.supplies}
+      postageBase={sale.shippingRateMissing ? null : sale.shippingBase}
+      myShippingBase={sale.myShippingBase}
+      baseCurrency={sale.baseCurrency}
+      dictionary={packingSupplies}
+      isPending={isPending}
+      error={error}
+      run={run}
+      clearError={() => setError(undefined)}
+    />
+  );
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
       {/* Header */}
@@ -510,6 +534,22 @@ export function SaleDetailPanel({
               },
             ]}
           />
+          {/* The parcel packed at the computer (#3718), with how many copies are left to pack; the same
+              button goes on where packing stopped. */}
+          {sale.lines.length > 0 && (
+            <Tooltip content="Pack the sale one copy at a time, with its picture large">
+              <button
+                type="button"
+                onClick={() => {
+                  setError(undefined);
+                  setDialog({ kind: "packing" });
+                }}
+                style={sale.unpackedItemCount > 0 ? PRIMARY_BTN : SECONDARY_BTN}
+              >
+                Packing mode{sale.unpackedItemCount > 0 ? ` · ${sale.unpackedItemCount}` : ""}
+              </button>
+            </Tooltip>
+          )}
           <RowActionsMenu
             ariaLabel="Print"
             trigger={{
@@ -1077,19 +1117,7 @@ export function SaleDetailPanel({
       />
 
       {/* The parcel's packing supplies (#1898): with the postage, what my shipping is. */}
-      <SaleSuppliesCard
-        collectionId={collectionId}
-        saleId={sale.id}
-        supplies={sale.supplies}
-        postageBase={sale.shippingRateMissing ? null : sale.shippingBase}
-        myShippingBase={sale.myShippingBase}
-        baseCurrency={sale.baseCurrency}
-        dictionary={packingSupplies}
-        isPending={isPending}
-        error={error}
-        run={run}
-        clearError={() => setError(undefined)}
-      />
+      {suppliesCard}
 
       {/* The sale's own files (#2198): shipment photos, the posting receipt. Drawn once there is
           one; mounted regardless, because the header's *Add attachments* opens its file input. */}
@@ -1120,6 +1148,14 @@ export function SaleDetailPanel({
             <Tooltip content="Marked missing while packing — the buyer's copy-choice link shows them, highlighted">
               <span style={{ fontSize: "0.8125rem", fontWeight: 600, color: "var(--color-error)" }}>
                 · {sale.missingItemCount} missing
+              </span>
+            </Tooltip>
+          )}
+          {/* And those found damaged there (#3718). */}
+          {sale.damagedItemCount > 0 && (
+            <Tooltip content="Marked damaged while packing — the buyer's copy-choice link shows them, highlighted">
+              <span style={{ fontSize: "0.8125rem", fontWeight: 600, color: "var(--color-error)" }}>
+                · {sale.damagedItemCount} damaged
               </span>
             </Tooltip>
           )}
@@ -1180,6 +1216,7 @@ export function SaleDetailPanel({
         baseCurrency={sale.baseCurrency}
         lines={sale.lines}
         missingCount={sale.missingItemCount}
+        damagedCount={sale.damagedItemCount}
         areas={areas}
         locations={locations}
         issueHeaderById={issueHeaderById}
@@ -1380,6 +1417,27 @@ export function SaleDetailPanel({
               () => setDialog({ kind: "none" })
             )
           }
+        />
+      )}
+
+      {dialog.kind === "packing" && (
+        <PackingModeDialog
+          collectionId={collectionId}
+          saleId={sale.id}
+          saleNo={sale.saleNo}
+          packingListHref={`/c/${params.collectionSlug}/sales/${sale.id}/packing-list`}
+          supplies={suppliesCard}
+          canMarkPacked={statusIdx >= 0 && statusIdx < packedIdx}
+          onMarkPacked={(left) => {
+            // Asked about as from the header (#973) when copies were left behind.
+            if (left > 0) {
+              setDialog({ kind: "unpacked", next: "packed" });
+              return;
+            }
+            setDialog({ kind: "none" });
+            proceedWithStatus("packed");
+          }}
+          onClose={() => setDialog({ kind: "none" })}
         />
       )}
 
