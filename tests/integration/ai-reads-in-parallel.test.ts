@@ -19,9 +19,9 @@ import { AiProvider, reachProviderAt } from "./fixtures/ai-provider";
 import { until, wait } from "./fixtures/background-workers";
 import { QueueProcess, SOON_OVER } from "./fixtures/shared-queue-workers";
 
-// The AI's reads with two processes at them (#3536; ADR-0097 decision 3), and the provider played by a
-// server that counts what each key is asked at once: two people's collections are read at the same time,
-// no key is asked more than one process asked it, and nothing is read twice.
+// The AI's reads with two processes at them (#3536, #3724; ADR-0097 decision 3), and the provider played by a
+// server that counts what each key is asked at once: a collection that is alone has the places of both, two people's
+// are read at the same time, and nothing is read twice.
 
 const stamp = `${Date.now()}-${process.pid}`;
 const KEYS = ["a", "b"].map((who) => `sk-ant-api03-test-key-of-${who}-0123456789abcdefghijklmnopqrstuvwxyz`);
@@ -60,13 +60,17 @@ describe("AI reads of several collections with several processes (#3536)", () =>
     const collectionIds: string[] = [];
     for (const [i, person] of people.entries()) collectionIds.push(await aiCollection(person, `ai-parallel-${what}-${i}-${stamp}`, KEYS[i]));
     const opened = new Promise<void>((resolve) => (open = resolve));
-    provider.onMessage = async () => {
-      await opened;
-      return { taken: true, answer: "yes" };
-    };
+    const refusals = new Map<number, () => void>();
+    provider.onMessage = (n) =>
+      new Promise((answer) => {
+        refusals.set(n, () => answer({ taken: false, answer: 400 }));
+        void opened.then(() => answer({ taken: true, answer: "yes" }));
+      });
     const lease = `test-ai-parallel-${what}-${stamp}`;
     return {
       collectionIds,
+      /** End one read, by the n-th request that is waiting for its answer. */
+      refuse: (n: number) => refusals.get(n)!(),
       start(): QueueProcess {
         const started = new QueueProcess({ lease, collectionIds, providerUrl: provider.url }, times);
         processes.push(started);
@@ -92,38 +96,60 @@ describe("AI reads of several collections with several processes (#3536)", () =>
       return read === tiles.length;
     });
 
-  it("reads tiles: four of a collection, a fifth when somebody asks, and the other collection's meanwhile", async () => {
-    const { collectionIds, start } = await setUp("tiles");
-    const ofA = await waitingTiles(people[0], collectionIds[0], 8);
-    const ofB = await waitingTiles(people[1], collectionIds[1], 1);
-    await prisma.scanTileConditionRead.deleteMany({ where: { collectionId: { in: collectionIds } } });
-    const rows = (collectionId: string, tiles: readonly string[]) =>
-      tiles.map((tileId, i) => ({ tileId, collectionId, trigger: "cut", queuedAt: new Date(Date.now() - 60_000 + i) }));
-    await prisma.scanTileSuggestion.createMany({ data: rows(collectionIds[0], ofA.slice(0, 6)) });
-    start();
-    start();
-    await settlesAt([4, 0]);
+  /** Tiles that wait to be read as after a cut, in the order given. */
+  const inLine = (collectionId: string, tiles: readonly string[]) =>
+    prisma.scanTileSuggestion.createMany({
+      data: tiles.map((tileId, i) => ({ tileId, collectionId, trigger: "cut", queuedAt: new Date(Date.now() - 60_000 + i) })),
+    });
+  const statusOf = async (tileId: string) => (await prisma.scanTileSuggestion.findUniqueOrThrow({ where: { tileId } })).status;
 
-    await prisma.scanTileSuggestion.createMany({ data: rows(collectionIds[1], ofB) });
-    await settlesAt([4, 1]);
-    await requestTileSuggestions(people[0], collectionIds[0], [ofA[6]]);
-    await settlesAt([5, 1]);
-    await requestTileSuggestions(people[0], collectionIds[0], [ofA[7]]);
-    await settlesAt([5, 1]);
-    assert.equal((await prisma.scanTileSuggestion.findUniqueOrThrow({ where: { tileId: ofA[7] } })).status, "queued");
+  it("reads tiles: four in each process and a fifth when somebody asks, all of them one collection's when it is alone", async () => {
+    const { collectionIds, start } = await setUp("tiles");
+    const tiles = await waitingTiles(people[0], collectionIds[0], 13);
+    await prisma.scanTileConditionRead.deleteMany({ where: { collectionId: { in: collectionIds } } });
+    await inLine(collectionIds[0], tiles.slice(0, 10));
+    start();
+    start();
+    await settlesAt([8, 0]);
+    await requestTileSuggestions(people[0], collectionIds[0], [tiles[10]]);
+    await settlesAt([9, 0]);
+    await requestTileSuggestions(people[0], collectionIds[0], [tiles[11]]);
+    await settlesAt([10, 0]);
+    await requestTileSuggestions(people[0], collectionIds[0], [tiles[12]]);
+    await settlesAt([10, 0]);
+    assert.equal(await statusOf(tiles[12]), "queued");
 
     open();
-    const ids = [...ofA, ...ofB];
-    await tilesRead(ids);
-    assert.deepEqual(most(), [5, 1]);
-    assert.equal(await prisma.scanTileSuggestion.count({ where: { tileId: { in: ids }, attempts: 1 } }), 9);
+    await tilesRead(tiles);
+    assert.deepEqual(most(), [10, 0]);
+    assert.equal(await prisma.scanTileSuggestion.count({ where: { tileId: { in: tiles }, attempts: 1 } }), 13);
     // Each read once, and once more by the stronger model, since nothing was found; two turns every time.
     const ledger = await prisma.aiUsage.groupBy({ by: ["purpose"], where: { collectionId: { in: collectionIds } }, _count: true });
-    assert.deepEqual(ledger.map((l) => [l.purpose, l._count]).sort(), [["escalate", 9], ["suggest", 9]]);
-    assert.equal(provider.messageRequests, 36);
+    assert.deepEqual(ledger.map((l) => [l.purpose, l._count]).sort(), [["escalate", 13], ["suggest", 13]]);
+    assert.equal(provider.messageRequests, 52);
   });
 
-  it("reads conditions: two of a collection, and the other collection's meanwhile", async () => {
+  it("reads the other person's tile as soon as one is read, before those that have waited longer", async () => {
+    const { collectionIds, start, refuse } = await setUp("turns");
+    const ofA = await waitingTiles(people[0], collectionIds[0], 10);
+    const ofB = await waitingTiles(people[1], collectionIds[1], 1);
+    await prisma.scanTileConditionRead.deleteMany({ where: { collectionId: { in: collectionIds } } });
+    await inLine(collectionIds[0], ofA);
+    start();
+    start();
+    await settlesAt([8, 0]);
+    await inLine(collectionIds[1], ofB);
+    await settlesAt([8, 0]);
+    refuse(1);
+    await settlesAt([7, 1]);
+    assert.deepEqual([await statusOf(ofA[8]), await statusOf(ofA[9])], ["queued", "queued"]);
+
+    open();
+    const refused = await prisma.scanTileSuggestion.findFirstOrThrow({ where: { tileId: { in: ofA }, status: "failed" } });
+    await tilesRead([...ofA, ...ofB].filter((id) => id !== refused.tileId));
+  });
+
+  it("reads conditions: two in each process, one of them the other person's", async () => {
     const { collectionIds, start } = await setUp("conditions");
     await waitingTiles(people[0], collectionIds[0], 5);
     await waitingTiles(people[1], collectionIds[1], 1);
@@ -131,30 +157,29 @@ describe("AI reads of several collections with several processes (#3536)", () =>
     assert.equal(await prisma.scanTileConditionRead.count({ where: { ...rows, status: "queued" } }), 6, "a cut puts its tiles in line");
     start();
     start();
-    await settlesAt([2, 1]);
+    await settlesAt([3, 1]);
 
     open();
     await until("every tile is read", async () => (await prisma.scanTileConditionRead.count({ where: { ...rows, status: "done" } })) === 6);
-    assert.deepEqual(most(), [2, 1]);
+    assert.ok(most()[0] <= 4, "no more than the places of both");
     assert.equal(provider.messageRequests, 6);
     assert.equal(await prisma.scanTileConditionRead.count({ where: { ...rows, attempts: 1 } }), 6);
   });
 
-  it("reads photos from the phone: four of a collection, and the other collection's meanwhile", async () => {
+  it("reads photos from the phone: four in each process, one of them the other person's", async () => {
     const { collectionIds, start } = await setUp("photos");
     const bytes = await phonePhoto();
-    for (let i = 0; i < 6; i += 1) assert.ok((await startPhotoRead(people[0], collectionIds[0], { bytes })).ok);
+    for (let i = 0; i < 9; i += 1) assert.ok((await startPhotoRead(people[0], collectionIds[0], { bytes })).ok);
     assert.ok((await startPhotoRead(people[1], collectionIds[1], { bytes })).ok);
     const rows = { collectionId: { in: collectionIds } };
     start();
     start();
-    await settlesAt([4, 1]);
+    await settlesAt([7, 1]);
 
     open();
-    await until("every photo is read", async () => (await prisma.aiPhotoRead.count({ where: { ...rows, status: "done" } })) === 7);
-    assert.deepEqual(most(), [4, 1]);
-    assert.equal(provider.messageRequests, 14);
-    assert.equal(await prisma.aiPhotoRead.count({ where: { ...rows, attempts: 1 } }), 7);
+    await until("every photo is read", async () => (await prisma.aiPhotoRead.count({ where: { ...rows, status: "done" } })) === 10);
+    assert.equal(provider.messageRequests, 20);
+    assert.equal(await prisma.aiPhotoRead.count({ where: { ...rows, attempts: 1 } }), 10);
   });
 
   it("reads what a killed process had in hand once more, and nothing else twice", async () => {

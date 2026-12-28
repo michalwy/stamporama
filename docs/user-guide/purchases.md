@@ -803,9 +803,13 @@ belongs to (a link back to it), where it is, and the bar while it uploads.
   from the moment the row says so **the scan is safe**, and you can go anywhere in the app, reload
   the page, or add the next card straight away — the panel still shows it.
 
-The app prepares a collection's scans **one at a time**, in the order they finished uploading, so a card
-added while another is being prepared says **Waiting its turn to be prepared** — with how many scans are
-ahead of it — until its turn comes. The app may be a little slower while a large scan is being prepared.
+The app takes the scans in the order they finished uploading, **one at a time**, or several at once where it
+runs with [several workers](../../README.md#more-than-one-worker). A card that has to wait says **Waiting its
+turn to be prepared** — with how many scans are ahead of it — until its turn comes. The app may be a little
+slower while a large scan is being prepared.
+
+**Cards are numbered in the order you chose their files**, also when a later one is ready first. A scan that
+does not become a card, because you discarded it or it could not be read, can leave its number unused.
 
 When a scan is ready, it **leaves the panel** and appears in the **Card scans** section as a batch:
 
@@ -825,7 +829,8 @@ is, and until then the notification bell lists it under **Card scan could not be
 
 **A scan that looks like one you have already uploaded is held, never refused.** Before a new front
 scan becomes a card, the app compares a small fingerprint of the picture with the front scans already
-in the collection — on any order. If it looks like one of them (the same file sent twice, or the
+in the collection — on any order, and with those being prepared at the same moment. If it looks like one of
+them (the same file sent twice, or the
 same card on another order), its card in the **Card scans** section says **Looks like a scan already
 uploaded** and names where that one went — *Looks like batch 3 of Order #12, uploaded 12 Dec 2026*,
 with **Open it** to go and look. **Upload anyway** turns it into a card after all, from what was

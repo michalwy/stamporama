@@ -166,7 +166,7 @@ export async function noteAiKeyWorked(collectionId: string, now = new Date()): P
  * asking. A busy or unreachable provider latches nothing. Returns the classification.
  */
 export async function noteAiFailure(collectionId: string, err: unknown, now = new Date()): Promise<AiFailure> {
-  const failure = classifyAiError(err);
+  const failure = classifyAiError(err, now.getTime());
   if (failure.kind === "refused" || failure.kind === "billing") {
     await collectionDb(collectionId).aiSuggestionSettings.updateMany({
       where: { collectionId },

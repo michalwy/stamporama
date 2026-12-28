@@ -578,6 +578,9 @@ model ScanUpload {
   /** Everything the finalize step will hand `uploadSheet`, captured at open time: a chunk request
    * carries bytes and an index and nothing else. */
   side           String
+  /** The card's number. A back is opened with it, or is given its front's. A new front is given the next one as
+   * its preparation begins (#3724), after the fronts opened before it, since several arrive and are prepared at
+   * once; whatever becomes of the preparation, the scan keeps it. */
   batchNo        Int?
   label          String?
   /** The profile chosen at the open (#1443), handed to the sheet at finalize. `SetNull`: an upload is
@@ -620,7 +623,7 @@ model ScanUpload {
   /** Where the scan is once its bytes are in (#1567): uploading → queued → preparing → done |
    * failed — or uploading → interrupted when the page sending it closed first (#1568), a report
    * with no bytes kept until the collector dismisses it. Preparing — assembling the parts, the ~140 Mpx decode and the `view` — runs in the
-   * background, one scan at a time, because a large card outlived the proxy's timeout when it ran
+   * background, one scan at a time in a process, because a large card outlived the proxy's timeout when it ran
    * inside the request that finished the upload. The row is the queue and the state the page reads.
    * Unconstrained in the DB, like `Offer.state`. */
   status         String   @default("uploading")
@@ -641,6 +644,10 @@ model ScanUpload {
   duplicateOfSheetId String?
   /** *Upload anyway* was pressed (#3273): the preparation does not compare this scan again. */
   allowDuplicate Boolean  @default(false)
+  /** The perceptual hash of a front that is being prepared (#3724), as `ScanSheet.dhash`: written once it has
+   * been compared and is on its way to a card, so that others being prepared beside it are compared with it.
+   * Read only while `status` is `preparing`. */
+  dhash          BigInt?
 
   collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
   purchase   Purchase   @relation(fields: [purchaseId], references: [id], onDelete: Cascade)

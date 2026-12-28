@@ -29,7 +29,7 @@ import {
 import { DEFAULT_AI_MODEL, ESCALATION_MODEL } from "./models";
 import { AI_CONDITION_WORKER, CONDITION_TILE_SELECT, conditionCheckSettings, standingTiles } from "./queue";
 import { MAX_ATTEMPTS, RETRY_AFTER_MS, STOPPED_THE_APP_TEXT, type AiBlockedReason } from "./shortlist-rules";
-import { callStructured } from "./structured-call";
+import { callStructured, type FailedCall } from "./structured-call";
 import { logError, logWarning } from "../platform/server-log";
 
 /**
@@ -51,7 +51,7 @@ import { logError, logWarning } from "../platform/server-log";
 
 const POLL_INTERVAL_MS = 5_000;
 const RESUME_INTERVAL_MS = 30_000;
-/** Two at a time: a read is a single short request, and the tile reads keep their own slots. */
+/** Two at a time in a process: a read is a single short request, and the tile reads keep their own slots. */
 const CONCURRENCY = 2;
 
 /** The read's model, and the second opinion's. */
@@ -103,9 +103,27 @@ async function takenOver(row: ClaimedConditionRow, held: () => boolean): Promise
   return ours === 0;
 }
 
+/** The key is asked more than its account allows: this read and those that wait go on from `at`, and this try is
+ *  not counted, as with the tile reads (`worker.ts`, #3724). */
+async function putOffUntil(row: ClaimedConditionRow, at: Date): Promise<void> {
+  await collectionDb(row.collectionId).scanTileConditionRead.updateMany({
+    where: { collectionId: row.collectionId, status: "queued", OR: [{ notBefore: null }, { notBefore: { lt: at } }] },
+    data: { notBefore: at },
+  });
+  await finish(row, { status: "queued", notBefore: at, uncounted: true });
+  logWarning(`[ai-condition] the provider's limit is reached; the collection's tiles wait until ${at.toISOString()}`);
+}
+
 async function finish(
   row: ClaimedConditionRow,
-  data: { status: "done" | "failed" | "paused" | "skipped" | "queued"; blockedReason?: AiBlockedReason; error?: string; notBefore?: Date }
+  data: {
+    status: "done" | "failed" | "paused" | "skipped" | "queued";
+    blockedReason?: AiBlockedReason;
+    error?: string;
+    notBefore?: Date;
+    /** This try is not one of the few there are. */
+    uncounted?: boolean;
+  }
 ): Promise<void> {
   await collectionDb(row.collectionId).scanTileConditionRead.updateMany({
     where: stillOurs(row),
@@ -114,6 +132,7 @@ async function finish(
       blockedReason: data.blockedReason ?? null,
       error: data.error ?? null,
       notBefore: data.notBefore ?? null,
+      ...(data.uncounted && { attempts: { decrement: 1 } }),
       finishedAt: data.status === "queued" ? null : new Date(),
     },
   });
@@ -132,7 +151,7 @@ async function sidePicture(
 
 type SideReadResult =
   | { ok: true; reads: Partial<Record<TileSideName, ConditionSideRead>>; costMicroUsd: number }
-  | { ok: false; reason: AiBlockedReason | "failed"; message: string; failure?: string };
+  | FailedCall;
 
 /** One request reading the given sides with the given model. */
 async function readSides(input: {
@@ -240,10 +259,16 @@ export async function runConditionRead(row: ClaimedConditionRow, held: () => boo
           const read = result.reads[side];
           update[key] = read ? (read as unknown as Prisma.InputJsonValue) : Prisma.DbNull;
         }
-      } else if (result.failure === "unavailable" && row.attempts < MAX_ATTEMPTS) {
-        // The first read is kept; the second opinion is asked again a little later.
+      } else if (result.retryAt || (result.failure === "unavailable" && row.attempts < MAX_ATTEMPTS)) {
+        // The first read is kept; the second opinion is asked again a little later. The other model has limits
+        // of its own, so nothing else is put off for them.
         await save(row, update, spent);
-        await finish(row, { status: "queued", notBefore: new Date(Date.now() + RETRY_AFTER_MS * row.attempts) });
+        const { retryAt } = result;
+        await finish(row, {
+          status: "queued",
+          notBefore: retryAt ?? new Date(Date.now() + RETRY_AFTER_MS * row.attempts),
+          uncounted: retryAt !== undefined,
+        });
         return;
       } else {
         // One of our own sentences, not the provider's.
@@ -265,10 +290,7 @@ async function save(row: ClaimedConditionRow, update: Prisma.ScanTileConditionRe
   });
 }
 
-async function failed(
-  row: ClaimedConditionRow,
-  result: { reason: AiBlockedReason | "failed"; message: string; failure?: string }
-): Promise<void> {
+async function failed(row: ClaimedConditionRow, result: FailedCall): Promise<void> {
   if (result.reason !== "failed") {
     await finish(row, { status: "paused", blockedReason: result.reason });
     return;
@@ -277,6 +299,7 @@ async function failed(
     await finish(row, { status: "paused", blockedReason: result.failure });
     return;
   }
+  if (result.retryAt) return putOffUntil(row, result.retryAt);
   if (result.failure === "unavailable" && row.attempts < MAX_ATTEMPTS) {
     await finish(row, { status: "queued", notBefore: new Date(Date.now() + RETRY_AFTER_MS * row.attempts) });
     return;
@@ -303,15 +326,13 @@ export async function resumePausedConditionReads(): Promise<number> {
   return resumed;
 }
 
-/** The worker's queue. As many at a time in one collection, in all processes together, as in one process:
- *  its key is never asked more at once. */
+/** The worker's queue. */
 export const conditionQueue: SharedQueueSpec<ClaimedConditionRow> = {
   id: AI_CONDITION_WORKER,
   tag: "ai-condition",
   pollEveryMs: POLL_INTERVAL_MS,
   classes: ["soon", "background"],
   slots: { any: CONCURRENCY },
-  lane: { any: CONCURRENCY },
   async waiting(only) {
     const rows = await instanceTaskDb("background_work").scanTileConditionRead.groupBy({
       by: ["collectionId", "priority", "notBefore"],

@@ -159,6 +159,23 @@ describe("what a failed provider call means (#3180)", () => {
     assert.equal(classifyAiError(new Anthropic.APIConnectionError({ message: "down" })).kind, "unavailable");
   });
 
+  it("knows when a key that is asked too much may be asked again, where the provider says so (#3724)", () => {
+    const now = Date.parse("2026-12-28T12:00:00Z");
+    const until = (said?: string, status = 429) => {
+      const saying = new Headers(said === undefined ? {} : { "retry-after": said });
+      const error = status === 429 ? new Anthropic.RateLimitError(429, {}, "slow", saying) : new Anthropic.InternalServerError(status, {}, "busy", saying);
+      const { retryAt } = classifyAiError(error, now);
+      return retryAt && (retryAt.getTime() - now) / 1_000;
+    };
+    assert.equal(until("12"), 12);
+    assert.equal(until("Mon, 28 Dec 2026 12:01:30 GMT"), 90);
+    assert.equal(until("0"), 1, "never at once");
+    assert.equal(until("86400"), 3_600, "nor much later than somebody would look again");
+    assert.equal(until(), undefined, "the account's spending limit says nothing, and is no matter of waiting");
+    assert.equal(until("soon"), undefined);
+    assert.equal(until("12", 529), undefined, "a busy provider is not about this key");
+  });
+
   it("reads anything else as a failed request, and never repeats the provider's text", () => {
     const failure = classifyAiError(new Anthropic.BadRequestError(400, {}, "secret detail", headers));
     assert.equal(failure.kind, "failed");

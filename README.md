@@ -367,9 +367,9 @@ So on one small machine a second worker helps and a third hardly does: drawing p
 cores. What each of them costs is the last column of the table above, and up to 11
 [database connections](#several-copies-and-updates-nobody-notices).
 
-A few things stay one at a time by their nature, however many workers there are: the card scans of one
-collection, which are numbered in the order they came, the messages sent by mail, and each pass that comes
-round by the clock.
+People take turns, and somebody who is alone gets every worker: the card scans and AI reads of one collection
+are spread over all of them. A few things stay one at a time by their nature, however many workers there are:
+the scans of one card, the messages sent by mail, and each pass that comes round by the clock.
 
 **How many workers there should be** can be read from any one of them, by you or by an autoscaler: `/metrics`
 on its port (3001) answers, in the format of Prometheus and for the installation as a whole,

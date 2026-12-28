@@ -334,7 +334,7 @@ export async function uploadSheet(
 
   const batchNo =
     input.side === "front" && input.batchNo == null
-      ? await allocateBatchNo(owner)
+      ? await allocateBatchNo(collectionDb(collectionId), owner.purchaseId)
       : requireBatchNo(input);
 
   const existing = await collectionDb(collectionId).scanSheet.findFirst({
@@ -550,10 +550,10 @@ async function assertBatchHasFront(owner: ScanOwner, batchNo: number): Promise<v
  * uploads racing cannot both take the same one (`allocateEntityNumber`'s rule, applied per
  * purchase). Per purchase rather than per lot (#586): the number names the card on the desk, and a
  * parcel of twenty small lots is scanned on one or two cards, not twenty. */
-async function allocateBatchNo(owner: ScanOwner): Promise<number> {
-  const updated = await collectionDb(owner.collectionId).purchase.update({
-    where: { id: owner.purchaseId },
-    data: { nextScanBatchNo: { increment: 1 } },
+export async function allocateBatchNo(db: Pick<DbTransaction, "purchase">, purchaseId: string, count = 1): Promise<number> {
+  const updated = await db.purchase.update({
+    where: { id: purchaseId },
+    data: { nextScanBatchNo: { increment: count } },
     select: { nextScanBatchNo: true },
   });
   return updated.nextScanBatchNo - 1;

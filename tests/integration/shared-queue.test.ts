@@ -149,6 +149,29 @@ describe("a queue that several processes take jobs from (#3534)", () => {
     assert.notEqual(two.begun()[1], second);
   });
 
+  it("gives everybody as many places when all processes look at the same moment (#3724)", async () => {
+    const { collectionIds, start } = await setUp([0, 1, 2], { slots: { any: 3 } });
+    start();
+    start();
+    for (let round = 1; round <= 8; round += 1) {
+      const jobs: string[][] = [];
+      // Not waiting yet: they begin to in one moment, and whoever finds them has to wait to see what is in hand.
+      for (const id of collectionIds) jobs.push(await waitingJobs(id, 4, { startedAt: new Date() }));
+      await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`LOCK TABLE "lease" IN ACCESS EXCLUSIVE MODE`;
+        await prisma.aiPhotoRead.updateMany({ where: { id: { in: jobs.flat() } }, data: { startedAt: null } });
+        await wait(200);
+      });
+      const inHand = () => jobs.map((ofOne) => begun().filter((id) => ofOne.includes(id)).length);
+      await until("every place is taken", () => begun().length === 6 * round);
+      assert.deepEqual(inHand(), [2, 2, 2], `in round ${round}`);
+
+      await prisma.aiPhotoRead.updateMany({ where: { id: { in: jobs.flat() }, startedAt: null }, data: { status: "done" } });
+      for (const p of processes) for (const id of p.begun()) p.tell({ end: id });
+      await until("they have ended", async () => (await prisma.lease.count({ where: { OR: collectionIds.map((id) => ({ name: { startsWith: `job/${QUEUE}/${id}/` } })) } })) === 0);
+    }
+  });
+
   it("gives the job of a killed process to another, once, and leaves the rest alone", async () => {
     const { collectionIds, start } = await setUp([0, 1], { slots: { any: 1 }, lane: { any: 1 } }, SOON_OVER);
     const [job] = await waitingJobs(collectionIds[0], 1);

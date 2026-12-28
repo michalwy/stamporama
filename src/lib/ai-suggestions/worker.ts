@@ -27,10 +27,14 @@ import { logError, logInfo, logWarning } from "../platform/server-log";
  *
  * A table-queue (`scan_tile_suggestion`) that every process that works takes tiles from
  * (`platform/shared-queue.ts`, #3536), listed in `instrumentation-node.ts`, and a `kick` so a card's tiles
- * start the moment they are queued. **Four tiles at once**: a read is mostly waiting on the provider, not work here,
- * and four keeps a card of forty to a minute or two without asking the provider for more than an
- * ordinary account allows. **And one more, kept for a tile the collector asked about** (#3191): a
+ * start the moment they are queued. **Four tiles at once in a process**: a read is mostly waiting on the
+ * provider, not work here. **And one more, kept for a tile the collector asked about** (#3191): a
  * press of *Suggest* never waits behind a card being read.
+ *
+ * **There is no such number for a collection** (#3724): with more processes its tiles are read more at once,
+ * and people take turns. What bounds that is the provider's own answer: a key asked more than its account
+ * allows is told when to come back, and until then none of the collection's tiles is read
+ * ({@link putOffUntil}).
  *
  * Crash safety comes from the queue: a read left `running` by a process that went away is queued
  * again when its claim ends, and applying a read replaces the tile's AI
@@ -107,9 +111,30 @@ async function takenOver(row: ClaimedRow, held: () => boolean): Promise<boolean>
   return ours === 0;
 }
 
+/**
+ * The key is asked more than its account allows, and may be asked again from `at` (#3724). The tile waits until
+ * then, and so does what waits beside it, since it would only be told the same. This try is not counted: how
+ * many reads there are beside a tile is not the tile's fault.
+ */
+async function putOffUntil(row: ClaimedRow, at: Date, spent: { model: string; costMicroUsd: number }): Promise<void> {
+  await collectionDb(row.collectionId).scanTileSuggestion.updateMany({
+    where: { collectionId: row.collectionId, status: "queued", OR: [{ notBefore: null }, { notBefore: { lt: at } }] },
+    data: { notBefore: at },
+  });
+  await finish(row, { status: "queued", notBefore: at, uncounted: true }, spent);
+  logWarning(`[ai-suggestions] the provider's limit is reached; the collection's tiles wait until ${at.toISOString()}`);
+}
+
 async function finish(
   row: ClaimedRow,
-  data: { status: "failed" | "paused" | "skipped" | "queued"; blockedReason?: AiBlockedReason; error?: string; notBefore?: Date },
+  data: {
+    status: "failed" | "paused" | "skipped" | "queued";
+    blockedReason?: AiBlockedReason;
+    error?: string;
+    notBefore?: Date;
+    /** This try is not one of the few there are. */
+    uncounted?: boolean;
+  },
   read?: { model: string; costMicroUsd: number }
 ) {
   await collectionDb(row.collectionId).scanTileSuggestion.updateMany({
@@ -119,6 +144,7 @@ async function finish(
       blockedReason: data.blockedReason ?? null,
       error: data.error ?? null,
       notBefore: data.notBefore ?? null,
+      ...(data.uncounted && { attempts: { decrement: 1 } }),
       finishedAt: data.status === "queued" ? null : new Date(),
       progress: null,
       ...(read ? { model: read.model, costMicroUsd: read.costMicroUsd } : {}),
@@ -278,6 +304,8 @@ export async function runSuggestion(row: ClaimedRow, held: () => boolean): Promi
   const failure = await noteAiFailure(row.collectionId, result.error);
   if (failure.kind === "refused" || failure.kind === "billing") {
     await finish(row, { status: "paused", blockedReason: failure.kind }, spent);
+  } else if (failure.retryAt) {
+    await putOffUntil(row, failure.retryAt, spent);
   } else if (failure.kind === "unavailable" && row.attempts < MAX_ATTEMPTS) {
     await finish(row, { status: "queued", notBefore: new Date(Date.now() + RETRY_AFTER_MS * row.attempts) }, spent);
   } else {
@@ -309,8 +337,7 @@ export async function resumePausedSuggestions(): Promise<number> {
  * The worker's queue. Each slot takes the next tile when its own is read. A tile the collector
  * asked about goes first, then a card they asked for, then what is read by itself after a cut. The slot past
  * the ordinary ones is kept for the first of these (#3191), so a card of forty being read never keeps a press of
- * *Suggest* waiting for a slot. The same
- * numbers hold for one collection in all processes together: its key is never asked more at once.
+ * *Suggest* waiting for a slot.
  */
 export const suggestionQueue: SharedQueueSpec<ClaimedRow> = {
   id: AI_SUGGESTION_WORKER,
@@ -318,7 +345,6 @@ export const suggestionQueue: SharedQueueSpec<ClaimedRow> = {
   pollEveryMs: POLL_INTERVAL_MS,
   classes: ["interactive", "soon", "background"],
   slots: { any: CONCURRENCY, interactive: ASKED_SLOTS },
-  lane: { any: CONCURRENCY, interactive: ASKED_SLOTS },
   async waiting(only) {
     const rows = await instanceTaskDb("background_work").scanTileSuggestion.groupBy({
       by: ["collectionId", "priority", "notBefore"],

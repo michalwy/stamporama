@@ -36,9 +36,10 @@ import { logError, logInfo } from "./server-log";
 //   back in its queue. Each claim has a holder of its own, so whatever is conditional on it is
 //   conditional on this very claim. Its `term` counts how often the job was taken since it last ended
 //   properly;
-// - **lanes**: at most so many jobs of a collection, or of the installation, in hand in all processes,
-//   counted in the claim's transaction, under a lock that is tried and never waited for. A job keeps its place when its claim
-//   ends, until it is back in its queue (#3535): the next one of the lane never overtakes it;
+// - **lanes**, for what must not run beside each other: at most so many jobs of a collection, or of the
+//   installation, in hand in all processes, counted in the claim's transaction, under a lock that is tried and never
+//   waited for. A job keeps its place when its claim ends, until it is back in its queue (#3535): the next one of
+//   the lane never overtakes it. A queue without one gives whoever is alone every process there is (#3724);
 // - **classes and turns** (`job-classes.ts`, `turns.ts`): whose job is next. The holder of a claim ends in
 //   its job's class, which is how a lane knows what its places are taken by.
 //
@@ -91,7 +92,7 @@ export interface JobsOf<T> {
   standing(now: Date): Prisma.Sql | Promise<Prisma.Sql>;
   /**
    * Take the collection's next job of a class: mark it as running, on condition that it still waits, and answer
-   * it. Null when there is none. Nobody else takes one of its lane meanwhile.
+   * it. Null when there is none. Nobody else takes one of the collection's meanwhile.
    */
   take(tx: DbTransaction, collectionId: string, taking: Taking): Promise<(T & Asked) | null>;
   /** The job's id, which is the last part of its claim's name. */
@@ -200,6 +201,8 @@ const newHolder = (jobClass: JobClass) =>
  * counts as such. */
 const IS_LOW = Prisma.sql`"holder" NOT LIKE '%/interactive'`;
 
+const inHandOf = (rows: readonly Hands[]) => rows.reduce((sum, { inHand }) => sum + inHand, 0);
+
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** PostgreSQL's *lock_not_available*, however deep Prisma wraps it. */
@@ -242,8 +245,9 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
   }
 
   /** Take a job of one collection, or say why there is none: its lane is full or it has no more, or
-   * somebody else is taking one there at this moment. */
-  async function takeIn(next: InLine): Promise<Claimed<T> | "none" | "busy"> {
+   * somebody else is taking one there at this moment, or has since `seen`, what its person was seen to have in
+   * hand. Processes that look at the same moment see the same, and would all serve the same person (#3724). */
+  async function takeIn(next: InLine, seen: readonly Hands[] | null): Promise<Claimed<T> | "none" | "busy"> {
     const { collectionId } = next;
     const beside = ofLane(collectionId);
     const { lastsMs } = times();
@@ -256,10 +260,13 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
           SELECT pg_try_advisory_xact_lock(hashtextextended(${beside}, 0)) AS "taken",
                  set_config('lock_timeout', ${`${LOCK_WAIT_MS}ms`}, true)`;
         if (!lock.taken) return "busy";
-        const [inLane] = await tx.$queryRaw<Taken[]>`
-          SELECT count(*)::int AS "all", (count(*) FILTER (WHERE ${IS_LOW}))::int AS "low"
-          FROM "lease" WHERE starts_with("name", ${beside}) AND "holder" <> ${RETURNED}`;
+        const [{ theirs, ...inLane }] = await tx.$queryRaw<(Taken & { theirs: number })[]>`
+          SELECT (count(*) FILTER (WHERE starts_with("name", ${beside})))::int AS "all",
+                 (count(*) FILTER (WHERE starts_with("name", ${beside}) AND ${IS_LOW}))::int AS "low",
+                 (count(*) FILTER (WHERE split_part("name", '/', 3) = ANY(${(seen ?? []).map((row) => row.collectionId)})))::int AS "theirs"
+          FROM "lease" WHERE starts_with("name", ${ofQueue}) AND "holder" <> ${RETURNED}`;
         if (!hasRoom(lane, inLane, next)) return "none";
+        if (seen && theirs > inHandOf(seen)) return "busy";
         const job = await spec.take(tx, collectionId, { class: next.class, now: new Date() });
         if (job === null) return "none";
         const name = ofCollection(collectionId) + spec.idOf(job);
@@ -304,15 +311,26 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
       if (waiting.length === 0) return null;
       let busy = false;
       const holding = await hands(waiting);
-      const everywhere = holding.reduce((sum, { inHand }) => sum + inHand, 0);
       const raising = { justDid: justRaised, last: raised };
-      for (const next of inTurn(waiting, holding, served, raising, new Date())) {
-        // How many of a lane's jobs are low is asked in the claim; here only what is full anyway is passed over.
-        const inLane = lane.of === "installation" ? everywhere : next.inHand;
-        if (!roomHere(next) || !hasRoom(lane, { all: inLane, low: 0 }, next)) continue;
-        const taken = await takeIn(next);
-        if (taken === "busy") busy = true;
-        else if (taken !== "none") {
+      const at = new Date();
+      // How many of a lane's jobs are low is asked in the claim; here only what is full anyway is passed over.
+      const mayStart = (job: InLine) =>
+        roomHere(job) && hasRoom(lane, { all: lane.of === "installation" ? inHandOf(holding) : job.inHand, low: 0 }, job);
+      const tried = new Set<string>();
+      const nameOf = (job: InLine) => `${job.collectionId}/${job.class}`;
+      const nobodyElseWaits = waiting.every(({ collectionId }) => collectionId === waiting[0].collectionId);
+      for (;;) {
+        const next = inTurn(waiting, holding, served, raising, at).find((job) => !tried.has(nameOf(job)) && mayStart(job));
+        if (!next) break;
+        tried.add(nameOf(next));
+        // Whoever is alone is not passed over, and the last try takes what there is: better than an idle place.
+        const isSure = nobodyElseWaits || tries === TRIES;
+        const taken = await takeIn(next, isSure ? null : holding.filter(({ person }) => person === next.person));
+        if (taken === "busy") {
+          busy = true;
+          // Somebody is taking one there, which counts when it is asked whose turn it is now.
+          for (const row of holding) if (row.collectionId === next.collectionId) row.inHand += 1;
+        } else if (taken !== "none") {
           turn += 1;
           served.set(next.person, turn).set(next.collectionId, turn);
           justRaised = next.raised;

@@ -25,8 +25,9 @@ import { logError, logInfo, logWarning } from "./platform/server-log";
  * only double what it needs of memory, and make the web requests sharing the process slower for longer.
  * The app may slow briefly while a large scan is prepared; that was accepted.
  *
- * **One at a time in a collection**, in all processes together (ADR-0097 decision 3): cards are numbered in
- * the order they were added, a back joins its front, and a scan is compared with those before it.
+ * **As many of one collection as there are processes** (#3724): a card has its number from the moment its scan is
+ * taken, in the order in which the files were chosen, a scan waits for its card's other side, and one that looks like another is
+ * held also when both are prepared at once (`scan-uploads.ts`).
  *
  * Crash safety comes from the queue, not from the worker: a scan left `preparing` by a process that went
  * away goes back in its place, and a preparation is all-or-nothing, so repeating one never makes a
@@ -40,11 +41,9 @@ export const scanUploadQueue: SharedQueueSpec<QueuedScan> = {
   id: "scan-upload-worker",
   tag: "scan-uploads",
   pollEveryMs: 5_000,
-  // The card it becomes is what the person who sent it waits for. Its place in the collection's line is not
-  // the class's to change.
+  // The card it becomes is what the person who sent it waits for.
   classes: ["interactive"],
   slots: { any: 1 },
-  lane: { any: 1 },
   waiting: collectionsWithScansToPrepare,
   standing: standingScanUploads,
   take: takeNextScanUpload,

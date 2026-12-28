@@ -10,8 +10,10 @@ what each costs and brings, in #3541.
 The owner decided on 2026-12-22 that several workers of one installation work at the same time, and that
 this is done now: one person must not hold up another, an autoscaler has to be able to help by adding
 workers, and no worker stands idle as a mere reserve. How it is done was chosen in #3531 without the
-owner. Amends ADR-0094 (decisions 4, 6 and 7, its last consequence, and its rejected alternative *Several
-workers at once from the first day*) and ADR-0018 (decisions 2 and 3).
+owner. **Amended by #3724 (the owner, 2026-12-28): no fixed number of jobs for a collection, but fairness between
+collections; one that works alone gets every worker.** That changes decision 3, the end of *Consequences* about
+one collection, and what decision 10 counts. Amends ADR-0094 (decisions 4, 6 and 7, its last consequence,
+and its rejected alternative *Several workers at once from the first day*) and ADR-0018 (decisions 2 and 3).
 
 ## Context
 
@@ -89,23 +91,36 @@ A lane is a set of jobs of one queue of which only so many may be in hand, in al
 | Queue | Lane | At most |
 | --- | --- | --- |
 | Listing images, Facebook lot photo | the offer | 1 |
-| Card scans | the collection | 1 |
-| AI reads of tiles | the collection | 4, and 1 more for a tile somebody asked for (the class `interactive` since ADR-0100, decision 4) |
-| AI reads of conditions | the collection | 2 |
-| AI reads of phone photos | the collection | 4 |
+| Card scans | the collection's card (the whole collection until #3724) | 1 |
 | Catalogue fill; rounds of a batch | the collection | 1 each |
 | Mail | the installation | 1 |
 | Delcampe's categories | the installation | 1 |
 
-The AI's numbers are today's. Each collection has its own key, so **adding workers never makes one key be
-asked more at once**; it lets different collections be read at the same time. The month's limit is asked
-as before.
+*Amended (#3724; the owner, 2026-12-28).* **A lane is for what would come out wrong side by side, never a
+share of the workers.** AI reads had lanes of their collection too (4 of tiles and 1 more for a tile somebody
+asked for, 2 of conditions, 4 of phone photos), so that one key was not asked more at once than one process
+had asked it, and so had the work on pictures (2) and the card scans (1). With them another worker brought a
+collection nothing, and its long queue did not count as work for one (decision 10), so none was added. Those
+lanes are gone.
+
+- **What protects an AI key is the provider's own answer.** An account's limits differ and change, so no number
+  here fits all. A key that is asked more than its account allows is told when to come back (`retry-after`): the
+  read waits until then without losing a try, and so do the collection's other reads in that queue. Six workers
+  with 30 reads at once ask a few hundred times a minute, and the smallest account that pays may ask 4,000 times.
+- **The month's limit is asked before each request, as before.** The reads that are out when it is reached still
+  finish, so it can be passed by what they cost: cents, and a few more with more workers.
+- **A card's number is given as its scan is taken**, not when it is ready, and the order's fronts whose uploads
+  were opened before it get theirs with it. So the numbers keep the order in which the files were chosen, also
+  when a later one arrives first. A scan that never becomes a card leaves its number unused, and one that is
+  prepared again keeps it.
+- **A scan waits only for its own card**: a back for its front, and a second scan of one side for the first.
+- **Of two alike in preparation at once, one becomes the card and the other is held** and names it (#3273). Each
+  writes what it looks like on its row, under a lock of the collection's, before it goes on.
 
 The place in a lane is counted in the claim's transaction, under a lock on the queue's jobs of that
 collection. It ends with the transaction and is tried, not waited for: a process that stands still in the
 middle of a claim holds up those jobs and nothing else. A job whose claim has ended keeps its place until it
-is back in its queue, so that the next one of the lane never overtakes it: card scans are numbered in the
-order they came (added with #3535, which found it).
+is back in its queue, so that the next one of the lane never overtakes it (added with #3535, which found it).
 
 The offer's lane needs no count: an offer has at most one row for each of its two photos, and taking one
 passes over an offer whose other is running (#3534).
@@ -122,7 +137,9 @@ Within a queue the next job belongs to, in this order:
 5. the job that has waited longest.
 
 So whoever has one job waiting is behind at most one job of each other person, however long the others'
-queues are, and somebody who is alone has every worker. The second rule reads the queue. The
+queues are, and somebody who is alone has every worker, since #3724 for one collection as well. The second
+rule reads the queue, and since #3724 it is asked again as the job is claimed: processes that look at the same
+moment see the same, and would all serve the same person. Until then the lanes hid that. The
 third is kept in the process's memory: a restart forgets it, and that costs somebody one turn.
 
 ### 5. How much one process does at once does not change
@@ -204,7 +221,7 @@ For each queue, from the database at the moment of asking:
 
 - **waiting**: jobs another worker could start now. Not among them: what is not due yet, a back whose
   front is on its way, AI reads that are paused, and whatever would find its lane full. A worker added for
-  those would stand idle;
+  those would stand idle. One collection's long queue counts in full since #3724;
 - **oldest**: for how long the first of them has been able to start, in seconds;
 - **in hand**: live claims.
 
@@ -260,10 +277,8 @@ under load taking its share; and this version beside the previous release.
 
 - Two people no longer wait for each other, except for a free slot, and there each waits a turn, not a
   queue.
-- **One collection gains less than two.** Its card scans are still prepared one after another and its AI
-  reads keep to the key's number. Its listing images spread over all workers, and its scan no longer
-  waits for a scheduled pass or for somebody else's work. Preparing several scans of one collection at
-  once would need the card's number to be given when the scan is queued, not when it is ready.
+- **One collection gained less than two, until #3724.** Its card scans were prepared one after another and its AI
+  reads kept to the key's number. Both spread over all workers now, as its listing images did from the start.
 - Copies of the app that serve pages and have `STAMPORAMA_BACKGROUND_JOBS` unset all work, where so far one
   did. Whoever runs workers sets it to `off` there; the documentation says so.
 - Every working process keeps one more database connection than its pool, to listen.
