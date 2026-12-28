@@ -90,6 +90,9 @@ again. **Never check in a loop of model turns.** Choose by how long it is expect
   cancelled suites, conflicts or reviews. Do not check by hand after subscribing; an event that needs nothing
   ends the turn at once.
 - A background command is fine while the turn does other work. **Never rely on it after the turn has ended.**
+- **In workflows too: no job holds a machine only to wait for another job or run.** What comes next is a job
+  of its own (`needs:`, `workflow_run`). Short retries are fine when the job ends them itself after about a
+  minute, for each thing it asks for.
 - A session without these tools waits with the command.
 
 ## Starting a task
