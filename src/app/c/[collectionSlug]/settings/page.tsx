@@ -38,6 +38,7 @@ import { getRefCardTemplates } from "@/lib/ref-card-templates";
 import { getRefSchemes } from "@/lib/ref-schemes";
 import { getCarriers } from "@/lib/carriers";
 import { listPackingSupplies } from "@/lib/packing-supplies";
+import { readEnvelopeSettings } from "@/lib/envelope-settings";
 import { getHawidStrips } from "@/lib/hawid-stock";
 import { getAlbumTemplates } from "@/lib/album-templates";
 import { getCollectionTitleLanguages } from "@/lib/contacts";
@@ -134,6 +135,7 @@ export default async function SettingsPage({ params, searchParams }: SettingsPag
     auctionReminder,
     valuationMethodRoles,
     buyerInvitationTemplates,
+    envelopeSettings,
   ] = await Promise.all([
     getCollectionAreas(session.user.id, collection.id),
     getCatalogSettingsTree(session.user.id, collection.id),
@@ -179,6 +181,7 @@ export default async function SettingsPage({ params, searchParams }: SettingsPag
     getAuctionReminderSettings(session.user.id, collection.id),
     getValuationMethodRoles(session.user.id, collection.id),
     readBuyerInvitationTemplates(session.user.id, collection.id),
+    readEnvelopeSettings(session.user.id, collection.id),
   ]);
 
   return (
@@ -237,6 +240,7 @@ export default async function SettingsPage({ params, searchParams }: SettingsPag
           initialAlbumTemplates={albumTemplates}
           initialCarriers={carriers}
           initialPackingSupplies={packingSupplies}
+          envelopeSettings={envelopeSettings}
           initialColnectMappings={colnectMappings}
           initialColnectConditionMappings={colnectConditionMappings}
           initialColnectListMappings={colnectListMappings}

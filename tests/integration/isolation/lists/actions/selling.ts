@@ -102,6 +102,13 @@ const post = (id: Id) => ({ kind: "post", id: id("facebook_post.second") });
 export const sellingActions: readonly ActionList[] = [
   { file: "buyer-invitation-templates", entries: { setBuyerInvitationTemplateAction: ({ id }) => [id("collection"), "en", TYPED] } },
   {
+    file: "envelopes",
+    entries: {
+      saveEnvelopeSettingsAction: ({ id }) => [id("collection"), { senderAddress: TYPED, senderCountry: "DE", usedLabels: [1] }],
+      takeSaleEnvelopeAction: ids("collection", "sale", "packing_supply"),
+    },
+  },
+  {
     file: "carriers",
     entries: {
       getCarriersAction: collection,

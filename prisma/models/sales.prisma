@@ -64,6 +64,34 @@ model BuyerInvitationTemplate {
   @@map("buyer_invitation_template")
 }
 
+// How the collection's envelopes are printed (#3722): the collector's own address, and the figures that
+// fit the print to their printer and label sheets. One row per collection, written on the first save;
+// without one every setting reads its default (`envelope-settings.ts`).
+//
+// **The buyer's address is not here and is stored nowhere** (the owner, 2026-12-28): it is pasted into
+// the dialog for one print and never leaves the browser.
+model EnvelopeSettings {
+  collectionId  String  @id
+  // The sender's lines as typed, without the country; null prints no sender.
+  senderAddress String?
+  // ISO 3166-1 alpha-2; null is the collection's `homeMarket`.
+  senderCountry String?
+  printSender   Boolean @default(true)
+  // `small`, `normal` or `large` — a key of `ENVELOPE_TEXT_SIZES`.
+  textSize      String  @default("normal")
+  // How far this printer has to be corrected, in millimetres: right and down are positive.
+  offsetXMm     Decimal @default(0) @db.Decimal(4, 1)
+  offsetYMm     Decimal @default(0) @db.Decimal(4, 1)
+  // A key of `LABEL_SHEETS`.
+  labelSheet    String  @default("8")
+  // The places of the sheet in use that labels were already printed on, counted from 1.
+  usedLabels    Int[]   @default([])
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@map("envelope_settings")
+}
+
 // **An offer prepared for one contact** (#2287; ADR-0075) — the answer to a buyer asking whether
 // there is more: lots chosen and priced for that person, sent to them, and then sold as whichever
 // lots they take (#2289) or declined.

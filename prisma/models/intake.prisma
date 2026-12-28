@@ -686,6 +686,10 @@ model PackingSupply {
   id           String   @id @default(cuid())
   collectionId String
   name         String
+  // The size of an envelope, in whole millimetres, the longer side as the width (#3722) — both or
+  // neither (CHECK `packing_supply_envelope_size`). A supply with one can have an address printed on it.
+  envelopeWidthMm  Int?
+  envelopeHeightMm Int?
   createdAt    DateTime @default(now())
 
   collection Collection           @relation(fields: [collectionId], references: [id], onDelete: Cascade)

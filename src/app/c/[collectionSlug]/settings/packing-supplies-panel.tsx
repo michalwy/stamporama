@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { LabelWithError } from "@/app/dialog-shell";
@@ -9,7 +10,9 @@ import {
   deletePackingSupplyAction,
 } from "@/app/actions/packing-supplies";
 import type { PackingSupplyData } from "@/lib/packing-supplies";
+import { ENVELOPE_FORMATS, envelopeFormatKey, envelopeSizeLabel, needsLabel, type EnvelopeSize } from "@/lib/envelope-layout";
 import { NO_AUTOFILL } from "@/app/c/[collectionSlug]/shared/no-autofill";
+import { NumericInput } from "@/app/c/[collectionSlug]/shared/numeric-input";
 import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
 import {
   AddRowAction,
@@ -37,7 +40,8 @@ interface PackingSupplyPanelProps {
  * The collection's packing supplies (#1897, ADR-0068) — *C6 envelope*, *transport card A6* — as a
  * list beside the selected supply's detail.
  *
- * A name and nothing else: what a supply costs is never typed here. It follows from the purchase
+ * A name, and of an envelope its size, so that an address can be printed on it (#3722). What a supply
+ * costs is never typed here. It follows from the purchase
  * orders it was bought on, each line a batch in its stock, costed FIFO — the Supplies screen shows
  * that stock.
  */
@@ -138,6 +142,7 @@ export function PackingSuppliesPanel({
                     <Link href={`/c/${collectionSlug}/supplies`}>see the stock</Link>.
                   </FieldNote>
                 </div>
+                <EnvelopeSizeField initial={current?.envelope ?? null} />
               </Fields>
             </DetailForm>
           ) : (
@@ -148,5 +153,61 @@ export function PackingSuppliesPanel({
         }
       />
     </>
+  );
+}
+
+const OWN_SIZE = "own";
+
+/** Whether the supply is an envelope, and how large (#3722): a known size, one typed, or none. */
+function EnvelopeSizeField({ initial }: { initial: EnvelopeSize | null }) {
+  const [format, setFormat] = useState(() => (initial ? (envelopeFormatKey(initial) ?? OWN_SIZE) : ""));
+  return (
+    <div>
+      <LabelWithError htmlFor="f-supply-envelope">Envelope size</LabelWithError>
+      <select
+        id="f-supply-envelope"
+        name="envelopeFormat"
+        value={format}
+        onChange={(e) => setFormat(e.target.value)}
+        style={{ ...INPUT_STYLE, cursor: "pointer" }}
+      >
+        <option value="">None, not an envelope</option>
+        {ENVELOPE_FORMATS.map((f) => (
+          <option key={f.key} value={f.key}>
+            {envelopeSizeLabel(f)}
+          </option>
+        ))}
+        <option value={OWN_SIZE}>Other size…</option>
+      </select>
+      {format === OWN_SIZE && (
+        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginTop: "0.5rem" }}>
+          <NumericInput
+            kind="number"
+            inputMode="numeric"
+            name="envelopeWidth"
+            aria-label="Envelope width in millimetres"
+            defaultValue={initial?.widthMm ?? ""}
+            required
+            style={{ ...INPUT_STYLE, width: "6rem" }}
+          />
+          ×
+          <NumericInput
+            kind="number"
+            inputMode="numeric"
+            name="envelopeHeight"
+            aria-label="Envelope height in millimetres"
+            defaultValue={initial?.heightMm ?? ""}
+            required
+            style={{ ...INPUT_STYLE, width: "6rem" }}
+          />
+          mm
+        </div>
+      )}
+      <FieldNote>
+        {format !== "" && format !== OWN_SIZE && needsLabel(ENVELOPE_FORMATS.find((f) => f.key === format)!)
+          ? "Too wide for an A4 printer, so a sale prints its address on a label."
+          : "An envelope with a size can have a sale’s address printed on it."}
+      </FieldNote>
+    </div>
   );
 }

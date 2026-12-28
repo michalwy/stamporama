@@ -59,6 +59,7 @@ export type SettingsEntryKey =
   | "collages"
   | "shipping"
   | "packing-supplies"
+  | "envelopes"
   | "buyer-messages"
   | "platforms"
   | "allegro"
@@ -259,6 +260,13 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = [
     group: "selling",
     label: "Packing supplies",
     hint: "The envelopes, cards and the like your parcels are packed with. Their cost comes from the purchases they were bought on.",
+  },
+  // How those envelopes are printed (#3722), after the supplies they are.
+  {
+    key: "envelopes",
+    group: "selling",
+    label: "Envelopes",
+    hint: "Your address, and what fits the print to your printer and your labels. An envelope is printed from a sale.",
   },
   // The collector's own wording of what is written to a buyer (#2926): today the copy-choice
   // invitation, one text per language. Selling's, after the parcels: it is written after a sale.

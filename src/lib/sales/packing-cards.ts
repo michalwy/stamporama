@@ -62,6 +62,35 @@ async function assertSupply(tx: DbTransaction, collectionId: string, supplyId: s
   if (!supply) throw new NotFoundError("Packing supply not found in this collection.");
 }
 
+/** Use one unit of an envelope that is addressed (#3722), unless the sale already carries one no card
+ *  stands for: typed by hand, filled in from the carrier's usual supplies, or taken when it was printed
+ *  before. So an envelope printed twice is used once. Whether a unit was taken now. */
+export async function takeSaleEnvelope(
+  ownerId: string,
+  collectionId: string,
+  saleId: string,
+  supplyId: string
+): Promise<boolean> {
+  return collectionDb(collectionId).$transaction(async (tx) => {
+    await lockSale(tx, ownerId, collectionId, saleId);
+    await assertSupply(tx, collectionId, supplyId);
+    return takeSupply(tx, saleId, supplyId);
+  });
+}
+
+/** The supplies the sale has a unit of that no card stands for: an envelope among them is this sale's
+ *  already, and addressing it takes none ({@link takeSaleEnvelope}). */
+export async function readSuppliesOnSale(ownerId: string, collectionId: string, saleId: string): Promise<string[]> {
+  const db = collectionDb(collectionId);
+  const sale = { id: saleId, collectionId, collection: { ownerId } };
+  const [lines, cards] = await Promise.all([
+    db.saleSupplyLine.groupBy({ by: ["supplyId"], where: { sale }, _sum: { quantity: true } }),
+    db.salePackingCard.groupBy({ by: ["supplyId"], where: { sale, supplyId: { not: null } }, _count: true }),
+  ]);
+  const onCards = new Map(cards.map((c) => [c.supplyId, c._count]));
+  return lines.filter((l) => (l._sum.quantity ?? 0) > (onCards.get(l.supplyId) ?? 0)).map((l) => l.supplyId);
+}
+
 /** Use the supply for one more card. Whether a unit was taken: none is where the sale already carries
  *  one that no other card stands for. */
 async function takeSupply(

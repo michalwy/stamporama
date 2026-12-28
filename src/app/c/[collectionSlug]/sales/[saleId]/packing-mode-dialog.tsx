@@ -81,6 +81,7 @@ export function PackingModeDialog({
   supplies,
   canMarkPacked,
   onMarkPacked,
+  onEnvelope,
   onClose,
 }: {
   collectionId: string;
@@ -93,6 +94,8 @@ export function PackingModeDialog({
   canMarkPacked: boolean;
   /** Move the sale to *Packed*; `left` copies are still to pack. */
   onMarkPacked: (left: number) => void;
+  /** Address the parcel's envelope (#3722), over this dialog. */
+  onEnvelope: () => void;
   onClose: () => void;
 }) {
   const router = useRouter();
@@ -542,7 +545,12 @@ export function PackingModeDialog({
                 <DialogSecondaryButton
                   onClick={() => void writes.current.then(() => window.open(packingListHref, "_blank", "noopener"))}
                 >
-                  <Icon name="print" size="sm" /> Packing list
+                  <Icon name="print" size="sm" />
+                  &nbsp;Packing list
+                </DialogSecondaryButton>
+                <DialogSecondaryButton onClick={onEnvelope}>
+                  <Icon name="print" size="sm" />
+                  &nbsp;Envelope…
                 </DialogSecondaryButton>
                 {canMarkPacked ? (
                   <DialogPrimaryButton

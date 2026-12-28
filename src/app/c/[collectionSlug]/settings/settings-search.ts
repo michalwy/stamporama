@@ -79,6 +79,15 @@ export const SETTINGS_FIELDS: Readonly<Record<SettingsEntryKey, readonly Setting
   collages: [],
   shipping: [],
   "packing-supplies": [],
+  envelopes: [
+    { label: "My address", words: ["sender", "return address", "postal"] },
+    { label: "My country", words: ["sender"] },
+    { label: "Print my address", words: ["sender"] },
+    { label: "Text size", words: ["font"] },
+    { label: "Labels on a sheet", words: ["stickers", "c4"] },
+    { label: "Move the print", words: ["offset", "margin", "printer"] },
+    { label: "Test print", words: ["printer"] },
+  ],
   // The collector's own platforms: rows of a list, each one's fields in its pane (#1955).
   platforms: [],
   // The tabs themselves come from `parts`; the Platform tab's fields are every module page's (#1955).

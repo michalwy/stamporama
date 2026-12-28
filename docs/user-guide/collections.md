@@ -152,7 +152,7 @@ it serves:
   Subtypes, Attributes, Size presets and Duplicate numbers.
 - **Collection** — Scanners, Tags, Album templates, Hawid stock, Corner ornaments and Ref card
   templates.
-- **Selling** — Collage templates, Carriers, Packing supplies, Buyer messages, Platforms, Allegro,
+- **Selling** — Collage templates, Carriers, Packing supplies, Envelopes, Buyer messages, Platforms, Allegro,
   Delcampe, Facebook and Philasearch.
 - **Intake** — [Condition priorities](collecting-goals.md#condition-priorities), Bid recommendation and Auction reminder.
 - **Partners** — Colnect.
@@ -1646,10 +1646,29 @@ supplies** as a [list beside the selected supply's detail](#pages-with-a-list). 
 comes from the purchases you buy it on, as [packing-supply lines](purchases.md#packing-supplies).
 A supply nobody has bought yet says *never bought* on its row.
 
+**Envelope size** makes a supply an envelope that a sale can [address](sales.md#addressing-the-envelope):
+C6, DL, C5, C4, or another size typed in millimetres. Leave it at *None* for everything else.
+
 A supply that has been bought can't be deleted — its order lines are its stock — and neither can one
 used on a sale or [outside sales](purchases.md#using-supplies-outside-sales). What you have on
 hand, and what it is worth, is on the [Packing supplies](purchases.md#the-packing-supplies-screen)
 screen under Selling.
+
+## Envelopes
+
+How the [address on a sale's envelope](sales.md#addressing-the-envelope) is printed, under **Settings →
+Envelopes**. Set it once; each field is saved as you leave it.
+
+- **My address** — printed top left, line by line as you type it, without the country. **My country** is
+  beside it; it starts as your [home market](#home-market). **Print my address** says whether a print
+  starts with your address on it.
+- **Text size** — small, normal or large. A long address is made smaller on its own where it would not fit.
+- **Labels on a sheet** — the A4 sheet of labels you use for envelopes too wide for the printer: 4, 8 or 10.
+- **Move the print** — how far to move it right and down, in millimetres, where your printer puts it a
+  little off; a minus moves it left or up.
+- **Test print** — prints your envelope with a made-up recipient and a cross. Measure the cross from the left
+  and the top edge: what it is off by goes into **Move the print**. In the browser's print window choose
+  the envelope's size as the paper, no margins and a scale of 100%.
 
 ## Collage templates
 

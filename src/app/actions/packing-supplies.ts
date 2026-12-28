@@ -6,6 +6,7 @@ import { signInPath } from "@/lib/sign-in-redirect";
 import { Prisma } from "@/generated/prisma/client";
 import { auth } from "@/lib/auth";
 import { normalizeDecimalInput, roundAmount } from "@/lib/decimal-input";
+import { ENVELOPE_FORMATS, ENVELOPE_SIZE_MESSAGE, envelopeSize, type EnvelopeSize } from "@/lib/envelope-layout";
 import {
   listPackingSupplies,
   createPackingSupply,
@@ -70,6 +71,18 @@ function isDuplicateName(e: unknown): boolean {
 
 const DUPLICATE_MESSAGE = "This collection already has a packing supply with that name.";
 
+/** The envelope's size the form states (#3722): a known one, one of its own, or none. A page from before
+ *  the field says nothing of it, and the supply keeps what it has. */
+function parseEnvelope(formData: FormData): { size: EnvelopeSize | null | undefined } | string {
+  if (!formData.has("envelopeFormat")) return { size: undefined };
+  const format = str(formData, "envelopeFormat");
+  if (!format) return { size: null };
+  const known = ENVELOPE_FORMATS.find((f) => f.key === format);
+  if (known) return { size: { widthMm: known.widthMm, heightMm: known.heightMm } };
+  const size = envelopeSize(Number(str(formData, "envelopeWidth")), Number(str(formData, "envelopeHeight")));
+  return size ? { size } : ENVELOPE_SIZE_MESSAGE;
+}
+
 export async function createPackingSupplyAction(
   collectionId: string,
   formData: FormData
@@ -77,8 +90,10 @@ export async function createPackingSupplyAction(
   const session = await getSession();
   const name = str(formData, "name");
   if (!name) return { status: "error", message: "Name is required." };
+  const envelope = parseEnvelope(formData);
+  if (typeof envelope === "string") return { status: "error", message: envelope };
   try {
-    const id = await createPackingSupply(session.user.id, collectionId, name);
+    const id = await createPackingSupply(session.user.id, collectionId, name, envelope.size);
     return { status: "success", id };
   } catch (e) {
     if (isDuplicateName(e)) return { status: "error", message: DUPLICATE_MESSAGE };
@@ -94,8 +109,10 @@ export async function renamePackingSupplyAction(
   const session = await getSession();
   const name = str(formData, "name");
   if (!name) return { status: "error", message: "Name is required." };
+  const envelope = parseEnvelope(formData);
+  if (typeof envelope === "string") return { status: "error", message: envelope };
   try {
-    await renamePackingSupply(session.user.id, collectionId, supplyId, name);
+    await renamePackingSupply(session.user.id, collectionId, supplyId, name, envelope.size);
     return { status: "success" };
   } catch (e) {
     if (isDuplicateName(e)) return { status: "error", message: DUPLICATE_MESSAGE };
