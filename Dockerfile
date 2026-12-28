@@ -1,4 +1,4 @@
-FROM node:26.15.0-alpine AS base
+FROM node:26.15.1-alpine AS base
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
 # A self-hosted app does not call out on its own: the Prisma CLI is not to ask for updates.
