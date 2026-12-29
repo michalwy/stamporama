@@ -112,6 +112,23 @@ describe("an addressed envelope", () => {
     assert.equal(block(long, "recipient")!.fontMm, block(envelopeLayout(format("DL"), home, settings), "recipient")!.fontMm);
   });
 
+  it("has text as large as the envelope is, and never smaller than on a C6 (#3740)", () => {
+    const fonts = (size: { widthMm: number; heightMm: number }) => {
+      const layout = envelopeLayout(size, abroad, settings);
+      return ["recipient", "sender"].map((key) => Math.round(block(layout, key)!.fontMm * 10) / 10);
+    };
+    assert.deepEqual(fonts(format("C6")), [4.2, 3.3]);
+    assert.deepEqual(fonts(format("DL")), [4.8, 3.8]);
+    assert.deepEqual(fonts(format("C5")), [6, 4.7]);
+    assert.deepEqual(fonts({ widthMm: 140, heightMm: 90 }), [4.2, 3.3]);
+    // The same part of the envelope's width as on a C6.
+    const part = (key: string) => {
+      const layout = envelopeLayout(format(key), abroad, settings);
+      return boxOf(layout, "recipient").widthMm / layout.page.widthMm;
+    };
+    assert.ok(Math.abs(part("C5") - part("C6")) < 0.005);
+  });
+
   it("follows the text size", () => {
     const large = envelopeLayout(format("C5"), abroad, { ...settings, textSize: "large" });
     assert.ok(block(large, "recipient")!.fontMm > block(envelopeLayout(format("C5"), abroad, settings), "recipient")!.fontMm);

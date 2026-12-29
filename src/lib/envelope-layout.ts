@@ -282,13 +282,27 @@ function senderLines(addresses: EnvelopeAddresses): string[] {
 
 const scaleOf = (textSize: EnvelopeTextSize) => ENVELOPE_TEXT_SIZES.find((s) => s.key === textSize)!.scale;
 
+/** The height of the text on a C6, the envelope the others are measured against. */
+const RECIPIENT_FONT_MM = 4.2;
+const SENDER_FONT_MM = 3.3;
+
+/**
+ * How much larger the text is than on a C6: as much as the envelope is, by the square root of its area, so
+ * that a C5 looks like a C6 held closer (#3740, the owner, 2026-12-29). By the area and not by a side, since
+ * a long narrow envelope is not as large as it is long. Never smaller than on a C6, to stay readable.
+ */
+export function envelopeTextScale(size: EnvelopeSize): number {
+  const [c6] = ENVELOPE_FORMATS;
+  return Math.max(1, Math.sqrt((size.widthMm * size.heightMm) / (c6.widthMm * c6.heightMm)));
+}
+
 /** An address straight on an envelope. */
 export function envelopeLayout(
   size: EnvelopeSize,
   addresses: EnvelopeAddresses,
   settings: EnvelopePlaces & { textSize: EnvelopeTextSize }
 ): PrintLayout {
-  const scale = scaleOf(settings.textSize);
+  const scale = scaleOf(settings.textSize) * envelopeTextScale(size);
   const small = Math.min(1, size.widthMm / 200);
   const postage = { widthMm: 62 * small, heightMm: 38 * small };
   const blocks: TextBlock[] = [];
@@ -299,7 +313,7 @@ export function envelopeLayout(
       corner: "top-left",
       xMm: settings.senderLeftMm,
       yMm: settings.senderTopMm,
-      fontMm: 3.3 * scale,
+      fontMm: SENDER_FONT_MM * scale,
       lines: sender.map((text) => ({ text })),
     });
   }
@@ -308,7 +322,7 @@ export function envelopeLayout(
     corner: "bottom-right",
     xMm: settings.recipientRightMm,
     yMm: settings.recipientBottomMm,
-    fontMm: (size.widthMm > 200 ? 4.6 : 4.2) * scale,
+    fontMm: RECIPIENT_FONT_MM * scale,
     lines: recipientLines(addresses),
   });
   return {

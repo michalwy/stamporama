@@ -1667,7 +1667,8 @@ Envelopes**. Set it once; each field is saved as you leave it.
   20 mm; the post keeps the lowest 15 mm clear.
 - **Place of my address** — how far it is from the left and from the top edge, 10 mm each to begin with. Both
   places hold for every envelope; a [label](sales.md#addressing-the-envelope) has margins of its own.
-- **Text size** — small, normal or large.
+- **Text size** — small, normal or large. On every envelope the text also grows with the envelope: on a C5 it is
+  about 1.4 times as large as on a C6. On a label it is as large as the label allows, up to its usual size.
 - **Labels on a sheet** — the A4 sheet of labels you use for envelopes too wide for the printer: 4, 8 or 10.
 - **Move the print** — how far to move it right and down, in millimetres, where your printer puts it a
   little off; a minus moves it left or up.
