@@ -1,7 +1,7 @@
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "./owner-db";
-import { readEnvelopeSettings, saveEnvelopeSettings } from "../../src/lib/envelope-settings";
+import { readEnvelopeSettings, saveEnvelopeSettings, saveEnvelopeTypeSettings } from "../../src/lib/envelope-settings";
 import {
   createPackingSupply,
   createPurchaseSupplyLine,
@@ -92,15 +92,40 @@ describe("envelopes (#3722)", () => {
         printSender: true,
         textSize: "normal",
         senderTextSize: "normal",
+        countryInTwoLanguages: true,
+        priorityMark: "service",
         recipientRightMm: 15,
         recipientBottomMm: 20,
         senderLeftMm: 10,
         senderTopMm: 10,
+        priorityLeftMm: 10,
+        priorityTopMm: 45,
         offsetXMm: 0,
         offsetYMm: 0,
         labelSheet: "8",
         usedLabels: [],
+        types: [],
       });
+    });
+
+    it("of one size are only those it has of its own, and go back to the common ones (#3744)", async () => {
+      await prisma.envelopeTypeSettings.deleteMany({ where: { collectionId } });
+      const c5 = { widthMm: 229, heightMm: 162 };
+      const types = async () => (await readEnvelopeSettings(userId, collectionId)).types;
+      await saveEnvelopeTypeSettings(userId, collectionId, c5, { textSize: "large", recipientRightMm: 22.5 });
+      await saveEnvelopeTypeSettings(userId, collectionId, { widthMm: 162, heightMm: 229 }, { printSender: false });
+      assert.deepEqual(await types(), [{ ...c5, textSize: "large", recipientRightMm: 22.5, printSender: false }]);
+      await saveEnvelopeTypeSettings(userId, collectionId, c5, { textSize: null, recipientRightMm: null });
+      assert.deepEqual(await types(), [{ ...c5, printSender: false }]);
+      await saveEnvelopeTypeSettings(userId, collectionId, c5, { printSender: null });
+      assert.deepEqual(await types(), []);
+      const refused = (size: typeof c5, change: object) =>
+        assert.rejects(saveEnvelopeTypeSettings(userId, collectionId, size, change));
+      await refused({ widthMm: 50, heightMm: 40 }, { textSize: "large" });
+      await refused(c5, { textSize: "huge" });
+      await refused(c5, { priorityMark: "sometimes" });
+      await refused(c5, { priorityTopMm: 301 });
+      await assert.rejects(saveEnvelopeTypeSettings(otherUserId, collectionId, c5, { textSize: "large" }));
     });
 
     it("keep what a change does not name", async () => {
@@ -114,6 +139,9 @@ describe("envelopes (#3722)", () => {
       await saveEnvelopeSettings(userId, collectionId, { senderTextSize: "largest" });
       const both = await readEnvelopeSettings(userId, collectionId);
       assert.deepEqual([both.textSize, both.senderTextSize], ["large", "largest"]);
+      assert.equal(both.countryInTwoLanguages, true, "the database starts there too (#3744)");
+      await saveEnvelopeSettings(userId, collectionId, { countryInTwoLanguages: false });
+      assert.equal((await readEnvelopeSettings(userId, collectionId)).countryInTwoLanguages, false);
       assert.ok(Math.abs(saved.offsetXMm + 1.2) < 0.11);
       await saveEnvelopeSettings(userId, collectionId, { senderAddress: "  " });
       assert.equal((await readEnvelopeSettings(userId, collectionId)).senderAddress, null);

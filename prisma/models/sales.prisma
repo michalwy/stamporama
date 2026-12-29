@@ -80,12 +80,18 @@ model EnvelopeSettings {
   // Keys of `ENVELOPE_TEXT_SIZES`: the recipient's text, and the sender's (#3742).
   textSize       String @default("normal")
   senderTextSize String @default("normal")
+  // Off prints the countries in English alone (#3744).
+  countryInTwoLanguages Boolean @default(true)
+  // A key of `PRIORITY_MARKS`: when the priority mark is printed (#3744).
+  priorityMark  String @default("service")
   // Where the addresses stand on an envelope, in millimetres from the corner each is anchored in (#3730);
   // the defaults are `ENVELOPE_PLACES` too.
   recipientRightMm  Decimal @default(15) @db.Decimal(4, 1)
   recipientBottomMm Decimal @default(20) @db.Decimal(4, 1)
   senderLeftMm      Decimal @default(10) @db.Decimal(4, 1)
   senderTopMm       Decimal @default(10) @db.Decimal(4, 1)
+  priorityLeftMm    Decimal @default(10) @db.Decimal(4, 1)
+  priorityTopMm     Decimal @default(45) @db.Decimal(4, 1)
   // How far this printer has to be corrected, in millimetres: right and down are positive.
   offsetXMm     Decimal @default(0) @db.Decimal(4, 1)
   offsetYMm     Decimal @default(0) @db.Decimal(4, 1)
@@ -97,6 +103,35 @@ model EnvelopeSettings {
   collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
 
   @@map("envelope_settings")
+}
+
+// What one size of envelope has of its own over `EnvelopeSettings` (#3744, the owner, 2026-12-29): the common
+// settings, then these, then what is changed for one print. **Null is not set here**, so the common value
+// holds and follows its changes. By the size and not by the packing supply: two supplies of one size are
+// printed alike, and an envelope that is no supply has settings too.
+model EnvelopeTypeSettings {
+  collectionId String
+  // The longer side, and the shorter.
+  widthMm      Int
+  heightMm     Int
+  printSender           Boolean?
+  textSize              String?
+  senderTextSize        String?
+  countryInTwoLanguages Boolean?
+  priorityMark          String?
+  recipientRightMm      Decimal? @db.Decimal(4, 1)
+  recipientBottomMm     Decimal? @db.Decimal(4, 1)
+  senderLeftMm          Decimal? @db.Decimal(4, 1)
+  senderTopMm           Decimal? @db.Decimal(4, 1)
+  priorityLeftMm        Decimal? @db.Decimal(4, 1)
+  priorityTopMm         Decimal? @db.Decimal(4, 1)
+  offsetXMm             Decimal? @db.Decimal(4, 1)
+  offsetYMm             Decimal? @db.Decimal(4, 1)
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@id([collectionId, widthMm, heightMm])
+  @@map("envelope_type_settings")
 }
 
 // **An offer prepared for one contact** (#2287; ADR-0075) — the answer to a buyer asking whether
@@ -508,6 +543,9 @@ model CarrierService {
   // The currency the postage is paid in — usually the collector's own, which is exactly why
   // shipping carries a currency of its own on the sale (#206) rather than the transaction's.
   currency     String
+  // Whether it is a priority service (#3744), said by the collector and never read off the name: an
+  // envelope sent by one is printed with the priority mark.
+  priority     Boolean  @default(false)
   createdAt    DateTime @default(now())
 
   collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)

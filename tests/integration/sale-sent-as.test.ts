@@ -5,6 +5,7 @@ import {
   createCarrier,
   createCarrierService,
   deleteCarrierService,
+  updateCarrierService,
   getCarriers,
   CarrierServiceInUseError,
 } from "../../src/lib/carriers";
@@ -197,9 +198,17 @@ describe("a sale's Sent as", () => {
       serviceId: letterServiceId,
       serviceName: "Registered letter",
       carrierName: "Poczta Polska",
+      priority: false,
     });
     assert.equal(detail.sentAsDiffers, false);
     assert.equal(detail.carrierId, postId);
+
+    // What prints the priority mark on its envelope (#3744); an edit that does not say keeps it.
+    const base = { name: "Registered letter", cost: "9.50", currency: "PLN" };
+    await updateCarrierService(userId, collectionId, letterServiceId, { ...base, priority: true });
+    await updateCarrierService(userId, collectionId, letterServiceId, base);
+    assert.equal((await getSaleDetail(userId, collectionId, saleId))!.sentAs?.priority, true);
+    await updateCarrierService(userId, collectionId, letterServiceId, { ...base, priority: false });
   });
 
   it("moves the supplies and the default carrier to another carrier's service, and leaves the buyer's option alone", async () => {

@@ -1028,7 +1028,13 @@ function SettingsEntryBody({
         />
       );
     case "envelopes":
-      return <EnvelopesPanel collectionId={collectionId} initial={envelopeSettings} />;
+      return (
+        <EnvelopesPanel
+          collectionId={collectionId}
+          initial={envelopeSettings}
+          envelopes={initialPackingSupplies.flatMap((s) => (s.envelope ? [s.envelope] : []))}
+        />
+      );
     case "platforms":
       return (
         <PlatformsPanel

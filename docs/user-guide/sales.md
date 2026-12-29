@@ -768,10 +768,21 @@ to the left; yours stands in the top left one. How far from the edges is up to y
 [**Settings → Envelopes**](collections.md#envelopes).
 
 The lines are printed exactly as you pasted them, never broken and never made smaller, so break a long line
-yourself. When an address reaches the postage, the strip kept clear, the other address or the edge, the window
+yourself. When an address or the priority mark reaches the postage, the strip kept clear, an address or the edge, the window
 says so under the picture, and prints it all the same if you want. On a letter abroad the
 country comes last, in capitals, in your own country's language and in English — *NIEMCY / GERMANY* — and your
-address gets its country too.
+address gets its country too. Untick **Country in two languages** to print the English name alone.
+
+**Drag an address on the picture** to move it. The distances from the edges are under the picture too, for an
+exact figure, and so is the size of the text; the picture follows. Every size of envelope starts as your
+[settings](collections.md#envelopes) for it say, and a change holds for this print only, until you close the
+window. **Save for C6 envelopes** — or whichever size is chosen — keeps it for that size, and **Reset** goes
+back. On a label only the text sizes can be changed.
+
+**Priority mark** prints *PRIORYTET / PRIORITAIRE* in a blue frame, dark enough to be read in black and white.
+It is ticked by itself when the sale goes by a carrier service you marked as a
+[priority service](collections.md#carriers); tick or untick it for this print. It is dragged like an address.
+On a label it stands at the foot.
 
 **The buyer's address is not saved.** It is used for this one print, never leaves your browser, and is gone when
 you close the window; the next parcel asks for it again.

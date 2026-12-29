@@ -1616,7 +1616,9 @@ their tracking numbers, they simply aren't links.
 Select a carrier and press **Add service** to add one of its services: a **name** — *List polecony
 ekonomiczny* — and **what it costs you** to send by it, with its currency. Where you have named
 [packing supplies](#packing-supplies), a service also lists the ones a parcel sent this way usually
-takes — *C6 envelope × 1, Transport card A6 × 2*. Service names are unique within their carrier.
+takes — *C6 envelope × 1, Transport card A6 × 2*. Service names are unique within their carrier. Tick **Priority
+service** on those that are: the [envelope](sales.md#addressing-the-envelope) of a sale sent by one is printed
+with the priority mark.
 
 Carriers and their rate lists belong to the **collection**, never to a platform: the same Poczta
 Polska carries an Allegro parcel and a Delcampe one, tracks both at the same address and charges you
@@ -1659,9 +1661,18 @@ screen under Selling.
 How the [address on a sale's envelope](sales.md#addressing-the-envelope) is printed, under **Settings →
 Envelopes**. Set it once; each field is saved as you leave it.
 
+**Settings for** chooses between **All envelopes** and one size: C6, DL, C5, C4 and the sizes of your own
+[packing supplies](#packing-supplies). A size follows the settings for all envelopes until you change one for
+it; the card then says *Own for C5*, and **Use the common setting** goes back. A dot marks a size that has
+settings of its own. What you change while [printing](sales.md#addressing-the-envelope) comes on top, for that
+print. Your address, your country and the labels are the same for every size.
+
 - **My address** — printed top left, line by line as you type it, without the country. **My country** is
   beside it; it starts as your [home market](#home-market). **Print my address** says whether a print
   starts with your address on it.
+- **Names of the countries** — on a letter abroad, in your country's language and in English, or in English
+  only. Two languages are the safer choice: your own post may ask for its own language, and every post on the
+  way reads English.
 - **Place of the buyer's address** — how far it is from the right and from the bottom edge. It is anchored in
   the bottom right corner and grows up and to the left with more and longer lines. It starts at 15 mm and
   20 mm; the post keeps the lowest 15 mm clear.
@@ -1670,11 +1681,13 @@ Envelopes**. Set it once; each field is saved as you leave it.
 - **Text size** — one for the buyer's address and one for yours, in five steps from small to largest. The list says
   each in points on a C6. On every envelope the text also grows with the envelope: on a C5 it is
   about 1.4 times as large as on a C6. On a label it is as large as the label allows, up to its usual size.
+- **Priority mark** — printed **for a priority service**, always or never, and where it stands: from the left
+  and the top edge. You say which services are priority ones under [Carriers](#carriers).
 - **Labels on a sheet** — the A4 sheet of labels you use for envelopes too wide for the printer: 4, 8 or 10.
 - **Move the print** — how far to move it right and down, in millimetres, where your printer puts it a
   little off; a minus moves it left or up.
 - **Test print** — shows your envelope with a made-up recipient and a cross, as the settings place them, and
-  prints it. Measure the cross from the left
+  prints it. Drag an address or the priority mark there to move it: its place is saved as you let go. Measure the cross from the left
   and the top edge: what it is off by goes into **Move the print**. See
   [the print window](sales.md#the-print-window) for the paper to choose.
 

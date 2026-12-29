@@ -289,13 +289,14 @@ const COUNTRY_LINE_MAX = 24;
 /**
  * A country as an envelope posted in `postedIn` says it, in capitals: in the language of the country it
  * is posted in, which its post reads, and in English, which every post on the way does — *NIEMCY /
- * GERMANY*. One name where the two are the same, two lines where they are long.
+ * GERMANY*. One name where the two are the same, two lines where they are long. In English alone where
+ * the collector wants one language (#3744).
  */
-export function countryLines(code: string, postedIn: string): string[] {
+export function countryLines(code: string, postedIn: string, inTwoLanguages = true): string[] {
   const language = countryLanguage(postedIn);
   const english = countryLabel(code).toLocaleUpperCase("en");
   const local = countryNameIn(code, language)?.toLocaleUpperCase(language) ?? english;
-  if (language === "en" || local === english) return [english];
+  if (!inTwoLanguages || language === "en" || local === english) return [english];
   const line = `${local} / ${english}`;
   return line.length <= COUNTRY_LINE_MAX ? [line] : [local, english];
 }

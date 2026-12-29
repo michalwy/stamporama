@@ -358,6 +358,11 @@ function ServiceFields({
           </select>
         </div>
       </div>
+      <label style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem", fontSize: "0.875rem" }}>
+        <input type="checkbox" name="priority" defaultChecked={service?.priority ?? false} />
+        Priority service
+        <InfoHint>The envelope of a sale sent by it is printed with the priority mark.</InfoHint>
+      </label>
       {packingSupplies.length > 0 && (
         <SuppliesField supplies={supplies} setSupplies={setSupplies} packingSupplies={packingSupplies} />
       )}

@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   blockBox,
+  draggedPlace,
   ENVELOPE_TEXT_SIZES,
   ENVELOPE_FORMATS,
   ENVELOPE_PLACES,
@@ -17,9 +18,13 @@ import {
   needsLabel,
   nextLabelPlace,
   paperAdvice,
+  placeSettings,
+  printsPriority,
   printDocumentHtml,
   roughMeasure as measure,
+  realChanges,
   SHEET,
+  styleOf,
   testEnvelopeLayout,
   textSizePoints,
   TEST_CROSS,
@@ -31,7 +36,16 @@ import {
 
 // Every name and address here is made up.
 
-const settings = { textSize: "normal" as const, senderTextSize: "normal" as const, ...ENVELOPE_PLACES };
+const settings = {
+  textSize: "normal" as const,
+  senderTextSize: "normal" as const,
+  countryInTwoLanguages: true,
+  printSender: true,
+  priorityMark: "service" as const,
+  offsetXMm: 0,
+  offsetYMm: 0,
+  ...ENVELOPE_PLACES,
+};
 const exact = { offsetXMm: 0, offsetYMm: 0 };
 const abroad: EnvelopeAddresses = {
   recipient: "Hans Muster\nMusterstraße 12\n10115 Berlin",
@@ -77,6 +91,11 @@ describe("an addressed envelope", () => {
     const out = envelopeLayout(format("C5"), abroad, settings);
     assert.deepEqual(text(out, "recipient"), ["Hans Muster", "Musterstraße 12", "10115 Berlin", "NIEMCY / GERMANY"]);
     assert.equal(text(out, "sender")?.at(-1), "POLSKA / POLAND");
+    const english = { ...settings, countryInTwoLanguages: false };
+    for (const layout of [envelopeLayout(format("C5"), abroad, english), labelLayout(labelSheet("4"), 1, abroad, english, measure)]) {
+      assert.equal(text(layout, "recipient")!.at(-1), "GERMANY", "in English alone (#3744)");
+      assert.match(text(layout, "sender")!.at(-1)!, /(^|, )POLAND$/);
+    }
     const within = envelopeLayout(format("C5"), home, settings);
     assert.deepEqual(text(within, "recipient"), ["Anna Testowa", "ul. Wzorcowa 8", "30-002 Kraków"]);
     assert.equal(text(within, "sender")?.at(-1), "00-001 Warszawa");
@@ -87,7 +106,7 @@ describe("an addressed envelope", () => {
     assert.equal(block(envelopeLayout(format("C6"), { ...abroad, sender: " \n" }, settings), "sender"), undefined);
   });
 
-  const places: EnvelopePlaces = { recipientRightMm: 12.5, recipientBottomMm: 18, senderLeftMm: 7, senderTopMm: 6 };
+  const places: Partial<EnvelopePlaces> = { recipientRightMm: 12.5, recipientBottomMm: 18, senderLeftMm: 7, senderTopMm: 6 };
 
   it("ends the recipient at its distances from the bottom right corner, whatever its lines (#3730)", () => {
     const longer = `${abroad.recipient}\nHinterhaus, dritter Stock links`;
@@ -153,6 +172,7 @@ describe("an addressed envelope", () => {
     const points = (who: "recipient" | "sender") => ENVELOPE_TEXT_SIZES.map((s) => textSizePoints(who, s.key));
     assert.deepEqual(points("recipient"), [10, 12, 14, 17, 21]);
     assert.deepEqual(points("sender"), [8, 9, 11, 14, 16]);
+    assert.equal(textSizePoints("recipient", "normal", format("C5")), 17, "or on another envelope (#3744)");
   });
 
   it("has room for a usual address at the largest text size, on every envelope and label", () => {
@@ -161,6 +181,86 @@ describe("an addressed envelope", () => {
     for (const sheet of LABEL_SHEETS) {
       assert.deepEqual(layoutWarnings(labelLayout(sheet, 1, abroad, largest, measure), measure), [], sheet.key);
     }
+  });
+});
+
+describe("the settings of one size of envelope (#3744)", () => {
+  const own = { widthMm: 229, heightMm: 162, textSize: "large" as const, offsetXMm: 2 };
+  const common = { ...settings, types: [own] };
+
+  it("lie over the common ones, which hold for the rest", () => {
+    const c5 = styleOf(common, format("C5"));
+    assert.deepEqual([c5.textSize, c5.senderTextSize, c5.offsetXMm, c5.recipientRightMm], ["large", "normal", 2, 15]);
+    assert.equal(styleOf(common, format("C6")).textSize, "normal");
+    const later = styleOf({ ...common, textSize: "small", senderTextSize: "small" }, format("C5"));
+    assert.deepEqual([later.textSize, later.senderTextSize], ["large", "small"], "a common setting changed later is followed");
+  });
+
+  it("take over from one print only what was really changed", () => {
+    assert.deepEqual(realChanges(settings, { textSize: "normal", senderTopMm: 12, printSender: true }), { senderTopMm: 12 });
+  });
+});
+
+describe("the priority mark (#3744)", () => {
+  const sent = { ...abroad, priority: true };
+
+  it("is printed for a priority service, unless the settings say always or never", () => {
+    const printed = (byPriority: boolean) => (["service", "always", "never"] as const).map((m) => printsPriority(m, byPriority));
+    assert.deepEqual(printed(true), [true, true, false]);
+    assert.deepEqual(printed(false), [false, true, false]);
+  });
+
+  it("says it in the two words the post asks for, framed", () => {
+    const mark = block(envelopeLayout(format("C6"), sent, settings), "priority")!;
+    assert.deepEqual(mark.lines.map((l) => l.text), ["PRIORYTET", "PRIORITAIRE"]);
+    assert.equal(mark.framed, true);
+    const posted = envelopeLayout(format("C6"), { ...sent, senderCountry: "GB" }, settings);
+    assert.deepEqual(text(posted, "priority"), ["PRIORITY", "PRIORITAIRE"]);
+    assert.equal(block(envelopeLayout(format("C6"), abroad, settings), "priority"), undefined);
+  });
+
+  it("is clear of everything at its usual place, and says what it reaches elsewhere", () => {
+    for (const size of printed) {
+      assert.deepEqual(layoutWarnings(envelopeLayout(size, sent, settings), measure), [], size.key);
+    }
+    const at = (change: object) => layoutWarnings(envelopeLayout(format("C6"), sent, { ...settings, ...change }), measure);
+    assert.match(at({ priorityLeftMm: 120, priorityTopMm: 8 }).join(), /priority mark reaches the corner for the postage/);
+    assert.match(at({ priorityTopMm: 95 }).join(), /priority mark reaches the lowest 15 mm/);
+    assert.match(at({ priorityTopMm: 12 }).join(), /priority mark overlaps an address/);
+  });
+
+  it("has a line of its own at the foot of a label", () => {
+    for (const sheet of LABEL_SHEETS) {
+      const layout = labelLayout(sheet, 1, sent, settings, measure);
+      assert.deepEqual(text(layout, "priority"), ["PRIORYTET / PRIORITAIRE"]);
+      assert.deepEqual(layoutWarnings(layout, measure), [], sheet.key);
+    }
+  });
+
+  it("is blue on paper", () => {
+    assert.match(printDocumentHtml(envelopeLayout(format("C6"), sent, settings), "x", exact), /class="b f"/);
+  });
+});
+
+describe("an address dragged on the picture (#3744)", () => {
+  const free = { widthMm: 100, heightMm: 80 };
+  const drag = (corner: "top-left" | "bottom-right", rightMm: number, downMm: number) =>
+    draggedPlace({ corner, xMm: 15, yMm: 20 }, { rightMm, downMm }, free);
+
+  it("is still counted from its own corner", () => {
+    assert.deepEqual(drag("top-left", 5, 3), { xMm: 20, yMm: 23 });
+    assert.deepEqual(drag("bottom-right", 5, 3), { xMm: 10, yMm: 17 });
+    assert.deepEqual(placeSettings("recipient", { xMm: 10, yMm: 17 }), { recipientRightMm: 10, recipientBottomMm: 17 });
+    assert.deepEqual(placeSettings("sender", { xMm: 20, yMm: 23 }), { senderLeftMm: 20, senderTopMm: 23 });
+    assert.deepEqual(placeSettings("priority", { xMm: 12, yMm: 50 }), { priorityLeftMm: 12, priorityTopMm: 50 });
+  });
+
+  it("moves in half millimetres and stays on the page", () => {
+    assert.deepEqual(drag("top-left", 0.3, 0.2), { xMm: 15.5, yMm: 20 });
+    assert.deepEqual(drag("top-left", -40, 500), { xMm: 0, yMm: 80 });
+    assert.deepEqual(drag("bottom-right", 40, -500), { xMm: 0, yMm: 80 });
+    const wide = draggedPlace({ corner: "bottom-right", xMm: 15, yMm: 20 }, { rightMm: -9, downMm: 0 }, { widthMm: -4, heightMm: 80 });
+    assert.deepEqual(wide, { xMm: 0, yMm: 20 }, "one too wide for the page stands at its edge");
   });
 });
 

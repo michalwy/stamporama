@@ -2203,6 +2203,7 @@ async function releaseOfferAfterRemoval(tx: DbTransaction, collectionId: string,
 const SENT_AS_SERVICE_SELECT = {
   id: true,
   name: true,
+  priority: true,
   carrier: { select: { id: true, name: true, trackingUrlTemplate: true } },
 } as const;
 
@@ -2578,7 +2579,7 @@ export interface SaleDetail {
   sentAsServiceId: string | null;
   /** The service in force — {@link sentAsServiceId}'s, else the one the option is linked to — with
    * its carrier's name, or null when neither says. */
-  sentAs: { serviceId: string; serviceName: string; carrierName: string } | null;
+  sentAs: { serviceId: string; serviceName: string; carrierName: string; priority: boolean } | null;
   /** Whether {@link sentAs} is not the option's own service: the only case the screen names it, so a
    * parcel sent as the buyer chose stays quiet. */
   sentAsDiffers: boolean;
@@ -2690,6 +2691,7 @@ export interface SaleCancelledLineData {
 interface ServiceInForce {
   id: string;
   name: string;
+  priority: boolean;
   carrier: { id: string; name: string; trackingUrlTemplate: string | null };
 }
 
@@ -2995,7 +2997,12 @@ export async function getSaleDetail(
     shippingOptionId: sale.shippingOptionId,
     shippingOptionName: sale.shippingOptionName,
     sentAsServiceId: sale.sentAsServiceId,
-    sentAs: sentAs && { serviceId: sentAs.id, serviceName: sentAs.name, carrierName: sentAs.carrier.name },
+    sentAs: sentAs && {
+      serviceId: sentAs.id,
+      serviceName: sentAs.name,
+      carrierName: sentAs.carrier.name,
+      priority: sentAs.priority,
+    },
     sentAsDiffers,
     shippingCost: money(sale.shippingCost),
     shippingCurrency: sale.shippingCurrency,

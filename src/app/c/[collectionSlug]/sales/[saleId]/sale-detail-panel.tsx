@@ -1474,6 +1474,7 @@ export function SaleDetailPanel({
           supplies={packingSupplies}
           settings={envelopeSettings}
           suppliesOnSale={suppliesOnSale}
+          sentAs={sale.sentAs}
           onClose={() => setEnvelopeOpen(false)}
         />
       )}
