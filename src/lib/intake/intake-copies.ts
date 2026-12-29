@@ -17,7 +17,7 @@ import { estimateWeightBase, type CostEstimate, type EstimateCopy } from "../pur
 import { getCollectionAreas, type CollectionAreaData } from "../areas";
 import { buildAreaVendorMaps, deriveLotLabel } from "../area-vendor";
 import { loadIssuePrefixMap } from "../issue-prefix";
-import { sortCopies } from "../copy-sort";
+import { sortSortableCopies } from "../copy-sort";
 import {
   buildIntakeGroups,
   matchesIntakeGroup,
@@ -33,10 +33,16 @@ import {
   enrichItemRows,
   readItemListRows,
 } from "../holdings/copy-list";
-import { itemCandidateIds, marketMediansFor } from "../holdings/value-summaries";
+import { marketMediansFor } from "../holdings/value-summaries";
+import {
+  type IntakeCopyFacts,
+  type ValuedIntakeCopy,
+  readIntakeCopyFacts,
+  readValuedIntakeCopies,
+} from "./intake-copy-facts";
 
 /** A copy as the live cost estimate weighs it (#172, #1696). */
-function estimateCopyOf(item: ItemListItem): EstimateCopy {
+function estimateCopyOf(item: ValuedIntakeCopy): EstimateCopy {
   return { deliveryState: item.deliveryState, weight: item.value.baseAmount };
 }
 
@@ -45,7 +51,7 @@ function estimateCopyOf(item: ItemListItem): EstimateCopy {
  * only the lots' money is read on top. */
 function estimatesOfWholeLots(
   collectionId: string,
-  items: ItemListItem[],
+  items: ValuedIntakeCopy[],
   baseCurrency: string
 ): Promise<Map<string, CostEstimate>> {
   return estimateWholeLots(
@@ -74,7 +80,7 @@ const TO_SORT_DELIVERY_STATE = "to_sort";
 
 /** A staying copy that blocks a lot close: it is not excluded from the allocation
  * (delivery ≠ not_delivered) yet carries no base-currency catalog weight (#121). */
-function isBlockingCopy(item: ItemListItem): boolean {
+function isBlockingCopy(item: Pick<ItemListItem, "deliveryState" | "value">): boolean {
   return item.deliveryState !== "not_delivered" && item.value.baseAmount == null;
 }
 
@@ -130,9 +136,9 @@ export function dispositionFilterWhere(
 }
 
 /** Does this copy carry the flag a disposition filter asks for? The in-memory twin of
- * {@link dispositionFilterWhere}, for the callers that have already enriched their rows. */
+ * {@link dispositionFilterWhere}, for the callers that have already read their copies. */
 export function matchesDispositionFilter(
-  item: ItemListItem,
+  item: Pick<ItemListItem, "inCollection" | "forSale" | "forTrade">,
   disposition: CopyDispositionFilter | undefined
 ): boolean {
   if (disposition === "in-collection") return item.inCollection;
@@ -198,9 +204,8 @@ export async function listUnpricedItemIds(
   collectionId: string,
   where: Prisma.ItemWhereInput
 ): Promise<string[]> {
-  const rows = await readItemListRows(collectionId, { where });
-  const enriched = await enrichItemRows(collectionId, rows);
-  return enriched.filter(isBlockingCopy).map((i) => i.id);
+  const copies = await readValuedIntakeCopies(collectionId, { where });
+  return copies.filter(isBlockingCopy).map((i) => i.id);
 }
 
 /**
@@ -251,30 +256,30 @@ async function getIntakePage(
   const issueWhere = issueKeyWhere(opts.issueKey);
   const groupScope = inMemoryGroupScope(opts);
 
-  // Fast path: the natural "added" order plus column-expressible filters page directly in SQL,
-  // valuating only the returned page. Sorting by catalog/price or filtering "unpriced" depends
-  // on each copy's derived valuation, which no single column carries, so those fall back to
-  // enriching the whole scope and applying the shared `sortCopies` before slicing — byte-for-byte
-  // identical to the client ordering, at the cost of valuing the scope per page fetch.
+  // Fast path: the natural "added" order plus column-expressible filters page directly in SQL.
+  // Sorting by catalog number, year, name or price, or filtering "unpriced", depends on readings no
+  // single column carries, so those read the whole scope — each copy's facts, not its list row
+  // (#3759) — and apply the shared sort to it before cutting the page.
   //
   // An **area or year heading** joins them, for the same reason and not out of caution: neither
   // key is a column. A copy's area is its stamp's *primary* link, falling back to whichever link
   // Prisma hands back first, and its year is `issuedYear` falling back to the issue's — derived
   // readings that SQL cannot reproduce, and a `where` that got them subtly wrong would put a copy
-  // under a heading whose page never returns it. So the heading narrows the enriched set, using
+  // under a heading whose page never returns it. So the heading narrows the copies read, using
   // the very function that counted it (#1189).
   const needsWholeSet = sort !== "added" || filter === "unpriced" || groupScope.length > 0;
+  const where: Prisma.ItemWhereInput = {
+    collectionId,
+    ...scopeWhere,
+    ...issueWhere,
+    ...lotCopyFilterWhere(filter),
+    ...dispositionWhere,
+    ...freePhotoSlotsWhere(freeSlots),
+  };
 
   if (!needsWholeSet) {
     const rows = await readItemListRows(collectionId, {
-      where: {
-        collectionId,
-        ...scopeWhere,
-        ...issueWhere,
-        ...lotCopyFilterWhere(filter),
-        ...dispositionWhere,
-        ...freePhotoSlotsWhere(freeSlots),
-      },
+      where,
       // `id` breaks ties on the non-unique `createdAt` so offset pagination is stable — bulk
       // intake can stamp many copies with near-identical timestamps (#172).
       orderBy: [{ createdAt: sortDir }, { id: sortDir }],
@@ -287,35 +292,38 @@ async function getIntakePage(
     return { items, nextCursor: hasMore ? String(offset + pageSize) : null };
   }
 
-  const rows = await readItemListRows(collectionId, {
-    where: {
-      collectionId,
-      ...scopeWhere,
-      ...issueWhere,
-      ...dispositionWhere,
-      ...freePhotoSlotsWhere(freeSlots),
-    },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-  });
-  const all = await enrichItemRows(collectionId, rows);
-  const areas = await getCollectionAreas(ownerId, collectionId);
-  const { primaryVendorByArea } = buildAreaVendorMaps(areas);
+  const whole = { where, orderBy: [{ createdAt: "asc" }, { id: "asc" }] } satisfies Prisma.ItemFindManyArgs;
+  // Valuing the scope is the dear half, so only what is told by a value asks for it.
+  const values = new Map<string, number | null>();
+  let copies: IntakeCopyFacts[];
+  if (sort === "price" || filter === "unpriced") {
+    const valued = await readValuedIntakeCopies(collectionId, whole);
+    for (const copy of valued) values.set(copy.id, copy.value.baseAmount);
+    copies = filter === "unpriced" ? valued.filter(isBlockingCopy) : valued;
+  } else {
+    copies = await readIntakeCopyFacts(collectionId, whole);
+  }
+  const { primaryVendorByArea } = buildAreaVendorMaps(await getCollectionAreas(ownerId, collectionId));
 
-  const filtered =
-    filter === "unpriced"
-      ? all.filter(isBlockingCopy)
-      : filter === "to-sort"
-        ? all.filter((i) => i.deliveryState === TO_SORT_DELIVERY_STATE)
-        : filter === "no-photos"
-          ? all.filter((i) => i.photos.length === 0)
-          : all;
   const grouped = groupScope.length
-    ? filtered.filter((i) => groupScope.every(([axis, key]) => matchesIntakeGroup(i, axis, key)))
-    : filtered;
-  const sorted = sortCopies(grouped, sort, sortDir, primaryVendorByArea);
-  const slice = sorted.slice(offset, offset + pageSize);
+    ? copies.filter((i) => groupScope.every(([axis, key]) => matchesIntakeGroup(i, axis, key)))
+    : copies;
+  const sorted = sortSortableCopies(
+    grouped,
+    sort,
+    sortDir,
+    primaryVendorByArea,
+    (i) => values.get(i.id) ?? null
+  );
+  const pageIds = sorted.slice(offset, offset + pageSize).map((i) => i.id);
+  const position = new Map(pageIds.map((id, i) => [id, i]));
+  const rows = await readItemListRows(collectionId, { where: { collectionId, id: { in: pageIds } } });
+  rows.sort((a, b) => position.get(a.id)! - position.get(b.id)!);
   const hasMore = offset + pageSize < sorted.length;
-  return { items: slice, nextCursor: hasMore ? String(offset + pageSize) : null };
+  return {
+    items: await enrichItemRows(collectionId, rows),
+    nextCursor: hasMore ? String(offset + pageSize) : null,
+  };
 }
 
 /** One page of a lot's copies, ordered/filtered server-side so pagination is correct at any
@@ -366,21 +374,21 @@ export interface IntakeFilterOptions {
   groupBy?: readonly IntakeGroupAxis[];
 }
 
-/** Does this copy match the filters the list is showing? Applied over already-enriched rows, which
+/** Does this copy match the filters the list is showing? Applied over copies already valued, which
  * is why `unpriced` — a valuation no column carries — costs nothing here. */
-function matchesIntakeFilters(item: ItemListItem, opts: IntakeFilterOptions): boolean {
+function matchesIntakeFilters(item: ValuedIntakeCopy, opts: IntakeFilterOptions): boolean {
   if (!matchesDispositionFilter(item, opts.disposition)) return false;
   if (opts.lotState && item.lotStatus !== opts.lotState) return false;
   if (opts.filter === "unpriced") return isBlockingCopy(item);
   if (opts.filter === "to-sort") return item.deliveryState === TO_SORT_DELIVERY_STATE;
-  if (opts.filter === "no-photos") return item.photos.length === 0;
+  if (opts.filter === "no-photos") return item.photoCount === 0;
   return true;
 }
 
 /** The headings the list draws over the copies it is showing (#1189), under the axes the view
  * asked for. Empty for an ungrouped list. Shared by both intake summaries. */
 function buildGroupTree(
-  items: ItemListItem[],
+  items: IntakeCopyFacts[],
   opts: IntakeFilterOptions,
   areas: CollectionAreaData[]
 ): IntakeGroupNode[] {
@@ -389,16 +397,16 @@ function buildGroupTree(
   });
 }
 
-/** Bundle catalog value + actual purchase cost over a set of already-enriched copies into a
+/** Bundle catalog value + actual purchase cost over a set of already-valued copies into a
  * `HoldingsSummary` (#179), reusing the same pure aggregators as the holdings bar (#134) so the
  * lot/PO summaries compare paid-vs-catalog exactly the way the Copies screen does. No extra
- * query — every enriched copy already carries its `value`, `costBasis`, and `lotStatus`.
+ * query — every valued copy already carries its `value`, `costBasis`, and `lotStatus`.
  *
- * The market medians (#458) are the one thing that cannot be read off an enriched copy, so they
+ * The market medians (#458) are the one thing that cannot be read off a copy, so they
  * arrive as `readMarketMedians`' own map: this stays sync, and the caller — which has the
  * `collectionId` — does the one read. */
 function summarizeHoldings(
-  items: ItemListItem[],
+  items: ValuedIntakeCopy[],
   baseCurrency: string,
   marketMedians: Map<string, number>,
   /** Every pending copy's estimate (#1881): the purchase order's summaries count a copy on an open
@@ -410,7 +418,7 @@ function summarizeHoldings(
   // what arrived, and report what did not as a write-off rather than as a hole in the total.
   const held = items.filter(isHeld);
   const gone = items.filter((i) => !isHeld(i));
-  const costOf = (i: ItemListItem): HoldingsCostInput => ({
+  const costOf = (i: ValuedIntakeCopy): HoldingsCostInput => ({
     costBasis: i.costBasis,
     lotId: i.lotId,
     lotStatus: i.lotStatus,
@@ -433,7 +441,7 @@ function summarizeHoldings(
     },
     market: aggregateMarketHoldings(
       held.map((i) => ({
-        median: copyMarketMedian({ ...i, candidateStampIds: itemCandidateIds(i) }, marketMedians),
+        median: copyMarketMedian(i, marketMedians),
         faultReductionPercent: i.faultReductionPercent,
       })),
       baseCurrency
@@ -443,7 +451,8 @@ function summarizeHoldings(
 
 /** Whole-lot aggregates the paginated intake views need but can no longer compute client-side
  * once copies stream in pages (#172): header counts, the live cost-estimate denominator, the
- * derived lot label, and the issue-group headers. Computed by enriching the whole lot once. */
+ * derived lot label, and the issue-group headers. Computed by reading and valuing the whole lot
+ * once, without its list rows (#3759). */
 export interface LotIntakeSummary {
   totalCount: number;
   /** Copies matching the filters the list is showing (#622/#623) — what "select every copy the
@@ -489,11 +498,10 @@ export async function getLotIntakeSummary(
   filters: IntakeFilterOptions = {}
 ): Promise<LotIntakeSummary> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await readItemListRows(collectionId, {
+  const all = await readValuedIntakeCopies(collectionId, {
     where: { collectionId, lotId },
-    orderBy: { createdAt: "asc" },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
-  const all = await enrichItemRows(collectionId, rows);
   const areas = await getCollectionAreas(ownerId, collectionId);
   // The derived lot label prints catalog numbers, so it needs the per-issue prefix overrides (#377)
   // as well as the area tree — one load for the whole lot, not one per copy.
@@ -511,18 +519,15 @@ export async function getLotIntakeSummary(
     toSortCount: all.filter((i) => i.deliveryState === TO_SORT_DELIVERY_STATE).length,
     unsortedCount: all.filter((i) => UNSORTED_DELIVERY_STATES.has(i.deliveryState)).length,
     blockingCount: staying.filter((i) => i.value.baseAmount == null).length,
-    noPhotoCount: all.filter((i) => i.photos.length === 0).length,
-    apiReviewCount: all.filter((i) => i.apiReview !== null).length,
+    noPhotoCount: all.filter((i) => i.photoCount === 0).length,
+    apiReviewCount: all.filter((i) => i.toReview).length,
     estimateWeightBase: weightBase,
     derivedLabel: deriveLotLabel(all, maps),
     groupTree: buildGroupTree(matching, filters, areas),
     holdings: summarizeHoldings(
       all,
       baseCurrency,
-      await marketMediansFor(
-        collectionId,
-        all.map((i) => ({ ...i, candidateStampIds: itemCandidateIds(i) }))
-      ),
+      await marketMediansFor(collectionId, all),
       await estimatesOfWholeLots(collectionId, all, baseCurrency)
     ),
     catalogBasis: lotCatalogBasis(all.map(catalogBasisCopyOf)),
@@ -531,7 +536,7 @@ export async function getLotIntakeSummary(
 
 /** A copy as the cost-to-catalogue figure reads it (#1395): its frozen cost and the catalogue value
  * the lot's pool is split by (`closeLot` weighs by the same `value.baseAmount`). */
-function catalogBasisCopyOf(i: ItemListItem): CatalogBasisCopy {
+function catalogBasisCopyOf(i: ValuedIntakeCopy): CatalogBasisCopy {
   return {
     deliveryState: i.deliveryState,
     costBasis: i.costBasis == null ? null : Number(i.costBasis),
@@ -580,11 +585,10 @@ export async function getPurchaseIntakeSummary(
   filters: IntakeFilterOptions = {}
 ): Promise<PurchaseIntakeSummary> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await readItemListRows(collectionId, {
+  const all = await readValuedIntakeCopies(collectionId, {
     where: { collectionId, lot: { purchaseId } },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
-  const all = await enrichItemRows(collectionId, rows);
   const baseCurrency = await getCollectionBaseCurrency(collectionId);
   // Only the area headings need these (#1189) — one read of the collection's area tree, against
   // one heading per area on screen.
@@ -617,16 +621,13 @@ export async function getPurchaseIntakeSummary(
     filteredCount: matching.length,
     toSortCount: all.filter((i) => i.deliveryState === TO_SORT_DELIVERY_STATE).length,
     blockingCount: staying.filter((i) => i.value.baseAmount == null).length,
-    noPhotoCount: all.filter((i) => i.photos.length === 0).length,
+    noPhotoCount: all.filter((i) => i.photoCount === 0).length,
     lotWeightBase,
     groupTree: buildGroupTree(matching, filters, areas),
     holdings: summarizeHoldings(
       all,
       baseCurrency,
-      await marketMediansFor(
-        collectionId,
-        all.map((i) => ({ ...i, candidateStampIds: itemCandidateIds(i) }))
-      ),
+      await marketMediansFor(collectionId, all),
       await estimatesOfWholeLots(collectionId, all, baseCurrency)
     ),
     lotCatalogBasis: lotCatalogBases,

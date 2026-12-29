@@ -274,7 +274,7 @@ export async function getIssueHeadersByIds(
       catalogNumbers: {
         select: { catalogVendorId: true, firstNumber: true, lastNumber: true },
       },
-      members: { select: { stampId: true } },
+      _count: { select: { members: true } },
       checklists: {
         where: shownChecklistWhere(includeSpecialised),
         select: { stamps: { where: COUNTING_CHECKLIST_MEMBER, select: { stampId: true } } },
@@ -287,7 +287,7 @@ export async function getIssueHeadersByIds(
     year: r.year,
     collectionAreaId: r.collectionAreaId,
     catalogNumbers: r.catalogNumbers,
-    memberCount: r.members.length,
+    memberCount: r._count.members,
     requiredCount: new Set(r.checklists.flatMap((c) => c.stamps.map((s) => s.stampId))).size,
   }));
 }
