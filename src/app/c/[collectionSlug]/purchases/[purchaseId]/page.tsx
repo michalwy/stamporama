@@ -1,3 +1,4 @@
+import { cache } from "react";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
@@ -26,6 +27,20 @@ interface PurchaseDetailPageProps {
   params: Promise<{ collectionSlug: string; purchaseId: string }>;
 }
 
+/** The document, read once for the title and the screen. */
+const readPurchase = cache(getPurchaseDetail);
+
+/** The header of every issue the document has copies of, for the list grouped by issue: the copies
+ * themselves stream into the lot cards (#172). */
+async function readIssueHeaders(ownerId: string, collectionId: string, purchaseId: string) {
+  const [issueIds, includeSpecialised] = await Promise.all([
+    getPurchaseIssueIds(collectionId, purchaseId),
+    readIncludeSpecialised(collectionId),
+  ]);
+  const found = await getIssueHeadersByIds(ownerId, collectionId, issueIds, includeSpecialised);
+  return Object.fromEntries(found.map((h) => [h.id, h])) as Record<string, IssueHeader>;
+}
+
 export async function generateMetadata({
   params,
 }: PurchaseDetailPageProps): Promise<Metadata> {
@@ -36,7 +51,7 @@ export async function generateMetadata({
 
   const collection = await getCollectionBySlug(session.user.id, collectionSlug);
   if (!collection) return {};
-  const purchase = await getPurchaseDetail(session.user.id, collection.id, purchaseId);
+  const purchase = await readPurchase(session.user.id, collection.id, purchaseId);
   if (!purchase) return {};
 
   const no = formatEntityNo(purchase.purchaseNo);
@@ -53,7 +68,7 @@ export default async function PurchaseDetailPage({ params }: PurchaseDetailPageP
   const collection = await getCollectionBySlug(session.user.id, collectionSlug);
   if (!collection) notFound();
 
-  const purchase = await getPurchaseDetail(session.user.id, collection.id, purchaseId);
+  const purchase = await readPurchase(session.user.id, collection.id, purchaseId);
   if (!purchase) notFound();
 
   const [
@@ -66,6 +81,7 @@ export default async function PurchaseDetailPage({ params }: PurchaseDetailPageP
     carriers,
     notedStamps,
     photos,
+    issueHeaderById,
   ] = await Promise.all([
     getStampConditions(session.user.id, collection.id),
     getCertificateStatuses(session.user.id, collection.id),
@@ -79,25 +95,13 @@ export default async function PurchaseDetailPage({ params }: PurchaseDetailPageP
     listPurchaseNotedStamps(session.user.id, collection.id, purchase.id),
     // Its photos (#2011): what was bought, as a whole.
     listPurchasePhotos(session.user.id, collection.id, purchase.id),
+    readIssueHeaders(session.user.id, collection.id, purchase.id),
   ]);
 
-  // Copies now stream into each lot card via paginated client queries (#172), so the page no
-  // longer preloads them. Issue headers for the grouped-by-issue view are still loaded here
-  // (from the purchase's distinct issue ids) so the group headers read like the issues list.
   // Today at request time, the way the Purchases list page computes it (#120): the header dialog
   // this screen now opens (#752) takes it as the new-order date default, and an SSR clock read
   // inside a client component would disagree with the server's.
   const today = new Date().toISOString().slice(0, 10);
-
-  const issueIds = await getPurchaseIssueIds(collection.id, purchase.id);
-  const issueHeaders = await getIssueHeadersByIds(
-    session.user.id,
-    collection.id,
-    issueIds,
-    await readIncludeSpecialised(collection.id)
-  );
-  const issueHeaderById: Record<string, IssueHeader> = {};
-  for (const h of issueHeaders) issueHeaderById[h.id] = h;
 
   return (
     <Screen height="column">
