@@ -1,10 +1,9 @@
 import "server-only";
-import { SERIES_FLAG_SELECT, stampCountsTowardsSeries } from "./issue-format-series";
 import type { DbTransaction } from "./db";
 import { collectionDb } from "./db-handles";
 import { buildDescendantMap } from "./pricing";
 import { satisfiedMember, type VariantChain } from "./checklist-completeness-rules";
-import { childIsVariant, VARIANT_FLAG_SELECT } from "./variant-classification";
+import { effectiveActsAsVariant } from "./variant-classification";
 
 // Which stamp a copy counts *for* when a checklist asks whether the set is complete (#661).
 //
@@ -18,6 +17,40 @@ import { childIsVariant, VARIANT_FLAG_SELECT } from "./variant-classification";
 //
 // The I/O half only. Which member a chain satisfies is `satisfiedMember` in the rules module,
 // where the arithmetic it feeds lives.
+
+/** A stamp with its edge upwards. */
+interface VariantNode {
+  id: string;
+  parentId: string | null;
+  /** Whether a copy of it is a copy of its parent too: it acts as a variant, and it counts towards the
+   *  series (#2470) — an entry that does not answers for no stamp above it either. */
+  answersForParent: boolean;
+}
+
+/** The nodes of the given stamps. A walk over a whole collection reads tens of thousands, so they are
+ *  handed over as one JSON text (#3760). */
+async function readVariantNodes(
+  db: DbTransaction,
+  collectionId: string,
+  stampIds: readonly string[]
+): Promise<VariantNode[]> {
+  const [{ nodes }] = await db.$queryRaw<
+    [{ nodes: [string, string | null, boolean | null, boolean | null, boolean | null][] }]
+  >`
+    SELECT coalesce(json_agg(json_build_array(s."id", s."parentId", s."actsAsVariantOverride",
+      t."actsAsVariant", f."countsTowardsSeries")), '[]'::json) AS "nodes"
+    FROM "stamp" s
+    LEFT JOIN "stamp_subtype" t ON t."id" = s."subtypeId"
+    LEFT JOIN "stamp_issue_format" f ON f."id" = s."issueFormatId"
+    WHERE s."id" = ANY(${stampIds}) AND s."collectionId" = ${collectionId}
+  `;
+  return nodes.map(([id, parentId, override, subtypeActsAsVariant, countsTowardsSeries]) => ({
+    id,
+    parentId,
+    answersForParent:
+      effectiveActsAsVariant(override, subtypeActsAsVariant) && (countsTowardsSeries ?? true),
+  }));
+}
 
 /** The rollup for one screen's checklists: what to count, and what each copy counts toward. */
 export interface ChecklistVariantRollup {
@@ -74,13 +107,9 @@ export async function loadChecklistVariantRollup(
   const ids = new Set(memberIds);
   for (const set of descendantsByMember.values()) for (const id of set) ids.add(id);
 
-  const rows = await db.stamp.findMany({
-    where: { id: { in: [...ids] }, collectionId },
-    select: { id: true, parentId: true, ...VARIANT_FLAG_SELECT, ...SERIES_FLAG_SELECT },
-  });
+  const rows = await readVariantNodes(db, collectionId, [...ids]);
   const parentOf = new Map(rows.map((r) => [r.id, r.parentId]));
-  // An entry that does not count towards the series (#2470) answers for no member above it either.
-  const isVariant = new Map(rows.map((r) => [r.id, childIsVariant(r) && stampCountsTowardsSeries(r)]));
+  const isVariant = new Map(rows.map((r) => [r.id, r.answersForParent]));
 
   const chains = new Map<string, VariantChain>();
   for (const row of rows) {
@@ -151,15 +180,12 @@ export async function loadVariantChains(
     [...chains.keys()].map((id) => [id, new Set([id])])
   );
   for (let depth = 0; depth < MAX_VARIANT_DEPTH && frontier.size > 0; depth += 1) {
-    const rows = await db.stamp.findMany({
-      where: { id: { in: [...frontier.keys()] }, collectionId },
-      select: { id: true, parentId: true, ...VARIANT_FLAG_SELECT, ...SERIES_FLAG_SELECT },
-    });
+    const rows = await readVariantNodes(db, collectionId, [...frontier.keys()]);
     const next = new Map<string, Set<string>>();
     for (const row of rows) {
       // A child that does not act as a variant is a stamp in its own right: the chain ends at it.
       // …and so does one that does not count towards the series (#2470).
-      if (row.parentId === null || !childIsVariant(row) || !stampCountsTowardsSeries(row)) continue;
+      if (row.parentId === null || !row.answersForParent) continue;
       const origins = frontier.get(row.id)!;
       for (const origin of origins) chains.get(origin)!.push(row.parentId);
       const carried = next.get(row.parentId) ?? new Set<string>();

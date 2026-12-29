@@ -10,7 +10,8 @@
 // where it is, so turning the switch back on restores exactly what was there — a checklist's editor
 // reads the raw membership. **Everything that reads a checklist as a series** spreads
 // {@link COUNTING_CHECKLIST_MEMBER}: completeness and missing counts, price and value totals, what a
-// complete set is, a whole-set fan-out, a declared range, an album page.
+// complete set is, a whole-set fan-out, a declared range, an album page. The memberships of very many
+// checklists come through `readSeriesMembers`, which writes the same condition in SQL (#3760).
 
 /** The `where` a stamp must match to count towards a series: an ordinary stamp (no issue format), or
  *  an issue format that says so. */
