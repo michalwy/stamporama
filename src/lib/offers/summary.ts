@@ -1,7 +1,7 @@
 import "server-only";
 import { assertCollectionOwner } from "../collection-owner";
 import { collectionDb } from "../db-handles";
-import { getHoldingsValuationByGroup, getHoldingsValuationForItems } from "../holdings/value-summaries";
+import { getHoldingsValuationByGroup } from "../holdings/value-summaries";
 import type { HoldingsSummary } from "../valuation";
 import {
   aggregateOfferAsking,
@@ -31,6 +31,25 @@ export interface OffersSummary extends Omit<OffersAskingSummary, "platforms"> {
   platforms: OffersSummaryPlatform[];
 }
 
+/** The offer list's filters a summary is taken under. */
+type OffersSummaryFilters = Pick<
+  OfferListFilters,
+  | "platformId"
+  | "states"
+  | "needsAction"
+  | "includeClosed"
+  | "search"
+  | "searchFields"
+  | "searchExact"
+  | "catalogScope"
+  | "bidding"
+  | "endedAuction"
+  | "platformSale"
+  | "listingOutOfDate"
+  | "needsRefresh"
+  | "facebookPostNo"
+>;
+
 export interface OffersSummaryPlatform extends Omit<OfferPlatformTotal, "itemIds"> {
   holdings: HoldingsSummary;
 }
@@ -48,36 +67,60 @@ export interface OffersSummaryPlatform extends Omit<OfferPlatformTotal, "itemIds
 export async function offersSummary(
   ownerId: string,
   collectionId: string,
-  filters: Pick<
-    OfferListFilters,
-    | "platformId"
-    | "states"
-    | "needsAction"
-    | "includeClosed"
-    | "search"
-    | "searchFields"
-    | "searchExact"
-    | "catalogScope"
-    | "bidding"
-    | "endedAuction"
-    | "platformSale"
-    | "listingOutOfDate"
-    | "needsRefresh"
-    | "facebookPostNo"
-  > = {}
+  filters: OffersSummaryFilters = {}
 ): Promise<OffersSummary> {
+  const { rows, asking } = await readOffersAsking(ownerId, collectionId, filters);
+  const { platforms, ...total } = asking;
+
+  // One valuation pass covers the total and every platform slice: the groups overlap (a copy listed
+  // on two marketplaces belongs to both), and valuing each slice on its own would price it twice.
+  const TOTAL = "";
+  const holdingsByGroup = await getHoldingsValuationByGroup(collectionId, [
+    // Over the same offers the asking value is read from, so the three figures on the bar describe
+    // one set: an offer already sold on its platform is out of all of them (#501).
+    {
+      key: TOTAL,
+      itemIds: [...new Set(rows.filter((r) => !r.platformSold).flatMap((r) => r.itemIds))],
+    },
+    ...platforms.map((p) => ({ key: p.platformId, itemIds: p.itemIds })),
+  ]);
+
+  return {
+    ...total,
+    holdings: holdingsByGroup.get(TOTAL)!,
+    // `itemIds` is the aggregator's handoff to the valuation above, not something the bar renders,
+    // so it is dropped rather than shipped to the client.
+    platforms: platforms.map((p) => {
+      const { itemIds, ...rest } = p;
+      void itemIds;
+      return { ...rest, holdings: holdingsByGroup.get(p.platformId)! };
+    }),
+  };
+}
+
+/** The asking half of {@link offersSummary} — what is asked, over how many offers — for a reader that
+ * states no worth beside it: valuing every copy on offer is most of what the whole summary costs
+ * (#3760). */
+export async function offersAskingSummary(
+  ownerId: string,
+  collectionId: string,
+  filters: OffersSummaryFilters = {}
+): Promise<OffersAskingSummary> {
+  return (await readOffersAsking(ownerId, collectionId, filters)).asking;
+}
+
+/** The offers matching `filters` and their asking figures. */
+async function readOffersAsking(
+  ownerId: string,
+  collectionId: string,
+  filters: OffersSummaryFilters
+): Promise<{ rows: OfferSummaryRow[]; asking: OffersAskingSummary }> {
   const { baseCurrency } = await assertCollectionOwner(ownerId, collectionId);
 
   // The derived overlays are not columns (ADR-0013 §4, #499), so they resolve to ids first — exactly
   // as the list page does. Nothing matching means an empty slice, not an unfiltered one.
   const { ids, resolved, refreshWhere } = await resolveOfferOverlays(collectionId, filters);
-  if (ids?.length === 0) {
-    return {
-      ...aggregateOfferAsking([], baseCurrency, new Map()),
-      holdings: await getHoldingsValuationForItems(collectionId, []),
-      platforms: [],
-    };
-  }
+  if (ids?.length === 0) return { rows: [], asking: aggregateOfferAsking([], baseCurrency, new Map()) };
 
   // What has already sold on its platform (#501), so the bar can hold it out of the asking value
   // and state it on a line of its own. Reused from the overlay pass when the collector is filtering
@@ -122,30 +165,5 @@ export async function offersSummary(
     }
   }
 
-  const { platforms, ...asking } = aggregateOfferAsking(rows, baseCurrency, rates);
-
-  // One valuation pass covers the total and every platform slice: the groups overlap (a copy listed
-  // on two marketplaces belongs to both), and valuing each slice on its own would price it twice.
-  const TOTAL = "";
-  const holdingsByGroup = await getHoldingsValuationByGroup(collectionId, [
-    // Over the same offers the asking value is read from, so the three figures on the bar describe
-    // one set: an offer already sold on its platform is out of all of them (#501).
-    {
-      key: TOTAL,
-      itemIds: [...new Set(rows.filter((r) => !r.platformSold).flatMap((r) => r.itemIds))],
-    },
-    ...platforms.map((p) => ({ key: p.platformId, itemIds: p.itemIds })),
-  ]);
-
-  return {
-    ...asking,
-    holdings: holdingsByGroup.get(TOTAL)!,
-    // `itemIds` is the aggregator's handoff to the valuation above, not something the bar renders,
-    // so it is dropped rather than shipped to the client.
-    platforms: platforms.map((p) => {
-      const { itemIds, ...rest } = p;
-      void itemIds;
-      return { ...rest, holdings: holdingsByGroup.get(p.platformId)! };
-    }),
-  };
+  return { rows, asking: aggregateOfferAsking(rows, baseCurrency, rates) };
 }

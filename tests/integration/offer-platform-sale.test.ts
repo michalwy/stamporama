@@ -15,7 +15,7 @@ import {
   listOffersPaginated,
   offerFilterCounts,
 } from "../../src/lib/offers/list";
-import { offersSummary } from "../../src/lib/offers/summary";
+import { offersAskingSummary, offersSummary } from "../../src/lib/offers/summary";
 import { unrecordedPlatformSales } from "../../src/lib/offers/needs-action";
 import { getAllegroWorklist } from "../../src/lib/allegro-worklist";
 
@@ -411,6 +411,12 @@ describe("a listing sold on its platform counts as sold (#501)", () => {
     // The per-platform row describes the same set as the total above it.
     assert.equal(summary.platforms.length, 1);
     assert.equal(summary.platforms[0].askingBaseAmount, "12.00");
+    // The asking half alone, which the Overview reads, is the same figures.
+    const asking = await offersAskingSummary(userId, collectionId, {});
+    assert.deepEqual(
+      [asking.askingBaseAmount, asking.offerCount, asking.platformSold],
+      [summary.askingBaseAmount, summary.offerCount, summary.platformSold]
+    );
   });
 
   it("goes back to being an ordinary sold offer once the sale is recorded", async () => {

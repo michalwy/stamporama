@@ -11,6 +11,7 @@ import { aggregateHoldings, aggregateMarketHoldings, type HoldingsSummary } from
 import {
   COPY_VALUATION_SELECT,
   copyValuationOf,
+  readUnknownVariants,
   valuateItemRows,
   type ValuationRow,
 } from "../item-valuation";
@@ -23,7 +24,6 @@ import {
   splitCostBasis,
   type HoldingsCostInput,
 } from "../cost-basis";
-import { isUnknownVariantCopy, VARIANT_FLAG_SELECT } from "../variant-classification";
 import type { StructureCopy } from "../collection-structure-rules";
 import { isHeld } from "../disposal";
 import { copyIdsByAreaSubtree, copyIdsOutsideSubtrees } from "../value-snapshot-rules";
@@ -95,7 +95,8 @@ export async function getHoldingsValuation(
 }
 
 /** The copy fields a holdings summary is computed from — everything {@link makeHoldingsSummarizer}
- * reads, so any query feeding it can be checked against one shape. */
+ * reads off a copy, so any query feeding it can be checked against one shape. What it needs of the
+ * copies' stamps and lots it reads itself, once for each (#3760). */
 const HOLDINGS_ROW_SELECT = {
   id: true,
   stampId: true,
@@ -104,14 +105,11 @@ const HOLDINGS_ROW_SELECT = {
   formatId: true,
   costBasis: true,
   lotId: true,
-  // `purchase.kind` tells an opening value from a purchase cost (#1324).
-  lot: { select: { status: true, price: true, purchase: { select: { kind: true } } } },
   // The two axes `isHeld` reads (#396) — which side of the summary a copy lands on.
   disposedAt: true,
   deliveryState: true,
   // A piece contributes the value its method computes, or counts as unpriced (#2359).
   ...COPY_VALUATION_SELECT,
-  stamp: { select: { parentId: true, canBeMainType: true, variants: { select: VARIANT_FLAG_SELECT } } },
 } as const;
 
 type HoldingsRow = Prisma.ItemGetPayload<{ select: typeof HOLDINGS_ROW_SELECT }>;
@@ -136,13 +134,26 @@ async function makeHoldingsSummarizer(
   const heldIds = new Set(rows.filter(isHeld).map((r) => r.id));
   // The market total is keyed on the copy's own axes, so a slice needs the row back, not just its id.
   const rowById = new Map<string, HoldingsRow>(rows.map((row) => [row.id, row]));
+  const { isUnknownVariant, lots } = await collectionDb(collectionId).$transaction(async (tx) => ({
+    isUnknownVariant: await readUnknownVariants(tx, rows),
+    lots: new Map(
+      (
+        await tx.purchaseLot.findMany({
+          where: { id: { in: [...new Set(rows.map((row) => row.lotId))].filter((id) => id !== null) } },
+          // `purchase.kind` tells an opening value from a purchase cost (#1324).
+          select: { id: true, status: true, price: true, purchase: { select: { kind: true } } },
+        })
+      ).map((lot) => [lot.id, lot])
+    ),
+  }));
+  const lotOf = (row: HoldingsRow) => (row.lotId === null ? null : lots.get(row.lotId));
   const valuationRows: ValuationRow[] = rows.map((row) => ({
     id: row.id,
     stampId: row.stampId,
     conditionId: row.conditionId,
     certificateStatusId: row.certificateStatusId,
     formatId: row.formatId,
-    unknownVariant: isUnknownVariantCopy(row.stamp, row.asMainType),
+    unknownVariant: isUnknownVariant(row),
     ...copyValuationOf(row),
   }));
 
@@ -154,8 +165,8 @@ async function makeHoldingsSummarizer(
       {
         costBasis: row.costBasis == null ? null : row.costBasis.toString(),
         lotId: row.lotId,
-        ...lotCostInputs(row.lot),
-        openingBalance: lotIsOpeningBalance(row.lot),
+        ...lotCostInputs(lotOf(row)),
+        openingBalance: lotIsOpeningBalance(lotOf(row)),
       },
     ])
   );
@@ -223,12 +234,7 @@ export async function getHoldingsValuationByAreaSubtree(
     where: buildItemWhere(collectionId, filters, null),
     select: {
       ...HOLDINGS_ROW_SELECT,
-      stamp: {
-        select: {
-          ...HOLDINGS_ROW_SELECT.stamp.select,
-          stampAreaLinks: { select: { collectionAreaId: true } },
-        },
-      },
+      stamp: { select: { stampAreaLinks: { select: { collectionAreaId: true } } } },
     },
   });
   const summarize = await makeHoldingsSummarizer(collectionId, rows);
@@ -258,45 +264,34 @@ export async function getHoldingsValuationOutsideAreas(
   areaIds: string[]
 ): Promise<HoldingsSummary> {
   const filters: ItemListFiltersPaginated = { excludeGone: true, includeDisposed: true };
-  const rows = await collectionDb(collectionId).item.findMany({
-    where: buildItemWhere(collectionId, filters, null),
-    select: {
-      ...HOLDINGS_ROW_SELECT,
-      stamp: {
-        select: {
-          ...HOLDINGS_ROW_SELECT.stamp.select,
-          stampAreaLinks: { select: { collectionAreaId: true } },
-        },
-      },
-    },
-  });
-  const summarize = await makeHoldingsSummarizer(collectionId, rows);
-  return summarize(
+  // The rule asked of the areas themselves, so the database hands over only the copies outside and no
+  // other is valued (#3760): a stamp is outside when none of its links leads into a chosen subtree.
+  const outside = new Set(
     copyIdsOutsideSubtrees(
       areas,
-      rows.map((row) => ({
-        id: row.id,
-        areaIds: row.stamp.stampAreaLinks.map((link) => link.collectionAreaId),
-      })),
+      areas.map(({ id }) => ({ id, areaIds: [id] })),
       areaIds
     )
   );
-}
-
-/** Holdings summary over an explicit set of copy ids (#317) — the copies sitting under a set of
- * offers, deduplicated by the caller. Ownership is the caller's to assert; ids are still scoped to
- * the collection here so a stray id cannot pull a foreign copy into the total. */
-export async function getHoldingsValuationForItems(
-  collectionId: string,
-  itemIds: string[]
-): Promise<HoldingsSummary> {
-  return (await getHoldingsValuationByGroup(collectionId, [{ key: "", itemIds }])).get("")!;
+  const inside = areas.map((area) => area.id).filter((id) => !outside.has(id));
+  const rows = await collectionDb(collectionId).item.findMany({
+    where: {
+      AND: [
+        buildItemWhere(collectionId, filters, null),
+        { stamp: { stampAreaLinks: { none: { collectionAreaId: { in: inside } } } } },
+      ],
+    },
+    select: HOLDINGS_ROW_SELECT,
+  });
+  return (await makeHoldingsSummarizer(collectionId, rows))();
 }
 
 /** Holdings summaries for several overlapping copy sets at once (#317): the offer summary's whole
  * filtered set alongside each platform's slice of it. Every copy is fetched and valued once, so
  * adding a platform costs an aggregation, not a valuation. Returned as group key → summary; a group
- * with no copies gets an all-zero summary rather than being absent. */
+ * with no copies gets an all-zero summary rather than being absent. Ownership is the caller's to
+ * assert; ids are still scoped to the collection here so a stray id cannot pull a foreign copy into
+ * the total. */
 export async function getHoldingsValuationByGroup(
   collectionId: string,
   groups: { key: string; itemIds: string[] }[]
@@ -351,7 +346,6 @@ export async function listItemStructureFacts(
       tags: { select: { tagId: true } },
       stamp: {
         select: {
-          ...HOLDINGS_ROW_SELECT.stamp.select,
           subtypeId: true,
           issuedYear: true,
           stampAreaLinks: { select: { collectionAreaId: true } },

@@ -1,7 +1,7 @@
 import "server-only";
 import { collectionDb, instanceTaskDb } from "./db-handles";
 import { getHoldingsValuationByAreaSubtree } from "./holdings/value-summaries";
-import { offersSummary } from "./offers/summary";
+import { offersAskingSummary } from "./offers/summary";
 import { auctionLotExposure } from "./auctions";
 import { readSnapshot as readRateSnapshot } from "./exchange-rates";
 import { holdingsSnapshotFields, ratesIntoBase, snapshotDay } from "./value-snapshot-rules";
@@ -50,7 +50,7 @@ export async function recordCollectionValueSnapshot(
 
   const [holdings, offers, exposure] = await Promise.all([
     getHoldingsValuationByAreaSubtree(collectionId, areas),
-    offersSummary(ownerId, collectionId, { states: ["active"] }),
+    offersAskingSummary(ownerId, collectionId, { states: ["active"] }),
     auctionLotExposure(ownerId, collectionId, {}),
   ]);
   // Read after the figures, not before: a conversion above may have refreshed a stale table, and the

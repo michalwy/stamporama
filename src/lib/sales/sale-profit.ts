@@ -115,11 +115,14 @@ export async function realizedProceedsByGroup(
   });
   if (sales.length === 0) return result;
 
-  // Only a mixed line needs catalogue weights, but resolving them once for every copy on every
-  // touched sale is one query against N — the weights are the same rule the sale screen uses.
+  // Only a line that mixes groups is split by catalogue weights — the same rule the sale screen uses —
+  // so only its copies are valued, in one read for every sale (#3760).
+  const mixed = sales.flatMap((s) =>
+    s.lines.filter((l) => new Set(l.items.map((i) => groupOf.get(i.itemId))).size > 1)
+  );
   const valuations = await valuateItemsByIds(
     collectionId,
-    [...new Set(sales.flatMap((s) => s.lines.flatMap((l) => l.items.map((i) => i.itemId))))]
+    [...new Set(mixed.flatMap((l) => l.items.map((i) => i.itemId)))]
   );
 
   // Accumulated in whole cents: a sum of 2-dp shares is exact there and drifts in floats.

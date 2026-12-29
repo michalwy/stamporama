@@ -11,12 +11,12 @@ import { collectionDb } from "../db-handles";
 import {
   COPY_VALUATION_SELECT,
   copyValuationOf,
+  readUnknownVariants,
   valuateItemRows,
   type ValuationRow,
 } from "../item-valuation";
 import { readCopyApiReview } from "../copy-review";
 import { lotCostInputs, lotIsOpeningBalance } from "../cost-basis";
-import { isUnknownVariantCopy, VARIANT_FLAG_SELECT } from "../variant-classification";
 import type { ItemListItem } from "../holdings/copy-list";
 import { itemCandidateIds } from "../holdings/value-summaries";
 
@@ -87,7 +87,6 @@ interface StampFacts
     "stampName" | "issuedYear" | "catalogNumbers" | "issueId" | "issueName" | "issueYear"
   > {
   id: string;
-  canBeMainType: boolean;
   areaLinks: { collectionAreaId: string; isPrimary: boolean }[];
 }
 
@@ -95,7 +94,7 @@ async function readStampFacts(tx: DbTransaction, stampIds: string[]): Promise<St
   const [{ stamps }] = await tx.$queryRaw<[{ stamps: StampFacts[] }]>`
     SELECT coalesce(json_agg(q), '[]'::json) AS "stamps"
     FROM (
-      SELECT s."id", s."name" AS "stampName", s."issuedYear", s."canBeMainType",
+      SELECT s."id", s."name" AS "stampName", s."issuedYear",
         (SELECT coalesce(json_agg(json_build_object(
             'catalogVendorId', n."catalogVendorId", 'number', n."number")), '[]'::json)
           FROM "stamp_catalog_number" n WHERE n."stampId" = s."id") AS "catalogNumbers",
@@ -133,14 +132,7 @@ async function readCopies(
         })
       ).map((lot) => [lot.id, lot])
     );
-    const children = await tx.stamp.findMany({
-      where: { parentId: { in: stampIds } },
-      select: { parentId: true, ...VARIANT_FLAG_SELECT },
-    });
-    const variants = new Map<string | null, typeof children>();
-    for (const child of children) {
-      variants.set(child.parentId, [...(variants.get(child.parentId) ?? []), child]);
-    }
+    const isUnknownVariant = await readUnknownVariants(tx, rows);
 
     const facts = rows.map((row): IntakeCopyFacts => {
       const stamp = stamps.get(row.stampId)!;
@@ -180,13 +172,7 @@ async function readCopies(
       conditionId: row.conditionId,
       certificateStatusId: row.certificateStatusId,
       formatId: row.formatId,
-      unknownVariant: isUnknownVariantCopy(
-        {
-          canBeMainType: stamps.get(row.stampId)!.canBeMainType,
-          variants: variants.get(row.stampId) ?? [],
-        },
-        row.asMainType
-      ),
+      unknownVariant: isUnknownVariant(row),
       ...copyValuationOf(row),
     }));
     return { facts, toValue };

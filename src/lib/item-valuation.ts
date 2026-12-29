@@ -220,6 +220,38 @@ async function readStamps(tx: DbTransaction, stampIds: readonly string[]): Promi
   return stamps;
 }
 
+/** What {@link isUnknownVariantCopy} asks of the stamp a copy is filed under. */
+type UmbrellaFacts = Parameters<typeof isUnknownVariantCopy>[0];
+
+/** {@link isUnknownVariantCopy} for a set of copies: a reader of very many asks here, which reads each
+ *  stamp once and as one JSON text, instead of joining every copy to its stamp and that to its
+ *  variants. */
+export async function readUnknownVariants(
+  tx: DbTransaction,
+  copies: readonly { stampId: string }[]
+): Promise<(copy: { stampId: string; asMainType: boolean }) => boolean> {
+  const stampIds = [...new Set(copies.map((copy) => copy.stampId))];
+  const [{ stamps }] = await tx.$queryRaw<[{ stamps: (UmbrellaFacts & { id: string })[] }]>`
+    SELECT coalesce(json_agg(q), '[]'::json) AS "stamps"
+    FROM (
+      SELECT s."id", s."canBeMainType",
+        (SELECT coalesce(json_agg(json_build_object(
+            'actsAsVariantOverride', c."actsAsVariantOverride",
+            'subtype', CASE WHEN t."id" IS NOT NULL
+              THEN json_build_object('actsAsVariant', t."actsAsVariant") END)), '[]'::json)
+          FROM "stamp" c LEFT JOIN "stamp_subtype" t ON t."id" = c."subtypeId"
+          WHERE c."parentId" = s."id") AS "variants"
+      FROM "stamp" s
+      WHERE s."id" = ANY(${stampIds})
+    ) q
+  `;
+  const byId = new Map(stamps.map((s) => [s.id, s]));
+  return (copy) => {
+    const stamp = byId.get(copy.stampId);
+    return stamp !== undefined && isUnknownVariantCopy(stamp, copy.asMainType);
+  };
+}
+
 /** One stamp's prices as {@link readPrices} reads them: `[edition, condition, certificate, format,
  *  price, mark, currency]` each. The format is there because a copy is valued against prices of *its
  *  own* (ADR-0020): without it a block's price would stand in for a single's. */
@@ -883,19 +915,19 @@ export async function valuateItemsByIds(
   itemIds: string[]
 ): Promise<Map<string, CopyValuation>> {
   if (itemIds.length === 0) return new Map();
-  const rows = await collectionDb(collectionId).item.findMany({
-    where: { id: { in: itemIds }, collectionId },
-    select: {
-      id: true,
-      stampId: true,
-      conditionId: true,
-      certificateStatusId: true,
-      formatId: true,
-      ...COPY_VALUATION_SELECT,
-      stamp: {
-        select: { parentId: true, canBeMainType: true, variants: { select: VARIANT_FLAG_SELECT } },
+  const { rows, isUnknownVariant } = await collectionDb(collectionId).$transaction(async (tx) => {
+    const rows = await tx.item.findMany({
+      where: { id: { in: itemIds }, collectionId },
+      select: {
+        id: true,
+        stampId: true,
+        conditionId: true,
+        certificateStatusId: true,
+        formatId: true,
+        ...COPY_VALUATION_SELECT,
       },
-    },
+    });
+    return { rows, isUnknownVariant: await readUnknownVariants(tx, rows) };
   });
   const valuationRows: ValuationRow[] = rows.map((row) => ({
     id: row.id,
@@ -903,7 +935,7 @@ export async function valuateItemsByIds(
     conditionId: row.conditionId,
     certificateStatusId: row.certificateStatusId,
     formatId: row.formatId,
-    unknownVariant: isUnknownVariantCopy(row.stamp, row.asMainType),
+    unknownVariant: isUnknownVariant(row),
     ...copyValuationOf(row),
   }));
   return valuateItemRows(collectionId, valuationRows);
