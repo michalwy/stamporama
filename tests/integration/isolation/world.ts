@@ -467,8 +467,13 @@ export function rowsOf(world: World): Record<string, Row> {
     postage_stamp: { value: 5, currency: "EUR", onHand: 50 },
     "postage_stamp.unused": { value: 1, currency: "EUR", onHand: 50 },
     "postage_stamp.mark": { mark: `${mark}A`, value: 3, currency: "EUR", serviceId: id("carrier_service"), onHand: 50 },
+    purchase_postage_line: { stampId: id("postage_stamp"), quantity: 20, price: 80 },
+    "purchase_postage_line.second": { stampId: id("postage_stamp.mark"), quantity: 5, price: 10 },
+    postage_stamp_batch: { stampId: id("postage_stamp"), lineId: id("purchase_postage_line"), quantity: 20 },
+    "postage_stamp_batch.second": { stampId: id("postage_stamp.mark"), lineId: id("purchase_postage_line.second"), quantity: 5 },
     sale_franking: { saleId: id("sale"), kind: "stock", currency: "EUR", due: 5 },
     sale_franking_line: { saleId: id("sale"), stampId: id("postage_stamp"), quantity: 1, value: 5 },
+    sale_franking_take: { saleId: id("sale"), stampId: id("postage_stamp"), batchId: id("postage_stamp_batch"), quantity: 1 },
     sale_supply_use: { quantity: 1, batchId: id("purchase_supply_line"), lineId: id("sale_supply_line") },
     sale_attachment: { ...file, contentType: "image/jpeg", storageKey: `${id("collection")}/sale.jpg`, fileName: `${mark}.jpg` },
     // Sealed too, so that the seller's own reads can show the address (#3678).

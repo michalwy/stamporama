@@ -13,6 +13,7 @@ import { buyerPaidCurrencyOf } from "../sale-buyer-paid";
 import { buildTrackingUrl } from "../tracking-rules";
 import { SALES_WAITING_STATUSES } from "../dashboard-sales-rules";
 import type { SaleToDo } from "../phone-sales-rules";
+import { FRANKING_COST_SELECT, type FrankingCostRow } from "../sale-franking";
 import { SALE_SUPPLY_COST_SELECT, type SaleSupplyCostRow } from "../sale-supplies";
 import { readSaleApiReviewMark, type SaleApiReviewMark } from "../sale-review";
 import {
@@ -114,7 +115,7 @@ const SALE_LIST_SELECT = {
   lines: {
     select: { price: true, setChoicePending: true, _count: { select: { items: true } } },
   },
-  franking: { select: { kind: true, lines: { select: { quantity: true } } } },
+  franking: { select: FRANKING_COST_SELECT },
   supplyLines: SALE_SUPPLY_COST_SELECT,
   cancelReason: true,
   cancelledLines: { select: { price: true } },
@@ -199,7 +200,7 @@ function toSaleListItem(
     buyer: { name: string } | null;
     lines: { price: Prisma.Decimal; setChoicePending: boolean; _count: { items: number } }[];
     supplyLines: SaleSupplyCostRow[];
-    franking: { kind: string; lines: { quantity: number }[] } | null;
+    franking: FrankingCostRow | null;
     cancelReason: string | null;
     cancelledLines: { price: Prisma.Decimal }[];
     trackingCode: string | null;

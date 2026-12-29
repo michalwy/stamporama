@@ -18,6 +18,11 @@ import {
   updatePurchaseExpense,
 } from "../../purchase-expenses";
 import { createPurchaseSupplyLine } from "../../packing-supplies";
+import {
+  addPurchasePostageLines,
+  deletePurchasePostageLine,
+  updatePurchasePostageLine,
+} from "../../purchase-postage";
 import { invalidRequest, notFound } from "../errors";
 import { listResponse, parseListWindow } from "../list";
 import {
@@ -40,6 +45,7 @@ import {
   MAX_SELLER_SUGGESTIONS,
 } from "../purchase-reads";
 import { readCollectionVocabulary } from "./vocabulary";
+import { CURRENCY_PARAMETER as STAMP_CURRENCY_PARAMETER, postageKindParam, refusing, WORTH_PARAMETERS } from "./franking";
 import { resolveSupplyParam } from "./shipping";
 import { loadLotCopies } from "./lot-copies";
 import { normalizeMarketCode } from "../../market-anchoring";
@@ -48,6 +54,7 @@ import type {
   AgentPurchase,
   AgentPurchaseExpense,
   AgentPurchaseLot,
+  AgentPurchasePostageLine,
   AgentPurchaseRow,
   AgentPurchaseSupplyLine,
   AgentSeller,
@@ -68,7 +75,9 @@ import type { Operation, OperationContext, ParameterSpec, ParsedParams } from ".
 // on the purchase's own screen. Since #1910 an order's **packing-supply lines** are added here too
 // (`add_purchase_supply_line`): a batch of envelopes is bought on an order as a lot is, and the
 // same rules hold for it — not on the incoming half of a trade, not on an opening balance (the
-// collector's call on #1910, 2026-10-14), and never corrected or removed through this surface.
+// collector's call on #1910, 2026-10-14), and never corrected or removed through this surface. Postage
+// stamps for franking letters (#3753) are added by those rules too, and also corrected and removed here (the
+// owner, 2026-12-29): such a line refuses to go below what letters used, so no sale is left short by it.
 //
 // **No copies here, and nothing irreversible.** No operation in this module identifies, adds, moves
 // or removes a copy — #2551 opened that for purchase lots in `lot-copies.ts`, through its own narrow
@@ -244,7 +253,7 @@ export const listPurchasesOperation: Operation = {
   result: {
     kind: "list",
     description:
-      "The purchases. `total` is lots, expenses, packing-supply lines and shipping added up in the purchase's own `currency`; `get_purchase` states the same money in the collection's base currency too. `fromTrade` marks the incoming half of a trade, which this surface reads and does not edit but for its note. `note` is the collector's own remark on the purchase, absent when there is none.",
+      "The purchases. `total` is lots, expenses, packing-supply lines, postage stamps and shipping added up in the purchase's own `currency`; `get_purchase` states the same money in the collection's base currency too. `fromTrade` marks the incoming half of a trade, which this surface reads and does not edit but for its note. `note` is the collector's own remark on the purchase, absent when there is none.",
   },
   handler: async (context, params) => readPurchases(context, params),
 };
@@ -305,13 +314,13 @@ export const getPurchaseOperation: Operation = {
   method: "GET",
   path: "/purchases/{purchaseId}",
   description:
-    "One purchase in full: who it was bought from and through, when, in what currency, its shipping, its lots, its expenses and its packing-supply lines, what it all cost, and the collector's note on it.",
+    "One purchase in full: who it was bought from and through, when, in what currency, its shipping, its lots, its expenses, its packing-supply lines and its postage stamps, what it all cost, and the collector's note on it.",
   writes: false,
   parameters: [PURCHASE_ID_PARAMETER],
   result: {
     kind: "object",
     description:
-      "The purchase. `spend` is what the order cost as its screen states it: `paid` in the purchase's currency, and `base` in the collection's base currency at the rate frozen on the purchase — `null`, with `baseMissing` saying why, when no rate is recorded. Each lot carries its own `spend`, its price plus its share of the shipping, which is spread over every lot and expense by price. A lot's `copies` is how many it holds and `copyList` lists them (at most 100 a lot, in the order added): each with its `copyId`, the stamp's `stampNo`, name and `catalogNumbers`, its `condition`, `format` and `state`, and `toReview` while the collector has not confirmed what the agent API wrote — `add_purchase_lot_copies` adds them, and `update_purchase_lot_copy` and `remove_purchase_lot_copy` correct and remove ones still `ordered`. `removable` says whether `remove_purchase_lot` would take the lot. `editable` is false on the incoming half of a trade, where only the note is written. `note` is the collector's own remark, absent when there is none.",
+      "The purchase. `spend` is what the order cost as its screen states it: `paid` in the purchase's currency, and `base` in the collection's base currency at the rate frozen on the purchase — `null`, with `baseMissing` saying why, when no rate is recorded. Each lot carries its own `spend`, its price plus its share of the shipping, which is spread over every line of the order by price. `postageLines` are postage stamps for franking letters, never stamps of the collection. A lot's `copies` is how many it holds and `copyList` lists them (at most 100 a lot, in the order added): each with its `copyId`, the stamp's `stampNo`, name and `catalogNumbers`, its `condition`, `format` and `state`, and `toReview` while the collector has not confirmed what the agent API wrote — `add_purchase_lot_copies` adds them, and `update_purchase_lot_copy` and `remove_purchase_lot_copy` correct and remove ones still `ordered`. `removable` says whether `remove_purchase_lot` would take the lot. `editable` is false on the incoming half of a trade, where only the note is written. `note` is the collector's own remark, absent when there is none.",
   },
   handler: async (context, params) => readPurchase(context, params),
 };
@@ -471,7 +480,7 @@ const SHIPPING_PARAMETER: ParameterSpec = {
   type: "string",
   required: false,
   description:
-    "What was paid for postage and handling on the whole order, in the purchase's currency, as \"12.50\". It is spread over the lots, expenses and packing-supply lines by price.",
+    "What was paid for postage and handling on the whole order, in the purchase's currency, as \"12.50\". It is spread over the lots, expenses, packing-supply lines and postage stamps by price.",
 };
 
 const CURRENCY_PARAMETER: ParameterSpec = {
@@ -1153,6 +1162,211 @@ export const addPurchaseSupplyLineOperation: Operation = {
   handler: async (context, params) => addSupplyLine(context, params),
 };
 
+// ── Postage stamps (#3753) ───────────────────────────────────────────────────
+
+/** A postage line added or changed answers with it and what the whole order now costs, as a supply line does. */
+export interface AgentPostageLineChange {
+  readonly postageLine: AgentPurchasePostageLine;
+  readonly purchaseSpend: AgentSpend;
+}
+
+export async function addPostageLine(
+  context: OperationContext,
+  params: ParsedParams
+): Promise<AgentPostageLineChange> {
+  const purchaseId = requiredString(params, "purchaseId");
+  const ref = await assertPurchase(context, purchaseId);
+  assertEditable(ref, "adding postage stamps");
+  const kind = await postageKindParam(context, params);
+  const quantity = requiredInteger(params, "quantity");
+  const price = parseAmount(requiredString(params, "price"), "price");
+  const alreadyCounted = optionalBoolean(params, "already_counted") ?? false;
+  const [lineId] = await refusing(() =>
+    addPurchasePostageLines(context.ownerId, context.collectionId, purchaseId, [
+      { ...kind, quantity, price, alreadyCounted },
+    ])
+  );
+  return postageLineChange(context, purchaseId, ref, lineId);
+}
+
+async function postageLineChange(
+  context: OperationContext,
+  purchaseId: string,
+  ref: PurchaseRef,
+  lineId: string
+): Promise<AgentPostageLineChange> {
+  const purchase = await loadPurchase(context, purchaseId, ref);
+  const postageLine = purchase.postageLines.find((line) => line.lineId === lineId);
+  if (!postageLine) throw new Error(`Postage line ${lineId} is not on purchase ${purchaseId}.`);
+  return { postageLine, purchaseSpend: purchase.spend };
+}
+
+/** A postage line of one of the token's purchases, never of an opening balance, as every line here. */
+async function assertPostageLine(context: OperationContext, lineId: string) {
+  const row = await collectionDb(context.collectionId).purchasePostageLine.findFirst({
+    where: {
+      id: lineId,
+      purchase: {
+        kind: "purchase",
+        collectionId: context.collectionId,
+        collection: { ownerId: context.ownerId },
+      },
+    },
+    select: {
+      purchaseId: true,
+      stampId: true,
+      quantity: true,
+      price: true,
+      purchase: { select: { purchaseNo: true, tradeId: true } },
+    },
+  });
+  if (!row) {
+    throw notFound(
+      `No line of postage stamps with id "${lineId}" is in this token's collection. \`get_purchase\` lists a purchase's \`postageLines\` with their ids.`
+    );
+  }
+  const { purchase, ...line } = row;
+  return { ...line, purchase: { purchaseNo: purchase.purchaseNo, fromTrade: purchase.tradeId !== null } };
+}
+
+export async function editPostageLine(
+  context: OperationContext,
+  params: ParsedParams
+): Promise<AgentPostageLineChange> {
+  const lineId = requiredString(params, "lineId");
+  const line = await assertPostageLine(context, lineId);
+  assertEditable(line.purchase, "changing postage stamps");
+  const quantity = optionalInteger(params, "quantity");
+  const price = optionalString(params, "price");
+  const named = optionalString(params, "stamp") !== null;
+  if (!named && quantity === null && price === null) {
+    throw invalidRequest('Nothing to change: send "stamp", "quantity" or "price".');
+  }
+  if (!named && line.stampId === null) {
+    throw invalidRequest('The kind of stamp this line bought is no longer there: send "stamp" too.');
+  }
+  const kind = named ? await postageKindParam(context, params) : { stampId: line.stampId as string };
+  await refusing(() =>
+    updatePurchasePostageLine(context.ownerId, context.collectionId, lineId, {
+      ...kind,
+      quantity: quantity ?? line.quantity,
+      price: price !== null ? parseAmount(price, "price") : Number(line.price),
+    })
+  );
+  return postageLineChange(context, line.purchaseId, line.purchase, lineId);
+}
+
+export async function removePostageLine(
+  context: OperationContext,
+  params: ParsedParams
+): Promise<{ removed: number; purchaseSpend: AgentSpend }> {
+  const lineId = requiredString(params, "lineId");
+  const line = await assertPostageLine(context, lineId);
+  assertEditable(line.purchase, "removing postage stamps");
+  await refusing(() => deletePurchasePostageLine(context.ownerId, context.collectionId, lineId));
+  const purchase = await loadPurchase(context, line.purchaseId, line.purchase);
+  return { removed: 1, purchaseSpend: purchase.spend };
+}
+
+const POSTAGE_LINE_ID_PARAMETER: ParameterSpec = {
+  name: "lineId",
+  in: "path",
+  type: "string",
+  required: true,
+  description: "The line's id, from `postageLines` in `get_purchase` or from `add_purchase_postage_line`.",
+};
+
+const POSTAGE_STAMP_PARAMETER: ParameterSpec = {
+  name: "stamp",
+  in: "body",
+  type: "string",
+  required: true,
+  description:
+    "Which postage stamp: a number is a printed value (\"5.00\"), anything else what is on one without (\"A\"), or an id from `list_postage_stamps`. A new one without a printed value also needs `service` or `worth`.",
+};
+
+const POSTAGE_QUANTITY_PARAMETER: ParameterSpec = {
+  name: "quantity",
+  in: "body",
+  type: "integer",
+  required: true,
+  description: "How many stamps the line bought.",
+};
+
+const POSTAGE_PRICE_PARAMETER: ParameterSpec = {
+  name: "price",
+  in: "body",
+  type: "string",
+  required: true,
+  description: "What was paid for all of them, in the purchase's currency, as \"80.00\". The shipping is spread over it separately.",
+};
+
+/** What a new kind of stamp takes besides its name. */
+const POSTAGE_KIND_PARAMETERS: readonly ParameterSpec[] = [
+  {
+    ...STAMP_CURRENCY_PARAMETER,
+    in: "body",
+    description: "The currency of the printed value and of `worth`; the collection's own when omitted.",
+  },
+  ...WORTH_PARAMETERS,
+];
+
+export const addPurchasePostageLineOperation: Operation = {
+  name: "add_purchase_postage_line",
+  method: "POST",
+  path: "/purchases/{purchaseId}/postage-lines",
+  description:
+    "Add postage stamps for franking letters bought on a purchase: one kind, how many and what was paid. They go to what is on hand (`list_postage_stamps`), and a letter they are stuck on costs what was paid for them, with their share of the order's shipping, not what they pay. A kind not there yet is made. Never for stamps of the collection, which are lots. When the collector has already counted these among the stamps on hand, send `already_counted`.",
+  writes: true,
+  parameters: [
+    PURCHASE_ID_PARAMETER,
+    POSTAGE_STAMP_PARAMETER,
+    POSTAGE_QUANTITY_PARAMETER,
+    POSTAGE_PRICE_PARAMETER,
+    {
+      name: "already_counted",
+      in: "body",
+      type: "boolean",
+      required: false,
+      description:
+        "True when these stamps are among those on hand already (`withoutPurchase` in `list_postage_stamps`): up to that many get this price, and only the rest raises the count. False when omitted: all of them are new.",
+    },
+    ...POSTAGE_KIND_PARAMETERS,
+  ],
+  result: { kind: "object", description: "The new line with what one stamp cost, and what the whole order now costs." },
+  handler: async (context, params) => addPostageLine(context, params),
+};
+
+export const updatePurchasePostageLineOperation: Operation = {
+  name: "update_purchase_postage_line",
+  method: "PATCH",
+  path: "/purchase-postage-lines/{lineId}",
+  description:
+    "Correct a line of postage stamps on a purchase: how many, what was paid, or which stamp it is. Only what is sent changes. What is on hand follows, and so does the cost of the sales whose letters used them. Refused where fewer would remain than letters have used, and another stamp once any is on a letter.",
+  writes: true,
+  parameters: [
+    POSTAGE_LINE_ID_PARAMETER,
+    { ...POSTAGE_STAMP_PARAMETER, required: false },
+    { ...POSTAGE_QUANTITY_PARAMETER, required: false },
+    { ...POSTAGE_PRICE_PARAMETER, required: false },
+    ...POSTAGE_KIND_PARAMETERS,
+  ],
+  result: { kind: "object", description: "The line as it now stands, and what the whole order now costs." },
+  handler: async (context, params) => editPostageLine(context, params),
+};
+
+export const removePurchasePostageLineOperation: Operation = {
+  name: "remove_purchase_postage_line",
+  method: "DELETE",
+  path: "/purchase-postage-lines/{lineId}",
+  description:
+    "Take a line of postage stamps off a purchase, and its stamps out of what is on hand, those that `already_counted` took over too. Refused once a letter has any of them.",
+  writes: true,
+  parameters: [POSTAGE_LINE_ID_PARAMETER],
+  result: { kind: "object", description: "How many lines were removed, which is one, and what the whole order now costs." },
+  handler: async (context, params) => removePostageLine(context, params),
+};
+
 /**
  * Is it already here, who sold it, the purchase and its lots: before the lot copies.
  *
@@ -1171,7 +1385,7 @@ export const purchasesOperations: readonly Operation[] = [
 ];
 
 /**
- * A purchase's expenses and packing supplies: after the lot copies.
+ * A purchase's expenses, packing supplies and postage stamps: after the lot copies.
  *
  * This module's operations sit in more than one place in the registry's order, so it exports one
  * list per place (#3304).
@@ -1181,4 +1395,7 @@ export const purchaseCostsOperations: readonly Operation[] = [
   updatePurchaseExpenseOperation,
   removePurchaseExpenseOperation,
   addPurchaseSupplyLineOperation,
+  addPurchasePostageLineOperation,
+  updatePurchasePostageLineOperation,
+  removePurchasePostageLineOperation,
 ];

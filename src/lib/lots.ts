@@ -71,7 +71,8 @@ import {
   isOpeningBalance,
   type PurchaseKind,
 } from "./purchase-kind";
-import type { PurchaseExpenseData, PurchaseSupplyLineData } from "./purchases";
+import type { PurchaseExpenseData, PurchasePostageLineData, PurchaseSupplyLineData } from "./purchases";
+import { POSTAGE_STAMP_SELECT, postageStampOf } from "./postage-stamps";
 import { formatUnitCost } from "./supply-stock";
 import { formatItemNo } from "./item-number";
 import {
@@ -234,7 +235,9 @@ export interface PurchaseDetail {
   /** The order's packing-supply lines (#1897), oldest first — each a batch in its supply's stock.
    *  On an opening balance too, where the price is the batch's opening value. */
   supplyLines: PurchaseSupplyLineData[];
-  /** lots + expenses + packing supplies + shipping, transaction currency (2 dp). */
+  /** The order's postage stamps for franking (#3753), oldest first — each a batch of its kind. */
+  postageLines: PurchasePostageLineData[];
+  /** lots + expenses + packing supplies + postage stamps + shipping, transaction currency (2 dp). */
   total: string;
   /** What the whole order cost, in both currencies, broken into its priced lines and its
    *  shipping (#852) — the one figure the screen held every part of and never added up. */
@@ -353,6 +356,16 @@ export async function getPurchaseDetail(
         },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       },
+      postageLines: {
+        select: {
+          id: true,
+          quantity: true,
+          price: true,
+          stamp: { select: POSTAGE_STAMP_SELECT },
+          batch: { select: { quantity: true, takes: { select: { quantity: true } } } },
+        },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      },
     },
   });
   if (!row || row.collection.ownerId !== ownerId) return null;
@@ -421,7 +434,7 @@ export async function getPurchaseDetail(
     };
   });
 
-  const linesTotal = [...row.lots, ...row.expenses, ...row.supplyLines].reduce(
+  const linesTotal = [...row.lots, ...row.expenses, ...row.supplyLines, ...row.postageLines].reduce(
     (sum, l) => (l.price == null ? sum : sum.add(l.price)),
     new Prisma.Decimal(0)
   );
@@ -439,6 +452,7 @@ export async function getPurchaseDetail(
       lots: row.lots.length,
       expenses: row.expenses.length,
       supplies: row.supplyLines.length,
+      postage: row.postageLines.length,
     },
   });
 
@@ -473,6 +487,20 @@ export async function getPurchaseDetail(
         price: l.price.toFixed(2),
         shippingShare: cost.sharedCost.toFixed(2),
         unitCost: formatUnitCost(cost.costTx / l.quantity),
+      };
+    }),
+    postageLines: row.postageLines.map((l) => {
+      const cost = computeSupplyBatchCost(costs, l.id, canExpressBase);
+      const onLetters = l.batch?.takes.reduce((sum, t) => sum + t.quantity, 0) ?? 0;
+      return {
+        id: l.id,
+        stamp: l.stamp && postageStampOf(l.stamp),
+        quantity: l.quantity,
+        price: l.price.toFixed(2),
+        shippingShare: cost.sharedCost.toFixed(2),
+        unitCost: formatUnitCost(cost.costTx / l.quantity),
+        onLetters,
+        left: Math.max(0, (l.batch?.quantity ?? 0) - onLetters),
       };
     }),
     total: total.toFixed(2),
@@ -1849,6 +1877,7 @@ export async function closeLot(
           lots: { select: { id: true, price: true } },
           expenses: { select: { id: true, price: true } },
           supplyLines: { select: { id: true, price: true } },
+          postageLines: { select: { id: true, price: true } },
         },
       });
       const items = await tx.item.findMany({

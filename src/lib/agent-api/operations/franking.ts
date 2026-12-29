@@ -20,6 +20,7 @@ import {
   type PostageStampAddition,
   type PostageStampWorth,
 } from "../../postage-stamps";
+import type { PostageKindChoice } from "../../purchase-postage";
 import {
   MAX_PAST_LETTERS,
   recordFrankingThroughApi,
@@ -35,11 +36,13 @@ import {
 import { getSaleDetail, SaleActionBlockedError, type SaleDetail } from "../../sales/sale-core";
 import { invalidRequest, notFound } from "../errors";
 import {
+  AMOUNT,
   agentFranking,
   agentPostageStamp,
   agentSuggestion,
   parseStampsOnLetter,
   parseStampsToAdd,
+  stampRows,
   type AgentFranking,
   type AgentFrankingSuggestion,
   type AgentPostageStamp,
@@ -55,7 +58,8 @@ import type { Operation, OperationContext, ParameterSpec, ParsedParams } from ".
 //
 // Sticking stamps on is a write on a sale, so it marks the sale *to review* as the sale verbs do (#1948).
 
-async function refusing<T>(run: () => Promise<T>): Promise<T> {
+/** The rules' own refusals as the caller's mistake, in their words. */
+export async function refusing<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (error) {
@@ -64,12 +68,18 @@ async function refusing<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-async function load(context: OperationContext): Promise<PostageStampWithUse[]> {
-  return (await getPostageStampUse(context.ownerId, context.collectionId)).stamps;
+/** What the token's collection has, and how the answers state each. */
+async function load(context: OperationContext) {
+  const { stamps, baseCurrency } = await getPostageStampUse(context.ownerId, context.collectionId);
+  return { stamps, baseCurrency, answer: (stamp: PostageStampWithUse) => agentPostageStamp(stamp, baseCurrency) };
+}
+
+async function agentStampById(context: OperationContext, stampId: string): Promise<AgentPostageStamp> {
+  return agentPostageStamp(await stampById(context, stampId), await baseCurrencyOf(context));
 }
 
 async function stampById(context: OperationContext, stampId: string): Promise<PostageStampWithUse> {
-  const stamp = (await load(context)).find((s) => s.id === stampId);
+  const stamp = (await load(context)).stamps.find((s) => s.id === stampId);
   if (!stamp) {
     throw notFound(
       `No postage stamp with id "${stampId}" is in this token's collection. \`list_postage_stamps\` lists them with their ids.`
@@ -96,7 +106,7 @@ async function saleOf(context: OperationContext, saleId: string): Promise<SaleDe
   return sale;
 }
 
-const CURRENCY_PARAMETER = {
+export const CURRENCY_PARAMETER = {
   name: "currency",
   type: "string",
   required: false,
@@ -110,9 +120,9 @@ export async function listStamps(
   params: ParsedParams
 ): Promise<ListResponse<AgentPostageStamp>> {
   const window = parseListWindow(params);
-  const stamps = await load(context);
+  const { stamps, answer } = await load(context);
   return listResponse(
-    stamps.slice(window.offset, window.offset + window.limit).map(agentPostageStamp),
+    stamps.slice(window.offset, window.offset + window.limit).map(answer),
     stamps.length,
     window
   );
@@ -129,12 +139,12 @@ export const listPostageStampsOperation: Operation = {
   result: {
     kind: "list",
     description:
-      "The kinds, highest value first; one that ran out is listed with `onHand` 0. `stamp` is the name the other franking operations take. `usedIn12Weeks` is read from the letters sent; one with no stamps recorded is estimated from the others, so it is never counted as none. `lastsWeeks` is how long the stock lasts at that pace, null for a stamp not used; `runningLow` when that is less than the collector's warning, which `set_postage_stamp_warning` sets; `buyFor8Weeks` how many to buy.",
+      "The kinds, highest value first; one that ran out is listed with `onHand` 0. `stamp` is the name the other franking operations take. `usedIn12Weeks` is read from the letters sent; one with no stamps recorded is estimated from the others, so it is never counted as none. `lastsWeeks` is how long the stock lasts at that pace, null for a stamp not used; `runningLow` when that is less than the collector's warning, which `set_postage_stamp_warning` sets; `buyFor8Weeks` how many to buy. `worthOnHand` is what they pay, `costOnHand` what the collector paid for them, in `costCurrency`: a stamp bought on a purchase costs its price there with its share of the shipping, one without a purchase what it pays. `batches` says which purchase those left came from, oldest first, the order in which letters take them; what is on hand and in no batch is older still.",
   },
   handler: async (context, params) => listStamps(context, params),
 };
 
-const WORTH_PARAMETERS: readonly ParameterSpec[] = [
+export const WORTH_PARAMETERS: readonly ParameterSpec[] = [
   {
     name: "service",
     in: "body",
@@ -177,6 +187,25 @@ async function worthOf(context: OperationContext, params: ParsedParams, currency
   };
 }
 
+/** The one kind of stamp a purchase line names (#3753), as `add_postage_stamps` names them: a number is a
+ *  printed value, else one from the list by name or id, else a new one without a printed value. */
+export async function postageKindParam(context: OperationContext, params: ParsedParams): Promise<PostageKindChoice> {
+  const text = requiredString(params, "stamp").trim();
+  const currency = optionalString(params, "currency") ?? (await baseCurrencyOf(context));
+  const worth = await worthOf(context, params, currency);
+  const abroad = optionalBoolean(params, "abroad");
+  if (AMOUNT.test(text)) {
+    if (worth || abroad !== null) {
+      throw invalidRequest('"service", "worth" and "abroad" are about a stamp without a printed value.');
+    }
+    return { mark: null, value: text, currency };
+  }
+  const { stamps } = await load(context);
+  const name = text.toLowerCase();
+  const found = stampRows(stamps).find((s) => s.id === text || s.names.some((n) => n.toLowerCase() === name));
+  return found ? { stampId: found.id } : { mark: text, worth: worth ?? undefined, abroad: abroad ?? undefined };
+}
+
 export async function addStamps(
   context: OperationContext,
   params: ParsedParams
@@ -199,7 +228,8 @@ export async function addStamps(
         : { mark: e.mark, worth: worth ?? undefined, abroad: abroad ?? undefined, count: e.count }
   );
   const ids = new Set(await refusing(() => addPostageStamps(context.ownerId, context.collectionId, additions)));
-  return { stamps: (await load(context)).filter((s) => ids.has(s.id)).map(agentPostageStamp) };
+  const { stamps, answer } = await load(context);
+  return { stamps: stamps.filter((s) => ids.has(s.id)).map(answer) };
 }
 
 export const addPostageStampsOperation: Operation = {
@@ -207,7 +237,7 @@ export const addPostageStampsOperation: Operation = {
   method: "POST",
   path: "/postage-stamps",
   description:
-    "Add postage stamps the collector bought to what is on hand, several kinds in one call. A kind already there is counted up; a new one is made. Only stamps still valid for postage belong here. To correct a count, use `set_postage_stamp_count`.",
+    "Add postage stamps to what is on hand without a purchase, several kinds in one call; a sale is then charged what they pay. Where the collector says what was paid for them, use `add_purchase_postage_line` instead, which also adds them. A kind already there is counted up; a new one is made. Only stamps still valid for postage belong here. To correct a count, use `set_postage_stamp_count`.",
   writes: true,
   parameters: [
     {
@@ -238,7 +268,7 @@ export async function setStampCount(context: OperationContext, params: ParsedPar
   await refusing(() =>
     setPostageStampCount(context.ownerId, context.collectionId, id, requiredInteger(params, "count"))
   );
-  return agentPostageStamp(await stampById(context, id));
+  return agentStampById(context, id);
 }
 
 export const setPostageStampCountOperation: Operation = {
@@ -246,7 +276,7 @@ export const setPostageStampCountOperation: Operation = {
   method: "PATCH",
   path: "/postage-stamps/{stampId}/count",
   description:
-    "Set how many of one postage stamp are on hand, as the collector counted them; 0 when it ran out. Stamps bought are added with `add_postage_stamps`, and stamps stuck on a sale's letter leave the stock with `record_franking`.",
+    "Set how many of one postage stamp are on hand, as the collector counted them; 0 when it ran out. More than before are stamps without a purchase; fewer take those without a purchase first, then the oldest bought. Stamps bought are added with `add_purchase_postage_line` or `add_postage_stamps`, and stamps stuck on a sale's letter leave the stock with `record_franking`.",
   writes: true,
   parameters: [
     STAMP_ID_PARAMETER,
@@ -271,7 +301,7 @@ export async function editStamp(context: OperationContext, params: ParsedParams)
       worth: worth ?? undefined,
     })
   );
-  return agentPostageStamp(await stampById(context, stamp.id));
+  return agentStampById(context, stamp.id);
 }
 
 export const updatePostageStampOperation: Operation = {
@@ -348,16 +378,17 @@ export async function suggestStamps(context: OperationContext, params: ParsedPar
   if (dueCents <= 0 || dueCents > MAX_FRANKING_DUE_CENTS) throw invalidRequest(`${due} is not an amount of postage.`);
   const to: StampLetter | null = isStampLetter(sentLetter) ? sentLetter : (service?.stampLetter ?? null);
   const takesStamps = service ? service.stampLetter !== null : null;
-  const stamps = await load(context);
+  const { stamps, baseCurrency } = await load(context);
   const answer =
     takesStamps === false && sentLetter === null
       ? { suggested: null, fewerStamps: null, short: null }
       : agentSuggestion(
           suggestFranking(dueCents, stamps.filter((s) => mayFrank(s, { currency, to }))),
           dueCents,
-          stamps
+          stamps,
+          baseCurrency
         );
-  return { due, currency, takesStamps, ...answer, stampsStuckOn: agentFranking(sale?.franking ?? null) };
+  return { due, currency, takesStamps, ...answer, stampsStuckOn: agentFranking(sale?.franking ?? null, baseCurrency) };
 }
 
 export const suggestFrankingOperation: Operation = {
@@ -396,7 +427,7 @@ export const suggestFrankingOperation: Operation = {
   result: {
     kind: "object",
     description:
-      "`suggested` with the stamps, their total and the overpayment; `fewerStamps`, a second choice that costs somewhat more, or null; `short` when the stamps on hand do not reach what is due. `takesStamps` false means the letter's service is paid at the counter, and then nothing is suggested. `stampsStuckOn` is what the letter already carries.",
+      "`suggested` with the stamps, their total and the overpayment; `fewerStamps`, a second choice that pays somewhat more, or null, each with what it would `cost` the collector, which decides nothing here; `short` when the stamps on hand do not reach what is due. `takesStamps` false means the letter's service is paid at the counter, and then nothing is suggested. `stampsStuckOn` is what the letter already carries.",
   },
   handler: async (context, params) => suggestStamps(context, params),
 };
@@ -417,7 +448,7 @@ async function frankedSale(context: OperationContext, saleId: string): Promise<A
   return {
     saleId: sale.id,
     saleNo: sale.saleNo,
-    stampsStuckOn: agentFranking(sale.franking),
+    stampsStuckOn: agentFranking(sale.franking, sale.baseCurrency),
     shippingCost: sale.shippingCost,
     shippingCurrency: sale.shippingCurrency,
   };
@@ -433,7 +464,7 @@ const SALE_ID_PARAMETER: ParameterSpec = {
 
 export async function stickStampsOn(context: OperationContext, params: ParsedParams): Promise<AgentFrankedSale> {
   const { id } = await saleOf(context, requiredString(params, "saleId"));
-  const lines = parseStampsOnLetter(stringList(params, "stamps"), await load(context));
+  const lines = parseStampsOnLetter(stringList(params, "stamps"), (await load(context)).stamps);
   const due = optionalString(params, "due");
   await refusing(() =>
     recordFrankingThroughApi(context.ownerId, context.collectionId, id, {
@@ -449,7 +480,7 @@ export const recordFrankingOperation: Operation = {
   method: "POST",
   path: "/sales/{saleId}/franking",
   description:
-    "Record the postage stamps stuck on a sale's letter. They leave the stock, and what they are worth together, an overpayment included, becomes the sale's postage, part of what shipping cost the collector. Refused when there are not so many on hand, when they pay less than is due, or when the letter has its stamps already. The sale waits for the collector's review. `undo_franking` takes it back.",
+    "Record the postage stamps stuck on a sale's letter. They leave the stock, and what they are worth together, an overpayment included, becomes the sale's postage. The sale's net counts what the stamps cost the collector: the price paid for those bought on a purchase, the oldest used first, and what they pay for the others. Refused when there are not so many on hand, when they pay less than is due, or when the letter has its stamps already. The sale waits for the collector's review. `undo_franking` takes it back.",
   writes: true,
   parameters: [
     SALE_ID_PARAMETER,
@@ -469,7 +500,7 @@ export const recordFrankingOperation: Operation = {
       description: "What the letter costs to send, when it is not what its carrier service costs. The stamps must pay at least that.",
     },
   ],
-  result: { kind: "object", description: "The stamps on the letter with their total and overpayment, and the sale's postage as it now stands." },
+  result: { kind: "object", description: "The stamps on the letter with their total, the overpayment and what they cost the collector (`cost`), and the sale's postage as it now stands." },
   handler: async (context, params) => stickStampsOn(context, params),
 };
 
@@ -566,7 +597,7 @@ export async function fillLetters(
     throw invalidRequest('Send "stamps" with what was on each letter, or "not_known" as true, and not both.');
   }
   if (notKnown && setPostage) throw invalidRequest('"set_postage" needs "stamps".');
-  const lines = notKnown ? null : parseStampsOnLetter(stamps, await load(context));
+  const lines = notKnown ? null : parseStampsOnLetter(stamps, (await load(context)).stamps);
   await refusing(() =>
     recordPastFrankingThroughApi(context.ownerId, context.collectionId, saleIds, { lines, setPostage })
   );

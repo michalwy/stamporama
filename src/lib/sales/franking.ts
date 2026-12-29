@@ -12,14 +12,24 @@ import {
 } from "../franking-rules";
 import { NotFoundError } from "../platform/not-found";
 import { POSTAGE_STAMP_SELECT, postageStampOf } from "../postage-stamps";
-import { saleFrankingOf, SALE_FRANKING_SELECT, takeFrankingOffTx, type SaleFrankingData } from "../sale-franking";
+import { lockPostageStampsTx } from "../postage-batches";
+import { takeOldest } from "../postage-stock";
+import {
+  FRANKING_COST_SELECT,
+  saleFrankingOf,
+  SALE_FRANKING_SELECT,
+  takeFrankingOffTx,
+  type CostedFranking,
+  type SaleFrankingData,
+} from "../sale-franking";
 import { saleFrankedAction, saleFrankingUndoneAction } from "../sale-review";
 import { isSaleCancelled, isSaleSent } from "../sale-status";
-import { freezeFxRate, markSaleWrittenByApi, SaleActionBlockedError } from "./sale-core";
+import { freezeFxRate, markSaleWrittenByApi, postageCost, SaleActionBlockedError } from "./sale-core";
 
 // Sticking postage stamps on a sale's letter, and *Undo* (#3746). The stamps leave the stock and **the
 // sale's postage becomes what they are worth together**, an overpayment included (the owner, 2026-12-29).
-// The packing supplies stay on top of it, as before.
+// The packing supplies stay on top of it, as before. Which batch each stamp came from is recorded, and the
+// sale is charged what those stamps **cost** (#3753, `postageCost`): the postage stays the face value.
 //
 // Each write locks the sale, then the stamps in the order of their ids.
 
@@ -78,7 +88,7 @@ export async function recordFranking(
   collectionId: string,
   saleId: string,
   input: FrankingInput
-): Promise<SaleFrankingData> {
+): Promise<CostedFranking> {
   return recordFrankingIn(ownerId, collectionId, saleId, input);
 }
 
@@ -88,7 +98,7 @@ export async function recordFrankingThroughApi(
   collectionId: string,
   saleId: string,
   input: FrankingInput
-): Promise<SaleFrankingData> {
+): Promise<CostedFranking> {
   return recordFrankingIn(ownerId, collectionId, saleId, input, (tx, franking) =>
     markSaleWrittenByApi(tx, saleId, { kind: "changed", actions: [saleFrankedAction(franking)] })
   );
@@ -100,7 +110,7 @@ async function recordFrankingIn(
   saleId: string,
   input: FrankingInput,
   alsoInTransaction?: (tx: DbTransaction, franking: SaleFrankingData) => Promise<unknown>
-): Promise<SaleFrankingData> {
+): Promise<CostedFranking> {
   const picks = picksOf(input.lines);
   const db = collectionDb(collectionId);
   const where = { id: { in: picks.map((p) => p.stampId) }, collectionId };
@@ -119,7 +129,7 @@ async function recordFrankingIn(
     if (sale.franking) {
       throw blocked("This letter has its stamps recorded already. Undo them first.");
     }
-    await tx.$queryRaw`SELECT "id" FROM "postage_stamp" WHERE "id" = ANY(${picks.map((p) => p.stampId)}) ORDER BY "id" FOR UPDATE`;
+    const locked = await lockPostageStampsTx(tx, picks.map((p) => p.stampId));
     const stamps = (await tx.postageStamp.findMany({ where, select: POSTAGE_STAMP_SELECT })).map(postageStampOf);
     if (stamps.length !== picks.length) throw new NotFoundError("Postage stamp not found.");
     if (stamps.some((s) => s.currency !== currency)) throw blocked("The stamps on one letter are all in one currency.");
@@ -154,17 +164,26 @@ async function recordFrankingIn(
         previousCost: sale.shippingCost,
         previousCurrency: sale.shippingCurrency,
         previousFxRateToBase: sale.shippingFxRateToBase,
-        lines: { create: picks.map((p) => ({ ...p, value: byId.get(p.stampId)!.value })) },
+        lines: {
+          create: picks.map((p) => ({
+            ...p,
+            value: byId.get(p.stampId)!.value,
+            // Which batch each came from, the oldest first; those in none have no take (#3753).
+            takes: {
+              create: takeOldest(locked.get(p.stampId)!.stock, p.quantity).flatMap(({ batchId, quantity }) =>
+                batchId ? [{ batchId, quantity }] : []
+              ),
+            },
+          })),
+        },
       },
-      select: SALE_FRANKING_SELECT,
+      select: { ...SALE_FRANKING_SELECT, ...FRANKING_COST_SELECT },
     });
-    await tx.sale.update({
-      where: { id: saleId, collectionId },
-      data: { shippingCost: fromCents(totalCents), shippingCurrency: currency, shippingFxRateToBase: rate },
-    });
+    const postage = { shippingCost: fromCents(totalCents), shippingCurrency: currency, shippingFxRateToBase: rate };
+    await tx.sale.update({ where: { id: saleId, collectionId }, data: postage });
     const franking = saleFrankingOf(row)!;
     await alsoInTransaction?.(tx, franking);
-    return franking;
+    return { ...franking, cost: postageCost({ ...postage, franking: row }, collection.baseCurrency).stamps };
   });
 }
 

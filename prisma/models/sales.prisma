@@ -284,9 +284,9 @@ model SalePackingCard {
 }
 
 // A kind of **postage stamp the collector franks letters with** (#3746, the owner, 2026-12-29), and how
-// many are on hand. Neither a copy in the collection nor a packing supply: a supply's price comes from
-// purchases and is added on top of the postage, so a stamp kept there would be paid for twice. What the
-// collector paid for the stamps is not recorded; on a sale they count at what they are worth.
+// many are on hand. Neither a copy in the collection nor a packing supply: a supply's cost is added on top
+// of the postage, so a stamp kept there would be paid for twice. What the stamps cost is said by the
+// batches (#3753, ADR-0105); what they pay on a letter is their worth, whatever they cost.
 //
 // `mark` null is a stamp with its value printed on it: `value` in `currency`. A stamp **without** one has
 // what is on it in `mark` (*A*, *1st*, *Forever*), the collector's own words, and is worth what the
@@ -304,17 +304,42 @@ model PostageStamp {
   currency     String
   serviceId    String?
   abroad       Boolean  @default(false)
-  // Counted down when stamps are stuck on, up when they are added or come back. Never below zero.
+  // Counted down when stamps are stuck on, up when they are added or come back. Never below zero. What the
+  // batches do not account for of it is stamps without a purchase, older than any batch (#3753).
   onHand       Int      @default(0)
   createdAt    DateTime @default(now())
 
   collection Collection      @relation(fields: [collectionId], references: [id], onDelete: Cascade)
   service    CarrierService? @relation(fields: [serviceId], references: [id], onDelete: SetNull)
   lines      SaleFrankingLine[]
+  batches    PostageStampBatch[]
+  bought     PurchasePostageLine[]
 
   @@index([collectionId])
   @@index([serviceId])
   @@map("postage_stamp")
+}
+
+// Stamps of one kind that came together (#3753, ADR-0105): a purchase's postage line, or stamps added
+// without one, dated `addedOn` (CHECK `postage_stamp_batch_day`: one of the two).
+//
+// `quantity` is what of them the stock had or has: those on letters (`takes`) and those left. A count
+// corrected downwards lowers it, so a bought batch can hold fewer than its line bought, and a unit's cost
+// stays the line's cost ÷ **the line's** quantity.
+model PostageStampBatch {
+  id        String    @id @default(cuid())
+  stampId   String
+  lineId    String?   @unique
+  addedOn   DateTime? @db.Date
+  quantity  Int
+  createdAt DateTime  @default(now())
+
+  stamp PostageStamp         @relation(fields: [stampId], references: [id], onDelete: Cascade)
+  line  PurchasePostageLine? @relation(fields: [lineId], references: [id], onDelete: Cascade)
+  takes SaleFrankingTake[]
+
+  @@index([stampId])
+  @@map("postage_stamp_batch")
 }
 
 // What the letter of a sale was franked with (#3746). **No row means not known, never no stamps.**
@@ -348,10 +373,27 @@ model SaleFrankingLine {
 
   franking SaleFranking @relation(fields: [saleId], references: [saleId], onDelete: Cascade)
   stamp    PostageStamp @relation(fields: [stampId], references: [id], onDelete: NoAction)
+  takes    SaleFrankingTake[]
 
   @@id([saleId, stampId])
   @@index([stampId])
   @@map("sale_franking_line")
+}
+
+// Which batch the stamps of a line came from (#3753). What a line has beyond its takes came from no batch:
+// it costs face value, as every letter franked before them. *Undo* gives each back to its own.
+model SaleFrankingTake {
+  saleId   String
+  stampId  String
+  batchId  String
+  quantity Int
+
+  line  SaleFrankingLine  @relation(fields: [saleId, stampId], references: [saleId, stampId], onDelete: Cascade)
+  batch PostageStampBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@id([saleId, stampId, batchId])
+  @@index([batchId])
+  @@map("sale_franking_take")
 }
 
 // A sale transaction (ADR-0012). Single platform, single currency. Shared amounts —

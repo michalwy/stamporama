@@ -147,6 +147,10 @@ export function PastLettersDialog({
         onHand: 0,
         service: null,
         used: true,
+        batches: [],
+        loose: 0,
+        withoutPurchase: 0,
+        costOnHand: "0.00",
       },
     ]);
     change(result.stampId, 1);

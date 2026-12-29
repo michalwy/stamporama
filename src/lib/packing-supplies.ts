@@ -465,6 +465,7 @@ export async function getSuppliesStock(
               lots: { select: { id: true, price: true } },
               expenses: { select: { id: true, price: true } },
               supplyLines: { select: { id: true, price: true } },
+              postageLines: { select: { id: true, price: true } },
             },
           },
         },

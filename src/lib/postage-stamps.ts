@@ -5,6 +5,17 @@ import type { DbTransaction } from "./db";
 import { collectionDb } from "./db-handles";
 import { comparePostageStamps, fromCents, toCents, type FrankingStamp } from "./franking-rules";
 import { NotFoundError } from "./platform/not-found";
+import {
+  addLoosePostageTx,
+  lockPostageStampsTx,
+  POSTAGE_BATCH_SELECT,
+  POSTAGE_LINE_COST_SELECT,
+  postageStockOf,
+  postageUnitCostBase,
+  saveBatchesTx,
+} from "./postage-batches";
+import { costOfOldest, leftOf, lowerStock, stampsCost, stampsCostBase, withoutPurchase } from "./postage-stock";
+import { intakeDocumentName, intakeDocumentRef, type PurchaseKind } from "./purchase-kind";
 
 // The postage stamps the collector franks letters with (#3746): each kind, what one is worth, and how
 // many are on hand. Sticking them on a sale's letter is `sales/franking.ts`; what to stick on is the pure
@@ -17,8 +28,30 @@ import { NotFoundError } from "./platform/not-found";
 export interface PostageStampData extends FrankingStamp {
   /** The service whose rate it is worth; null for a printed value and for an amount of its own. */
   service: { id: string; label: string } | null;
-  /** It is on a letter, so it cannot be deleted. */
+  /** It is on a letter or on a purchase, so it cannot be deleted. */
   used: boolean;
+  /** Oldest first: what is left of each batch, and those used up on letters. */
+  batches: PostageBatchData[];
+  /** On hand and in no batch: without a purchase, older than any of them. */
+  loose: number;
+  /** On hand without a purchase, {@link loose} included: what a purchase line *already counted* takes over. */
+  withoutPurchase: number;
+  /** What those on hand cost, base currency (2 dp): those without a purchase at face value. Null where a
+   *  part of it has no rate into the base currency. */
+  costOnHand: string | null;
+}
+
+/** Stamps that came together (#3753, ADR-0105). */
+export interface PostageBatchData {
+  id: string;
+  /** Null for stamps added without a purchase. */
+  purchase: { id: string; purchaseNo: number; kind: PurchaseKind; name: string | null } | null;
+  /** yyyy-mm-dd: the purchase's date, or the day they were added. */
+  on: string;
+  onLetters: number;
+  left: number;
+  /** What one cost, base currency, unrounded; null without a purchase, and where it has no rate. */
+  unitCostBase: number | null;
 }
 
 /** A write the rules refuse; the message is for the person, and for an agent. */
@@ -55,29 +88,95 @@ export function postageStampOf(row: PostageStampRow): FrankingStamp & Pick<Posta
   };
 }
 
+const BATCH_LINE_SELECT = {
+  ...POSTAGE_LINE_COST_SELECT,
+  purchase: {
+    select: {
+      ...POSTAGE_LINE_COST_SELECT.purchase.select,
+      id: true,
+      purchaseNo: true,
+      kind: true,
+      title: true,
+      purchasedAt: true,
+      contact: { select: { name: true } },
+      platform: { select: { name: true } },
+    },
+  },
+} as const;
+
 /** Every kind the collection has, the highest value first; one that ran out stays listed. */
 export async function listPostageStamps(ownerId: string, collectionId: string): Promise<PostageStampData[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await collectionDb(collectionId).postageStamp.findMany({
-    where: { collectionId },
-    select: { ...POSTAGE_STAMP_SELECT, _count: { select: { lines: true } } },
-  });
+  const [{ baseCurrency }, rows] = await Promise.all([
+    collectionDb(collectionId).collection.findUniqueOrThrow({
+      where: { id: collectionId },
+      select: { baseCurrency: true },
+    }),
+    collectionDb(collectionId).postageStamp.findMany({
+      where: { collectionId },
+      select: {
+        ...POSTAGE_STAMP_SELECT,
+        batches: { select: { ...POSTAGE_BATCH_SELECT, line: { select: BATCH_LINE_SELECT } } },
+        _count: { select: { lines: true, bought: true } },
+      },
+    }),
+  ]);
   return rows
-    .map((row) => ({ ...postageStampOf(row), used: row._count.lines > 0 }))
+    .map((row) => {
+      const stamp = postageStampOf(row);
+      const stock = postageStockOf(row);
+      const lines = new Map(row.batches.map((b) => [b.id, b.line]));
+      const batches = stock.batches.map((b): PostageBatchData => {
+        const line = lines.get(b.id);
+        return {
+          id: b.id,
+          purchase: line
+            ? {
+                id: line.purchase.id,
+                purchaseNo: line.purchase.purchaseNo,
+                kind: line.purchase.kind as PurchaseKind,
+                name: intakeDocumentName({
+                  ...line.purchase,
+                  contactName: line.purchase.contact?.name ?? null,
+                  platformName: line.purchase.platform?.name ?? null,
+                }),
+              }
+            : null,
+          on: b.boughtOn,
+          onLetters: b.used,
+          left: leftOf(b),
+          unitCostBase: line ? postageUnitCostBase(line, baseCurrency) : null,
+        };
+      });
+      return {
+        ...stamp,
+        used: row._count.lines > 0 || row._count.bought > 0,
+        batches,
+        loose: stock.loose,
+        withoutPurchase: withoutPurchase(stock),
+        costOnHand: stampsCostBase(
+          stampsCost([costOfOldest({ value: stamp.value, loose: stock.loose, batches }, stamp.onHand)]),
+          stamp.currency === baseCurrency ? 1 : null
+        ),
+      };
+    })
     .sort(comparePostageStamps);
 }
 
 /** What a stamp without a printed value is worth: a service's rate, or an amount. */
 export type PostageStampWorth = { serviceId: string } | { value: string; currency: string };
 
-/** Stamps to add. A mark already there takes the count alone, and keeps its worth and its switch. */
-export type PostageStampAddition =
-  | { mark: null; value: string; currency: string; count: number }
-  | { mark: string; worth?: PostageStampWorth; abroad?: boolean; count: number };
+/** A kind of stamp as it is typed. A mark already there keeps its worth and its switch. */
+export type PostageStampKind =
+  | { mark: null; value: string; currency: string }
+  | { mark: string; worth?: PostageStampWorth; abroad?: boolean };
+
+/** Stamps to add. */
+export type PostageStampAddition = PostageStampKind & { count: number };
 
 const MAX_COUNT = 1_000_000;
 
-function countOf(count: number, least: number): number {
+export function countOf(count: number, least: number): number {
   if (!Number.isInteger(count) || count < least || count > MAX_COUNT) {
     throw new PostageStampError(`How many must be a whole number of at least ${least}.`);
   }
@@ -117,7 +216,36 @@ function findMark(tx: DbTransaction, collectionId: string, mark: string) {
   });
 }
 
-/** Add stamps to what is on hand, all or none; a kind not there yet is made. Returns their ids, in order. */
+/** Hold the collection while its kinds are found or made. Two windows adding one new kind at once: the
+ *  second waits, then finds the first one's. Before the kinds are locked. */
+export async function lockPostageKindsTx(tx: DbTransaction, collectionId: string): Promise<void> {
+  await tx.$queryRaw`SELECT "id" FROM "collection" WHERE "id" = ${collectionId} FOR UPDATE`;
+}
+
+/** The kind's id, made with none on hand where it is not there yet. The caller holds the collection. */
+export async function postageKindTx(tx: DbTransaction, collectionId: string, kind: PostageStampKind): Promise<string> {
+  let existing: { id: string } | null;
+  let create: () => Promise<Omit<Prisma.PostageStampUncheckedCreateInput, "collectionId">>;
+  if (kind.mark === null) {
+    const amount = amountOf(kind.value, kind.currency);
+    existing = await tx.postageStamp.findFirst({ where: { collectionId, mark: null, ...amount }, select: { id: true } });
+    create = async () => ({ mark: null, ...amount });
+  } else {
+    const mark = markOf(kind.mark);
+    const { worth, abroad } = kind;
+    existing = await findMark(tx, collectionId, mark);
+    create = async () => {
+      if (!worth) throw new PostageStampError(`“${mark}” is a new stamp: say what it is worth.`);
+      return { mark, abroad: abroad ?? false, ...(await worthData(tx, collectionId, worth)) };
+    };
+  }
+  if (existing) return existing.id;
+  const made = await tx.postageStamp.create({ data: { collectionId, ...(await create()) }, select: { id: true } });
+  return made.id;
+}
+
+/** Add stamps without a purchase to what is on hand, all or none (those bought are a purchase's postage
+ *  line, `purchase-postage.ts`); a kind not there yet is made. Returns their ids, in order. */
 export async function addPostageStamps(
   ownerId: string,
   collectionId: string,
@@ -126,38 +254,15 @@ export async function addPostageStamps(
   await assertCollectionOwner(ownerId, collectionId);
   if (additions.length === 0) throw new PostageStampError("Enter at least one stamp.");
   return collectionDb(collectionId).$transaction(async (tx) => {
-    // Two windows adding one new kind at once: the second waits, then finds the first one's.
-    await tx.$queryRaw`SELECT "id" FROM "collection" WHERE "id" = ${collectionId} FOR UPDATE`;
+    await lockPostageKindsTx(tx, collectionId);
     const ids: string[] = [];
     for (const addition of additions) {
       // A stamp made with none on hand is one the collector ran out of, or once stuck on a past letter.
-      const count = countOf(addition.count, 0);
-      let existing: { id: string } | null;
-      let create: () => Promise<Omit<Prisma.PostageStampUncheckedCreateInput, "collectionId">>;
-      if (addition.mark === null) {
-        const amount = amountOf(addition.value, addition.currency);
-        existing = await tx.postageStamp.findFirst({ where: { collectionId, mark: null, ...amount }, select: { id: true } });
-        create = async () => ({ mark: null, ...amount });
-      } else {
-        const mark = markOf(addition.mark);
-        const { worth, abroad } = addition;
-        existing = await findMark(tx, collectionId, mark);
-        create = async () => {
-          if (!worth) throw new PostageStampError(`“${mark}” is a new stamp: say what it is worth.`);
-          return { mark, abroad: abroad ?? false, ...(await worthData(tx, collectionId, worth)) };
-        };
-      }
-      if (existing) {
-        await tx.postageStamp.update({ where: { id: existing.id }, data: { onHand: { increment: count } } });
-        ids.push(existing.id);
-      } else {
-        const made = await tx.postageStamp.create({
-          data: { collectionId, onHand: count, ...(await create()) },
-          select: { id: true },
-        });
-        ids.push(made.id);
-      }
+      countOf(addition.count, 0);
+      ids.push(await postageKindTx(tx, collectionId, addition));
     }
+    await lockPostageStampsTx(tx, ids);
+    for (const [i, { count }] of additions.entries()) await addLoosePostageTx(tx, ids[i], count);
     return ids;
   });
 }
@@ -172,7 +277,8 @@ async function assertStamp(ownerId: string, collectionId: string, stampId: strin
   return stamp;
 }
 
-/** What is on hand, as counted. */
+/** What is on hand, as counted. More than there was are stamps without a purchase; fewer take those without
+ *  one first, then the oldest bought, and no sale is charged for them (#3753). */
 export async function setPostageStampCount(
   ownerId: string,
   collectionId: string,
@@ -180,9 +286,13 @@ export async function setPostageStampCount(
   count: number
 ): Promise<void> {
   await assertStamp(ownerId, collectionId, stampId);
-  await collectionDb(collectionId).postageStamp.update({
-    where: { id: stampId, collectionId },
-    data: { onHand: countOf(count, 0) },
+  countOf(count, 0);
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    const stamp = (await lockPostageStampsTx(tx, [stampId])).get(stampId);
+    if (!stamp) throw new NotFoundError("Postage stamp not found.");
+    if (count >= stamp.onHand) return addLoosePostageTx(tx, stampId, count - stamp.onHand);
+    await saveBatchesTx(tx, stamp.stock.batches, lowerStock(stamp.stock, stamp.onHand - count));
+    await tx.postageStamp.update({ where: { id: stampId }, data: { onHand: count } });
   });
 }
 
@@ -214,14 +324,25 @@ export async function updatePostageStamp(
   });
 }
 
-/** Delete a kind no letter carries. One that is used up stays, at none on hand. */
+/** Delete a kind no letter carries and no purchase bought. One that is used up stays, at none on hand. */
 export async function deletePostageStamp(ownerId: string, collectionId: string, stampId: string): Promise<void> {
   await assertStamp(ownerId, collectionId, stampId);
   await collectionDb(collectionId).$transaction(async (tx) => {
+    await lockPostageStampsTx(tx, [stampId]);
     const letters = await tx.saleFrankingLine.count({ where: { stampId } });
     if (letters > 0) {
       throw new PostageStampError(
         `It is on ${letters} ${letters === 1 ? "letter" : "letters"}, so it stays in the list. Set how many you have to 0 instead.`
+      );
+    }
+    const purchases = await tx.purchase.findMany({
+      where: { postageLines: { some: { stampId } } },
+      select: { kind: true, purchaseNo: true },
+      orderBy: { purchaseNo: "asc" },
+    });
+    if (purchases.length > 0) {
+      throw new PostageStampError(
+        `It was bought on: ${purchases.map(intakeDocumentRef).join(", ")}. Delete it there first, or set how many you have to 0 instead.`
       );
     }
     await tx.postageStamp.delete({ where: { id: stampId, collectionId } });

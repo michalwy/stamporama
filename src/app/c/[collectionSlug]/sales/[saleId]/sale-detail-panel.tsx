@@ -16,6 +16,7 @@ import type { SaleCopyRef, SaleDetail, SaleSuppliesData } from "@/lib/sales/sale
 import type { PackingSupplyOnHand } from "@/lib/packing-supplies";
 import type { PostageStampData } from "@/lib/postage-stamps";
 import type { EnvelopeSettingsData } from "@/lib/envelope-settings";
+import { describeUnratedStamps } from "@/lib/postage-stock";
 import { describeUncostedSupplies } from "@/lib/supply-stock";
 import type { SaleBuyerMessage } from "@/lib/sale-buyer-message";
 import {
@@ -434,6 +435,8 @@ export function SaleDetailPanel({
     });
   }
 
+  const uncostedStamps = describeUnratedStamps(sale.franking?.cost?.unratedStamps ?? 0);
+
   // Drawn on the screen, and again at the end of Packing mode (#3718), where more can be added.
   const suppliesCard = (
     <SaleSuppliesCard
@@ -441,6 +444,7 @@ export function SaleDetailPanel({
       saleId={sale.id}
       supplies={sale.supplies}
       postageBase={sale.shippingRateMissing ? null : sale.shippingBase}
+      postageUncosted={uncostedStamps}
       myShippingBase={sale.myShippingBase}
       baseCurrency={sale.baseCurrency}
       dictionary={packingSupplies}
@@ -1086,6 +1090,12 @@ export function SaleDetailPanel({
               })
             }
           />
+          {sale.franking?.cost?.differs && (
+            <p style={PROFIT_NOTE}>
+              The stamps on the letter cost you {sale.franking.cost.base} {sale.baseCurrency}
+              {uncostedStamps && ", some of them not counted"}, and the net counts that.
+            </p>
+          )}
           {sale.supplies.lines.length > 0 && (
             <SuppliesRow supplies={sale.supplies} baseCurrency={sale.baseCurrency} showBase={showBase} />
           )}
@@ -1132,6 +1142,7 @@ export function SaleDetailPanel({
               profit={sale.profit}
               copiesWithoutCost={sale.copiesWithoutCost}
               supplies={sale.supplies}
+              uncostedStamps={uncostedStamps}
               baseCurrency={sale.baseCurrency}
               showBase={showBase}
             />
@@ -1906,6 +1917,7 @@ function ProfitRows({
   profit,
   copiesWithoutCost,
   supplies,
+  uncostedStamps,
   baseCurrency,
   showBase,
 }: {
@@ -1914,6 +1926,8 @@ function ProfitRows({
   /** The parcel's packing supplies (#1898): units without a cost leave *my shipping* low, so the
    * profit is incomplete and a ceiling, as with a copy without cost. */
   supplies: SaleSuppliesData;
+  /** Stamps on the letter whose cost is not known (#3753), by the same rule. */
+  uncostedStamps: string | null;
   baseCurrency: string;
   showBase: boolean;
 }) {
@@ -1955,10 +1969,11 @@ function ProfitRows({
   const leftOut = profit.countedCount < profit.copyCount;
   const withoutCost = copiesWithoutCost.length > 0;
   const uncostedSupplies = supplies.incomplete ? describeUncostedSupplies(supplies) : null;
-  const incomplete = leftOut || withoutCost || uncostedSupplies != null;
+  const uncosted = uncostedSupplies != null || uncostedStamps != null;
+  const incomplete = leftOut || withoutCost || uncosted;
   const estimateNote = describeEstimated(profit.estimatedCount);
   const mark = estimateNote ? "~" : "";
-  const ceiling = withoutCost || uncostedSupplies != null ? "≤ " : "";
+  const ceiling = withoutCost || uncosted ? "≤ " : "";
   const estimateStyle = estimateNote ? COST_ESTIMATE_STYLE : {};
   const qualifiers = [incomplete && "incomplete", estimateNote && "estimated"].filter(Boolean);
   const direction = DIRECTION_COLOR[figureDirection(profit.profit)];
@@ -2001,6 +2016,12 @@ function ProfitRows({
         <p style={PROFIT_NOTE}>
           Packing supplies: {uncostedSupplies} — my shipping leaves their cost out, so the profit is
           overstated by it until a purchase of the supply covers them.
+        </p>
+      )}
+      {uncostedStamps && (
+        <p style={PROFIT_NOTE}>
+          Postage: {uncostedStamps}. The postage leaves their cost out, so the profit is overstated by it until their
+          purchase has a rate.
         </p>
       )}
       {leftOut && (

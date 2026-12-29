@@ -200,7 +200,7 @@ shows its **supplier** (or *No supplier*, with *via …* when a platform is set)
 note icon when it has a [note](#a-documents-note) — hover it to read the note — a
 short summary of its lines (how many **lots** and **expenses**), how many **copies** are filed on it,
 and the **total** — the sum
-of every lot, every expense, every packing-supply line, and the shipping cost, shown in the
+of every lot, every expense, every packing-supply line, every line of postage stamps, and the shipping cost, shown in the
 purchase's currency. A
 freshly recorded purchase shows *0 lots* until you add its lines during intake.
 
@@ -457,6 +457,38 @@ is what the batch is worth, and it is required — a batch without a cost would 
 packed from it without one. The opening balance's own *opening value* stays the value of its lots;
 the supplies are counted on the card and on the Packing supplies screen.
 
+### Postage stamps on a purchase
+
+Stamps you frank letters with are bought on a purchase too, often for less than they pay. **⋮ → Add postage
+stamps** takes several kinds at once: for each the **stamp**, **how many** and the **price** you paid for all of them.
+**Another printed value…** and **Another without a printed value…** add one you did not have yet. The **Postage
+stamps** card under the values bar is shown only while the order has such a line, and each line's **⋮** edits or
+deletes it. These are postage, not stamps of your collection: those are lots.
+
+The stamps go straight to the ones you have on hand ([Postage stamps](#postage-stamps)). Like a packing supply, a line
+takes its share of the order's **shipping** by price, and shows what **one stamp cost** with it. A sale is then
+charged what its stamps cost you, not what is printed on them ([Franking the letter](sales.md#franking-the-letter)).
+Correct the price or the shipping later, and those sales follow.
+
+- **These are already counted.** If you entered the stamps with **+ Add stamps** before you got to the purchase, tick
+  this, or they are counted twice. The line then gives its price to stamps you already have, up to as many as you have
+  without a purchase, and only the rest is added.
+- **Stamps on letters stay there.** A line cannot be lowered below what letters have used from it, and neither the
+  line nor its purchase can be deleted while a letter has its stamps. The message says how many, and for a
+  purchase on which sales.
+- **On an opening balance** a line says what the stamps you had at the start are worth, and the **Value** is required.
+
+**Postage stamps you entered as packing supplies** stay packing supplies; the app does not move them by itself. To
+move them:
+
+1. On the purchase, delete the line under **Packing supplies**.
+2. On the same purchase, **⋮ → Add postage stamps**, for the same number and price. The order's total is then what it
+   was.
+3. If nothing else uses the supply, delete it in **Settings → Packing supplies**.
+
+If a sale already used some of that supply, its cost is on the sale beside the postage. Take the supply off the sale
+first.
+
 #### The Packing supplies screen
 
 **Selling → Packing supplies** has three tabs: **Stock**, which it opens on, **Register** and
@@ -523,6 +555,10 @@ The **Postage stamps** tab holds the stamps you frank letters with: each value, 
 are worth together. These are postage, and have nothing to do with the stamps of your collection. A sale's
 [Franking](sales.md#franking-the-letter) card suggests from them, and takes them when you stick them on.
 
+**There are two ways to add stamps.** [On the purchase](#postage-stamps-on-a-purchase) you bought them on, with what
+you paid: a sale is then charged that. Or here, with **+ Add stamps**, when you do not want to look for a purchase: a
+sale is charged what the stamps pay.
+
 **+ Add stamps** opens on **Printed value**: a value and how many, several at once. A value you already have is
 added to. **Without a printed value** is for a stamp that says a letter or a word instead, such as Poland's *A* or
 Britain's *1st*. Say what is on it and what it is **worth**: an amount, or as much as one of your
@@ -533,8 +569,14 @@ Enter only stamps that still pay postage. Old ones may not: in Poland, for examp
 all of 1995 to 1997 were withdrawn. Your post office publishes the list
 ([Poland's](https://www.poczta-polska.pl/wp-content/uploads/2026/05/znaczki-wycofane-z-obiegu.pdf), in Polish).
 
-The **⋮** menu corrects a **count**, edits a stamp without a printed value, and deletes one that is on no letter. A
-stamp that ran out stays listed at 0, ready for the next time you buy it.
+**Worth** is what the stamps on hand pay, and **Cost** what you paid for them, those without a purchase at what they
+pay. **⋮ → Where they came from** lists the purchases and the days they were added on, how many are on letters and
+how many are left. Letters take **the oldest first**. A stamp bought in another currency with no exchange rate has no
+cost, and the list says so rather than leaving it out of a sum.
+
+The **⋮** menu also corrects a **count**, edits a stamp without a printed value, and deletes one that is on no letter
+and no purchase. A lower count takes the stamps without a purchase first, then the oldest bought. A stamp that ran out
+stays listed at 0, ready for the next time you buy it.
 
 **What to buy.** The list also says how many of each stamp you **used in 12 weeks**, how long those on hand **last**
 at that pace, and how many to **buy to last 8 weeks**. A stamp that lasts less than 4 weeks is marked **running low**,
@@ -559,8 +601,8 @@ entered**.
 **What the order cost.** (An opening balance opens with its opening value instead — see
 [The values bar on an opening balance](#the-values-bar-on-an-opening-balance).) The values bar at
 the top of the page opens with the **order total** —
-what the whole parcel cost you: every lot, every expense, every packing-supply line and the
-shipping, added up. It is stated
+what the whole parcel cost you: every lot, every expense, every packing-supply line, every
+line of postage stamps and the shipping, added up. It is stated
 in the order's own transaction currency (what you actually paid, and what a receipt would show)
 and, next to it, in your **base currency** at the rate frozen on the order — the only figure you can
 compare with anything else in the app. When the order is already in your base currency there is one
@@ -574,8 +616,8 @@ should be able to read without reading anything else.
 Open the bar with **More** and the total splits into **Price** and **Shipping**, each with the same
 base-currency equivalent. They are **indented under the total**, behind a rule, because they are its
 breakdown rather than two further totals: they add up to the figure above them. *Price* covers every
-priced line of the order, so it includes any non-inventory **expenses** and **packing-supply
-lines**, and the row says how many there are when there are some.
+priced line of the order, so it includes any non-inventory **expenses**, **packing-supply
+lines** and **postage stamps**, and the row says how many there are when there are some.
 
 Each lot's own bar answers the same question for that lot: its **lot total** is its price plus its
 share of the order's shipping — the pool that gets split across its copies when you close it. The

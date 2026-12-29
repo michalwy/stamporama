@@ -12,6 +12,8 @@ import {
   type FrankingSuggestion,
 } from "../franking-rules";
 import type { StampOutlook } from "../postage-stamp-use";
+import { costOfOldest, stampsCost, stampsCostBase, type StampsOnHand } from "../postage-stock";
+import { formatUnitCost } from "../supply-stock";
 import { invalidRequest } from "./errors";
 import { assertUnits, resolveNamedRow, type NamedRow } from "./shipping-reads";
 
@@ -20,6 +22,18 @@ interface StampRow {
   readonly mark: string | null;
   readonly value: string;
   readonly currency: string;
+}
+
+export interface AgentPostageBatch {
+  readonly purchaseId: string | null;
+  readonly purchaseNo: number | null;
+  readonly from: string | null;
+  readonly date: string;
+  readonly left: number;
+  readonly onLetters: number;
+  /** What one cost with its share of the shipping, in `costCurrency`; null without a purchase, and where the
+   *  purchase has no exchange rate. */
+  readonly unitCost: string | null;
 }
 
 /** A kind of postage stamp as `list_postage_stamps` lists it. */
@@ -37,6 +51,14 @@ export interface AgentPostageStamp {
   readonly abroad: boolean | null;
   readonly onHand: number;
   readonly worthOnHand: string;
+  /** What those on hand cost the collector, in `costCurrency`: those without a purchase at what they pay.
+   *  Null where a part of it has no exchange rate. */
+  readonly costOnHand: string | null;
+  readonly costCurrency: string;
+  /** Of those on hand, how many came without a purchase. */
+  readonly withoutPurchase: number;
+  /** Those left of each purchase, or added on a day without one, oldest first, as letters take them. */
+  readonly batches: readonly AgentPostageBatch[];
   /** How many went in the last twelve weeks, letters with nothing recorded estimated. */
   readonly usedIn12Weeks: number;
   /** How long those on hand last at that pace, one decimal; null for one that is not used. */
@@ -48,7 +70,21 @@ export interface AgentPostageStamp {
 
 export function agentPostageStamp(
   stamp: StampRow &
-    StampOutlook & { readonly abroad: boolean; readonly onHand: number; readonly service: { readonly label: string } | null }
+    StampOutlook & {
+      readonly abroad: boolean;
+      readonly onHand: number;
+      readonly service: { readonly label: string } | null;
+      readonly costOnHand: string | null;
+      readonly withoutPurchase: number;
+      readonly batches: readonly {
+        readonly purchase: { readonly id: string; readonly purchaseNo: number; readonly name: string | null } | null;
+        readonly on: string;
+        readonly left: number;
+        readonly onLetters: number;
+        readonly unitCostBase: number | null;
+      }[];
+    },
+  baseCurrency: string
 ): AgentPostageStamp {
   return {
     stampId: stamp.id,
@@ -60,6 +96,20 @@ export function agentPostageStamp(
     abroad: stamp.mark === null ? null : stamp.abroad,
     onHand: stamp.onHand,
     worthOnHand: fromCents(toCents(stamp.value) * stamp.onHand),
+    costOnHand: stamp.costOnHand,
+    costCurrency: baseCurrency,
+    withoutPurchase: stamp.withoutPurchase,
+    batches: stamp.batches
+      .filter((b) => b.left > 0)
+      .map((b) => ({
+        purchaseId: b.purchase?.id ?? null,
+        purchaseNo: b.purchase?.purchaseNo ?? null,
+        from: b.purchase?.name ?? null,
+        date: b.on,
+        left: b.left,
+        onLetters: b.onLetters,
+        unitCost: b.unitCostBase === null ? null : formatUnitCost(b.unitCostBase),
+      })),
     usedIn12Weeks: stamp.went,
     lastsWeeks: stamp.lastsWeeks === null ? null : Math.round(stamp.lastsWeeks * 10) / 10,
     runningLow: stamp.runningLow,
@@ -90,6 +140,12 @@ export interface AgentFranking {
   readonly currency: string | null;
   readonly due: string | null;
   readonly over: string | null;
+  /** What they cost the collector, in `costCurrency`: the figure the sale's net counts. Null where the sale's
+   *  postage is not these stamps'. */
+  readonly cost: string | null;
+  readonly costCurrency: string | null;
+  /** How many of them `cost` leaves out, having no exchange rate. */
+  readonly stampsWithoutCost: number;
 }
 
 export function agentFranking(
@@ -101,7 +157,9 @@ export function agentFranking(
     readonly currency: string | null;
     readonly due: string | null;
     readonly over: string | null;
-  } | null
+    readonly cost: { readonly base: string; readonly unratedStamps: number } | null;
+  } | null,
+  baseCurrency: string
 ): AgentFranking | null {
   if (!franking) return null;
   const known = franking.kind !== "unknown";
@@ -118,6 +176,9 @@ export function agentFranking(
     currency: franking.currency,
     due: franking.due,
     over: known ? franking.over : null,
+    cost: franking.cost?.base ?? null,
+    costCurrency: franking.cost && baseCurrency,
+    stampsWithoutCost: franking.cost?.unratedStamps ?? 0,
   };
 }
 
@@ -128,6 +189,9 @@ export interface AgentFrankingChoice {
   readonly count: number;
   readonly total: string;
   readonly over: string;
+  /** What they would cost the collector, in `costCurrency`, the oldest going first; null where not known. */
+  readonly cost: string | null;
+  readonly costCurrency: string;
 }
 
 export interface AgentFrankingSuggestion {
@@ -142,7 +206,8 @@ export interface AgentFrankingSuggestion {
 export function agentSuggestion(
   suggestion: FrankingSuggestion,
   dueCents: number,
-  stamps: readonly StampRow[]
+  stamps: readonly (StampRow & StampsOnHand)[],
+  baseCurrency: string
 ): AgentFrankingSuggestion {
   if (suggestion.kind === "short") {
     return {
@@ -152,6 +217,16 @@ export function agentSuggestion(
     };
   }
   const byId = new Map(stamps.map((s) => [s.id, s]));
+  const costOf = (c: FrankingChoice): string | null => {
+    const chosen = c.lines.flatMap(({ stampId, quantity }) => {
+      const stamp = byId.get(stampId);
+      return stamp ? [{ stamp, cost: costOfOldest(stamp, quantity) }] : [];
+    });
+    return stampsCostBase(
+      stampsCost(chosen.map((s) => s.cost)),
+      chosen.every((s) => s.stamp.currency === baseCurrency) ? 1 : null
+    );
+  };
   const choice = (c: FrankingChoice): AgentFrankingChoice => ({
     stamps: c.lines.flatMap(({ stampId, quantity }) => {
       const stamp = byId.get(stampId);
@@ -160,6 +235,8 @@ export function agentSuggestion(
     count: c.stamps,
     total: fromCents(c.totalCents),
     over: fromCents(c.overCents),
+    cost: costOf(c),
+    costCurrency: baseCurrency,
   });
   return { suggested: choice(suggestion.best), fewerStamps: suggestion.fewer && choice(suggestion.fewer), short: null };
 }
@@ -178,7 +255,8 @@ function entryOf(text: string, parameter: string): { stamp: string; quantity: nu
   return { stamp: match[1].trim(), quantity: Number(match[2]) };
 }
 
-const AMOUNT = /^\d+(\.\d{1,2})?$/;
+/** A printed value as it is typed. */
+export const AMOUNT = /^\d+(\.\d{1,2})?$/;
 
 /** Stamps to add: a number is a printed value, anything else what is on a stamp without one. */
 export function parseStampsToAdd(

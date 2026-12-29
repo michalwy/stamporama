@@ -79,6 +79,8 @@ model Purchase {
   // Packing supplies bought on this order, or brought in by this opening balance (#1897) — each a
   // batch in its supply's stock.
   supplyLines PurchaseSupplyLine[]
+  // Postage stamps for franking bought on this order, or brought in by this opening balance (#3753).
+  postageLines PurchasePostageLine[]
   // Retained card scans and the tiles cut from them (#566/#586, ADR-0033).
   scanSheets ScanSheet[]
   scanTiles  ScanTile[]
@@ -750,6 +752,29 @@ model PurchaseSupplyLine {
   @@index([purchaseId])
   @@index([supplyId])
   @@map("purchase_supply_line")
+}
+
+// Postage stamps for franking bought on a purchase order (#3753, ADR-0105): the fourth kind of line beside
+// lots, expenses and packing supplies. What was bought and for how much; the stock's side of it is its
+// batch. Its unit cost is (price + its share of the order's shipping) ÷ quantity, derived as a supply's is,
+// and on an opening balance `price` is the required opening value.
+//
+// `stampId` is null only where the release before this one deleted the kind: the app refuses to.
+model PurchasePostageLine {
+  id         String   @id @default(cuid())
+  purchaseId String
+  stampId    String?
+  quantity   Int
+  price      Decimal  @db.Decimal(10, 2)
+  createdAt  DateTime @default(now())
+
+  purchase Purchase           @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  stamp    PostageStamp?      @relation(fields: [stampId], references: [id], onDelete: SetNull)
+  batch    PostageStampBatch?
+
+  @@index([purchaseId])
+  @@index([stampId])
+  @@map("purchase_postage_line")
 }
 
 // Units of a sale's supply line taken from one batch (#1898, ADR-0068 §7). Each costs its batch's

@@ -67,6 +67,8 @@ export interface PostageStampWithUse extends PostageStampData, StampOutlook {}
 
 export interface PostageStampUse {
   stamps: PostageStampWithUse[];
+  /** What `costOnHand` and the batches' costs are in. */
+  baseCurrency: string;
   /** A stamp that lasts fewer weeks than this is running low. */
   warnWeeks: number;
   /** The letters of the last weeks by what was due, the most frequent first. */
@@ -86,7 +88,7 @@ export async function getPostageStampUse(
   const since = stampUseSince(now);
   const [stamps, collection, franked, unknown] = await Promise.all([
     listPostageStamps(ownerId, collectionId),
-    db.collection.findUniqueOrThrow({ where: { id: collectionId }, select: { postageStampWarnWeeks: true } }),
+    db.collection.findUniqueOrThrow({ where: { id: collectionId }, select: { postageStampWarnWeeks: true, baseCurrency: true } }),
     db.saleFranking.findMany({
       where: { kind: { in: ["stock", "past"] }, sale: { collectionId } },
       select: {
@@ -147,6 +149,7 @@ export async function getPostageStampUse(
   const warnWeeks = collection.postageStampWarnWeeks;
   return {
     stamps: stamps.map((s) => ({ ...s, ...stampOutlook(s.onHand, used.get(s.id) ?? 0, warnWeeks) })),
+    baseCurrency: collection.baseCurrency,
     warnWeeks,
     letters: [...amounts.values()]
       .sort((a, b) => b.count - a.count || b.dueCents - a.dueCents)

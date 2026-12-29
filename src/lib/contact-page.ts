@@ -283,11 +283,12 @@ export function orderSpend(
     lots: readonly { price: unknown }[];
     expenses: readonly { price: unknown }[];
     supplyLines: readonly { price: unknown }[];
+    postageLines: readonly { price: unknown }[];
   },
   costs: ReturnType<typeof purchaseCostsOf>,
   baseCurrency: string
 ) {
-  const linesTx = [...p.lots, ...p.expenses, ...p.supplyLines].reduce<number>(
+  const linesTx = [...p.lots, ...p.expenses, ...p.supplyLines, ...p.postageLines].reduce<number>(
     (sum, l) => (l.price == null ? sum : sum + Number(l.price)),
     0
   );
@@ -321,6 +322,7 @@ async function readPurchases(
       lots: { select: { id: true, price: true, status: true } },
       expenses: { select: { id: true, price: true } },
       supplyLines: { select: { id: true, price: true } },
+      postageLines: { select: { id: true, price: true } },
     },
   });
 

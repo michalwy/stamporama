@@ -32,6 +32,15 @@ export const buyingOperations: OperationList = {
   list_carriers: () => ({}),
   create_carrier: () => ({ name: TYPED }),
   update_carrier: ({ id }) => ({ carrierId: id("carrier"), name: TYPED }),
+  add_purchase_postage_line: ({ id }) => ({
+    purchaseId: id("purchase"),
+    stamp: id("postage_stamp"),
+    quantity: 10,
+    price: "45.00",
+    already_counted: true,
+  }),
+  update_purchase_postage_line: ({ id }) => ({ lineId: id("purchase_postage_line"), quantity: 21 }),
+  remove_purchase_postage_line: ({ id }) => ({ lineId: id("purchase_postage_line.second") }),
   add_carrier_service: ({ id }) => ({ carrierId: id("carrier"), name: TYPED, cost: "3.00", supplies: [`${id("packing_supply")}: 1`] }),
   update_carrier_service: ({ id }) => ({ serviceId: id("carrier_service"), name: TYPED, supplies: [`${id("packing_supply")}: 2`] }),
   update_carrier_services: ({ id }) => ({

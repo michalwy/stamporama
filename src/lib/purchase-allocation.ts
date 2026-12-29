@@ -5,8 +5,8 @@
 // The pipeline, all money in the purchase's transaction currency unless noted:
 //
 //   1. Shared cost (shipping) is distributed across ALL lines — inventory `PurchaseLot`s,
-//      non-inventory `PurchaseExpense`s and packing-supply `PurchaseSupplyLine`s (#1897) —
-//      proportionally to line price, so an expense or a box of envelopes absorbs its fair share
+//      non-inventory `PurchaseExpense`s, packing-supply `PurchaseSupplyLine`s (#1897) and
+//      postage stamps' `PurchasePostageLine`s (#3753) — proportionally to line price, so an expense or a box of envelopes absorbs its fair share
 //      and does not inflate the stamps.
 //   2. A lot's pool = its price + its share of the shared cost.
 //   3. The pool is converted to the base currency with the FX rate frozen at the purchase
@@ -25,7 +25,8 @@
 
 import type { DeliveryState } from "./delivery-state";
 
-/** A priced line of a purchase — a `PurchaseLot`, a `PurchaseExpense` or a `PurchaseSupplyLine`. */
+/** A priced line of a purchase — a `PurchaseLot`, a `PurchaseExpense`, a `PurchaseSupplyLine` or a
+ * `PurchasePostageLine`. */
 export interface PurchaseLine {
   id: string;
   /** Line price in the purchase's transaction currency (>= 0). */
@@ -43,6 +44,8 @@ export interface PurchaseCosts {
   /** Packing-supply lines (#1897): batches of envelopes and cards. They absorb shared cost, and
    *  their share is part of the batch's unit cost ({@link computeSupplyBatchCost}). */
   supplies: PurchaseLine[];
+  /** Postage stamps for franking (#3753), by the same rule. */
+  postage: PurchaseLine[];
   /** Base-currency rate frozen at the purchase date; null when base == transaction currency. */
   fxRateToBase: number | null;
 }
@@ -166,11 +169,11 @@ export function apportionMoney(total: number, weights: number[]): number[] {
 }
 
 /**
- * Distribute the shared cost across every line (lots + expenses + supplies) by price (ADR-0009
- * §3.1). Shares sum exactly to `shippingCost`. Line order is lots, then expenses, then supplies.
+ * Distribute the shared cost across every line (lots + expenses + supplies + postage stamps) by price
+ * (ADR-0009 §3.1). Shares sum exactly to `shippingCost`. Line order is as written here.
  */
 export function distributeSharedCost(costs: PurchaseCosts): LineShare[] {
-  const lines = [...costs.lots, ...costs.expenses, ...costs.supplies];
+  const lines = [...costs.lots, ...costs.expenses, ...costs.supplies, ...costs.postage];
   const shares = apportionMoney(costs.shippingCost, lines.map((l) => l.price));
   return lines.map((l, i) => ({ id: l.id, price: l.price, sharedCost: shares[i] }));
 }
@@ -181,7 +184,7 @@ function toBase(amountTx: number, fxRateToBase: number | null): number {
   return toCents(amountTx * fxRateToBase) / 100;
 }
 
-/** A packing-supply batch's cost (#1897, ADR-0068): its line price plus its share of the order's
+/** The cost of a batch of packing supplies (#1897, ADR-0068) or postage stamps (#3753, ADR-0105): its line price plus its share of the order's
  * shipping, in both currencies. */
 export interface SupplyBatchCost {
   /** Line price (transaction currency). */
@@ -196,7 +199,7 @@ export interface SupplyBatchCost {
 }
 
 /**
- * One supply line's cost: the same share of the shipping a lot or an expense would get at the same
+ * One supply or postage line's cost: the same share of the shipping a lot or an expense would get at the same
  * price (ADR-0009 §3.1), so a box of envelopes bought beside stamps does not make the stamps dearer.
  * Its unit cost is this ÷ the line's quantity, which `supply-stock.ts` keeps unrounded.
  * Throws if `lineId` is unknown.
@@ -318,7 +321,19 @@ export interface StoredPurchaseCosts {
   /** Required rather than optional (#1897): a reader that left the supply lines out would split the
    *  shipping differently from every other reader, and the compiler is what keeps them in step. */
   supplyLines: readonly { id: string; price: unknown }[];
+  /** Required for the same reason (#3753). */
+  postageLines: readonly { id: string; price: unknown }[];
 }
+
+/** The columns of {@link StoredPurchaseCosts}, for a Prisma `select`. */
+export const PURCHASE_COST_SELECT = {
+  shippingCost: true,
+  fxRateToBase: true,
+  lots: { select: { id: true, price: true } },
+  expenses: { select: { id: true, price: true } },
+  supplyLines: { select: { id: true, price: true } },
+  postageLines: { select: { id: true, price: true } },
+} as const;
 
 /** The engine's input off a stored purchase. A lot with no value weighs nothing in the shipping
  * split — and only an opening balance has one, which carries no shipping to split anyway (#1323). */
@@ -328,6 +343,7 @@ export function purchaseCostsOf(row: StoredPurchaseCosts): PurchaseCosts {
     lots: row.lots.map((l) => ({ id: l.id, price: l.price == null ? 0 : Number(l.price) })),
     expenses: row.expenses.map((e) => ({ id: e.id, price: Number(e.price) })),
     supplies: row.supplyLines.map((l) => ({ id: l.id, price: Number(l.price) })),
+    postage: row.postageLines.map((l) => ({ id: l.id, price: Number(l.price) })),
     fxRateToBase: row.fxRateToBase != null ? Number(row.fxRateToBase) : null,
   };
 }

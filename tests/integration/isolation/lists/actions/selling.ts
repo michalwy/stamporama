@@ -126,6 +126,17 @@ export const sellingActions: readonly ActionList[] = [
         { mark: TYPED, worth: { serviceId: id("carrier_service.unused") }, abroad: true },
       ],
       deletePostageStampAction: ids("collection", "postage_stamp.unused"),
+      addPurchasePostageLinesAction: ({ id }) => [
+        id("collection"),
+        id("purchase"),
+        [{ stampId: id("postage_stamp"), quantity: 10, price: 45, alreadyCounted: true }],
+      ],
+      updatePurchasePostageLineAction: ({ id }) => [
+        id("collection"),
+        id("purchase_postage_line"),
+        { stampId: id("postage_stamp"), quantity: 21, price: 84 },
+      ],
+      deletePurchasePostageLineAction: ids("collection", "purchase_postage_line.second"),
       recordFrankingAction: ({ id }) => [id("collection"), id("sale.second"), [{ stampId: id("postage_stamp"), quantity: 1 }], "5"],
       undoFrankingAction: ids("collection", "sale"),
       setPostageStampWarnWeeksAction: ({ id }) => [id("collection"), 6],

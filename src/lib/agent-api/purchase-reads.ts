@@ -23,6 +23,7 @@
 
 import { invalidRequest } from "./errors";
 import { compact } from "./collection-reads";
+import { postageStampLabel } from "../franking-rules";
 
 // ── Contacts ─────────────────────────────────────────────────────────────────
 
@@ -432,6 +433,20 @@ export interface AgentPurchaseSupplyLine {
   readonly unitCost: string;
 }
 
+/** Postage stamps for franking bought on the order (#3753) — a batch of their kind. */
+export interface AgentPurchasePostageLine {
+  readonly lineId: string;
+  /** Null where the kind is no longer there. */
+  readonly stampId: string | null;
+  readonly stamp: string | null;
+  readonly quantity: number;
+  /** For all of them, in the purchase's currency, before its share of the shipping. */
+  readonly price: string;
+  readonly unitCost: string;
+  readonly onLetters: number;
+  readonly left: number;
+}
+
 /** One purchase in full. */
 export interface AgentPurchase {
   readonly purchaseId: string;
@@ -457,6 +472,8 @@ export interface AgentPurchase {
   readonly expenses: readonly AgentPurchaseExpense[];
   /** Its packing-supply lines (#1910); written with `add_purchase_supply_line`. */
   readonly supplyLines: readonly AgentPurchaseSupplyLine[];
+  /** Its postage stamps (#3753); written with `add_purchase_postage_line`. */
+  readonly postageLines: readonly AgentPurchasePostageLine[];
   readonly path: string;
 }
 
@@ -491,6 +508,16 @@ export interface PurchaseDetailRow {
     quantity: number;
     price: string;
     unitCost: string;
+  }[];
+  /** The order's postage stamps (#3753); absent reads as none. */
+  readonly postageLines?: readonly {
+    id: string;
+    stamp: { id: string; mark: string | null; value: string; currency: string } | null;
+    quantity: number;
+    price: string;
+    unitCost: string;
+    onLetters: number;
+    left: number;
   }[];
   readonly auctionSale: { name: string } | null;
   readonly trade: unknown | null;
@@ -552,6 +579,16 @@ export function purchase(
       quantity: line.quantity,
       price: line.price,
       unitCost: line.unitCost,
+    })),
+    postageLines: (row.postageLines ?? []).map((line) => ({
+      lineId: line.id,
+      stampId: line.stamp?.id ?? null,
+      stamp: line.stamp && postageStampLabel(line.stamp),
+      quantity: line.quantity,
+      price: line.price,
+      unitCost: line.unitCost,
+      onLetters: line.onLetters,
+      left: line.left,
     })),
     path: extra.path,
   });
