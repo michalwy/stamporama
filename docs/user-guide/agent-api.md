@@ -578,7 +578,10 @@ On **franking letters**, it works with your [postage stamps](purchases.md#postag
 
 - **read which stamps you have**, how many, how fast they go and which are running low, and **suggest what to stick on** the letter of a sale, or for any
   amount you name. A **read only** token can do this much;
-- **add stamps you bought**, several values in one call, **correct a count**, and change what a stamp without a
+- **add stamps on a purchase**, with what you paid for them, as
+  [Add postage stamps](purchases.md#postage-stamps-on-a-purchase) does, *These are already counted* included, and
+  **change or remove** such a line, down to what your letters have used;
+- **add stamps without a purchase**, several values in one call, **correct a count**, and change what a stamp without a
   printed value is worth or whether it may go abroad;
 - **record the stamps stuck on a sale's letter**, as [**Stuck on**](sales.md#franking-the-letter) does: they leave the
   stock and their worth becomes the sale's postage. It can take that back too. Either way the sale waits for your
@@ -589,7 +592,8 @@ On **franking letters**, it works with your [postage stamps](purchases.md#postag
 - set **when a stamp counts as running low**, and **which of your carrier services take stamps**, as in Settings →
   Carriers.
 
-It cannot delete a stamp; it can set its count to 0. A sale it reads says which stamps are on its letter.
+It cannot delete a stamp; it can set its count to 0. A sale it reads says which stamps are on its letter,
+what they pay and what they cost you; a purchase it reads lists its postage stamps with what one cost.
 
 On **what a copy is**, it can say which stamp one of your copies is — or, when that cannot be told
 from the piece, which stamps it **might** be: *Mi 123aI or 123bI* when the type is clear and the

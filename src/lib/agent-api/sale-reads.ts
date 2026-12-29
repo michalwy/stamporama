@@ -476,7 +476,7 @@ export function saleRecord(
     commission: detail.commission,
     shippingCost: detail.shippingCost,
     shippingCurrency: detail.shippingCurrency,
-    stampsStuckOn: agentFranking(detail.franking ?? null),
+    stampsStuckOn: agentFranking(detail.franking ?? null, detail.baseCurrency),
     net: detail.netProceeds,
     cancelled: detail.cancelledAt
       ? {

@@ -21,13 +21,13 @@ describe("resolvePurchaseSpend", () => {
       currency: "PLN",
       baseCurrency: "EUR",
       fxRateToBase: 0.23,
-      lines: { lots: 3, expenses: 1, supplies: 0 },
+      lines: { lots: 3, expenses: 1, supplies: 0, postage: 0 },
     });
     assert.equal(spend.tx.currency, "PLN");
     assert.equal(spend.tx.price, "120.00");
     assert.equal(spend.tx.shipping, "14.50");
     assert.equal(spend.tx.total, "134.50");
-    assert.deepEqual(spend.lines, { lots: 3, expenses: 1, supplies: 0 });
+    assert.deepEqual(spend.lines, { lots: 3, expenses: 1, supplies: 0, postage: 0 });
     assert.equal(spend.scope, "order");
   });
 
@@ -159,21 +159,25 @@ describe("resolvePurchaseSpend", () => {
 
 describe("nonInventoryLinesNote", () => {
   it("says nothing when every line is a lot", () => {
-    assert.equal(nonInventoryLinesNote({ lots: 2, expenses: 0, supplies: 0 }), undefined);
+    assert.equal(nonInventoryLinesNote({ lots: 2, expenses: 0, supplies: 0, postage: 0 }), undefined);
   });
 
   it("names expenses and packing-supply lines, each counted", () => {
     assert.equal(
-      nonInventoryLinesNote({ lots: 1, expenses: 1, supplies: 0 }),
+      nonInventoryLinesNote({ lots: 1, expenses: 1, supplies: 0, postage: 0 }),
       "includes 1 non-inventory expense"
     );
     assert.equal(
-      nonInventoryLinesNote({ lots: 1, expenses: 0, supplies: 2 }),
+      nonInventoryLinesNote({ lots: 1, expenses: 0, supplies: 2, postage: 0 }),
       "includes 2 packing-supply lines"
     );
     assert.equal(
-      nonInventoryLinesNote({ lots: 0, expenses: 2, supplies: 1 }),
+      nonInventoryLinesNote({ lots: 0, expenses: 2, supplies: 1, postage: 0 }),
       "includes 2 non-inventory expenses and 1 packing-supply line"
+    );
+    assert.equal(
+      nonInventoryLinesNote({ lots: 0, expenses: 1, supplies: 1, postage: 2 }),
+      "includes 1 non-inventory expense, 1 packing-supply line and 2 postage-stamp lines"
     );
   });
 });

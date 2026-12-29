@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
 import {
   ConfirmDialog,
   DialogActions,
@@ -13,27 +14,33 @@ import {
 } from "@/app/dialog-shell";
 import { INPUT_STYLE } from "@/app/c/[collectionSlug]/shared/intake-condition-dialog";
 import { NumericInput } from "@/app/c/[collectionSlug]/shared/numeric-input";
+import { MarkFields, wholeNumber, worthOf, type MarkForm } from "@/app/c/[collectionSlug]/shared/postage-stamp-fields";
 import { PostageStampTile } from "@/app/c/[collectionSlug]/shared/postage-stamp-tile";
 import { RowActionsMenu } from "@/app/c/[collectionSlug]/shared/row-actions-menu";
 import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
+import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { Icon } from "@/app/icons";
 import type { CarrierData } from "@/lib/carriers";
 import { normalizeDecimalInput } from "@/lib/decimal-input";
 import { fromCents, postageStampLabel, toCents } from "@/lib/franking-rules";
 import { lastsText, STAMP_BUY_WEEKS, STAMP_USE_WEEKS, STAMP_WARN_WEEKS } from "@/lib/postage-stamp-use";
 import type { PostageStampAddition, PostageStampData, PostageStampWorth } from "@/lib/postage-stamps";
+import { intakeDocumentRef } from "@/lib/purchase-kind";
 import type { PastLetter, PostageStampUse } from "@/lib/sales/letters";
+import { formatUnitCost } from "@/lib/supply-stock";
 import { PastLettersDialog } from "./past-letters-dialog";
 import { CARD, CELL, HEAD, NUM, TABLE } from "./supplies-shared";
 
 // The *Postage stamps* tab (#3746): what letters are franked with, how many of each are on hand, and what
 // they are worth together. A sale's *Franking* card suggests from these and takes them when they are stuck
 // on; here they are added, counted and named. How fast each goes, and which to buy, is read from the letters
-// sent (#3747), those with no stamps recorded estimated; *Past letters* fills them in.
+// sent (#3747), those with no stamps recorded estimated; *Past letters* fills them in. Those bought are a
+// purchase's postage line (#3753): here is what each kind on hand cost, and the batches it is made of.
 
 type Dialog =
   | { kind: "add" }
   | { kind: "past" }
+  | { kind: "batches"; stamp: PostageStampData }
   | { kind: "count"; stamp: PostageStampData }
   | { kind: "edit"; stamp: PostageStampData }
   | { kind: "delete"; stamp: PostageStampData };
@@ -49,6 +56,19 @@ function totals(stamps: readonly PostageStampData[]): string {
   return [...byCurrency].map(([currency, cents]) => `${fromCents(cents)} ${currency}`).join(" + ");
 }
 
+/** What all of them cost in the base currency; null while a kind on hand has no cost to state. */
+function totalCost(stamps: readonly PostageStampData[]): string | null {
+  let cents = 0;
+  for (const s of stamps) {
+    if (s.onHand === 0) continue;
+    if (s.costOnHand === null) return null;
+    cents += toCents(s.costOnHand);
+  }
+  return fromCents(cents);
+}
+
+const NO_COST = "Part of them has no exchange rate into your currency, so what they cost cannot be added up";
+
 export function PostageStampsTab({
   collectionId,
   use,
@@ -63,6 +83,8 @@ export function PostageStampsTab({
   baseCurrency: string;
 }) {
   const { stamps, warnWeeks } = use;
+  const cost = totalCost(stamps);
+  const worth = fromCents(stamps.reduce((sum, s) => sum + s.onHand * toCents(s.value), 0));
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -96,7 +118,7 @@ export function PostageStampsTab({
       <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
         <span style={{ fontSize: "0.9375rem", color: "var(--color-text-secondary)", fontVariantNumeric: "tabular-nums" }}>
           {stamps.length > 0
-            ? `${stamps.reduce((sum, s) => sum + s.onHand, 0)} on hand, ${totals(stamps)}`
+            ? `${stamps.reduce((sum, s) => sum + s.onHand, 0)} on hand, ${totals(stamps)}${cost && cost !== worth ? `, which cost ${cost} ${baseCurrency}` : ""}`
             : "Enter the postage stamps you have, and each sale says which to stick on its letter."}
         </span>
         {stamps.length > 0 && (
@@ -142,6 +164,8 @@ export function PostageStampsTab({
                 <th style={{ ...HEAD, width: "1%" }}>Stamp</th>
                 <th style={HEAD}>Pays</th>
                 <th style={{ ...HEAD, ...NUM }}>On hand</th>
+                <th style={{ ...HEAD, ...NUM }}>Worth</th>
+                <th style={{ ...HEAD, ...NUM }}>Cost ({baseCurrency})</th>
                 <th style={{ ...HEAD, ...NUM }}>Used in {STAMP_USE_WEEKS} weeks</th>
                 <th style={{ ...HEAD, ...NUM }}>Lasts about</th>
                 <th style={{ ...HEAD, ...NUM }}>Buy to last {STAMP_BUY_WEEKS} weeks</th>
@@ -155,7 +179,7 @@ export function PostageStampsTab({
                     <PostageStampTile stamp={stamp} small />
                   </td>
                   <td style={CELL}>
-                    <span style={{ fontVariantNumeric: "tabular-nums", fontWeight: 600 }}>
+                    <span style={{ fontVariantNumeric: "tabular-nums", fontWeight: 600, whiteSpace: "nowrap" }}>
                       {stamp.value} {stamp.currency}
                     </span>
                     {stamp.mark !== null && (
@@ -172,6 +196,16 @@ export function PostageStampsTab({
                   </td>
                   <td style={{ ...CELL, ...NUM, fontWeight: 600, color: stamp.onHand === 0 ? "var(--color-text-muted)" : undefined }}>
                     {stamp.onHand}
+                  </td>
+                  <td style={{ ...CELL, ...NUM, color: stamp.onHand === 0 ? "var(--color-text-muted)" : undefined }}>
+                    {fromCents(stamp.onHand * toCents(stamp.value))}
+                  </td>
+                  <td style={{ ...CELL, ...NUM, color: stamp.onHand === 0 ? "var(--color-text-muted)" : undefined }}>
+                    {stamp.costOnHand ?? (
+                      <Tooltip content={NO_COST}>
+                        <span style={{ color: "var(--color-warning)" }}>?</span>
+                      </Tooltip>
+                    )}
                   </td>
                   <td style={{ ...CELL, ...NUM, color: stamp.went === 0 ? "var(--color-text-muted)" : undefined }}>
                     {stamp.went}
@@ -198,6 +232,14 @@ export function PostageStampsTab({
                     <RowActionsMenu
                       ariaLabel={`Actions for ${postageStampLabel(stamp)}`}
                       actions={[
+                        {
+                          key: "batches",
+                          label: "Where they came from",
+                          icon: "history",
+                          disabled: stamp.batches.length === 0,
+                          hint: stamp.batches.length === 0 ? "None of them was added with a date or a purchase" : undefined,
+                          onSelect: () => open({ kind: "batches", stamp }),
+                        },
                         { key: "count", label: "Correct count", icon: "check", onSelect: () => open({ kind: "count", stamp }) },
                         ...(stamp.mark === null
                           ? []
@@ -209,7 +251,7 @@ export function PostageStampsTab({
                           danger: true,
                           separatorBefore: true,
                           disabled: stamp.used,
-                          hint: stamp.used ? "It is on a letter, so it stays. Its count can be 0." : undefined,
+                          hint: stamp.used ? "It is on a letter or a purchase, so it stays. Its count can be 0." : undefined,
                           onSelect: () => open({ kind: "delete", stamp }),
                         },
                       ]}
@@ -254,6 +296,9 @@ export function PostageStampsTab({
             router.refresh();
           }}
         />
+      )}
+      {dialog?.kind === "batches" && (
+        <BatchesDialog stamp={dialog.stamp} baseCurrency={baseCurrency} onClose={close} />
       )}
       {dialog?.kind === "count" && (
         <CountDialog
@@ -304,108 +349,6 @@ interface FormProps {
   isPending: boolean;
   error: string | undefined;
   onClose: () => void;
-}
-
-/** A whole number as typed; null while it is none. */
-function wholeNumber(text: string): number | null {
-  const value = normalizeDecimalInput(text).trim();
-  return /^\d+$/.test(value) ? Number(value) : null;
-}
-
-// ── A stamp without a printed value ──────────────────────────────────────────
-
-interface MarkForm {
-  mark: string;
-  /** A service's id, or "" for an amount of its own. */
-  serviceId: string;
-  value: string;
-  currency: string;
-  abroad: boolean;
-}
-
-/** What it is worth as the form says it; null while the amount is missing. */
-function worthOf(form: MarkForm): PostageStampWorth | null {
-  if (form.serviceId) return { serviceId: form.serviceId };
-  const value = normalizeDecimalInput(form.value).trim();
-  return toCents(value) > 0 ? { value, currency: form.currency } : null;
-}
-
-function MarkFields({
-  form,
-  setForm,
-  carriers,
-  isPending,
-}: {
-  form: MarkForm;
-  setForm: (form: MarkForm) => void;
-  carriers: readonly CarrierData[];
-  isPending: boolean;
-}) {
-  const set = (patch: Partial<MarkForm>) => setForm({ ...form, ...patch });
-  return (
-    <>
-      <div>
-        <LabelWithError htmlFor="postage-stamp-mark">What is on the stamp</LabelWithError>
-        <TextInput
-          id="postage-stamp-mark"
-          value={form.mark}
-          onChange={(e) => set({ mark: e.target.value })}
-          placeholder="e.g. A, 1st, Priority"
-          maxLength={40}
-          autoFocus
-          disabled={isPending}
-          style={INPUT_STYLE}
-        />
-      </div>
-      <div style={{ display: "flex", gap: "1rem" }}>
-        <div style={{ flex: 2, minWidth: 0 }}>
-          <LabelWithError htmlFor="postage-stamp-worth">Worth</LabelWithError>
-          <select
-            id="postage-stamp-worth"
-            value={form.serviceId}
-            onChange={(e) => set({ serviceId: e.target.value })}
-            disabled={isPending}
-            style={{ ...INPUT_STYLE, cursor: "pointer" }}
-          >
-            <option value="">An amount</option>
-            {carriers
-              .filter((c) => c.services.length > 0)
-              .map((carrier) => (
-                <optgroup key={carrier.id} label={`As much as, ${carrier.name}`}>
-                  {carrier.services.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} ({s.cost} {s.currency})
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-          </select>
-        </div>
-        {!form.serviceId && (
-          <div style={{ flex: 1 }}>
-            <LabelWithError htmlFor="postage-stamp-value">Amount ({form.currency})</LabelWithError>
-            <NumericInput
-              kind="amount"
-              id="postage-stamp-value"
-              value={form.value}
-              onChange={(e) => set({ value: e.target.value })}
-              disabled={isPending}
-              style={INPUT_STYLE}
-            />
-          </div>
-        )}
-      </div>
-      <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.875rem" }}>
-        <input
-          type="checkbox"
-          checked={form.abroad}
-          onChange={(e) => set({ abroad: e.target.checked })}
-          disabled={isPending}
-        />
-        Also suggest it on letters abroad
-      </label>
-    </>
-  );
 }
 
 // ── Dialogs ──────────────────────────────────────────────────────────────────
@@ -535,6 +478,7 @@ function AddStampsDialog({
             </>
           )}
           <p style={NOTE}>
+            To record what you paid for them, add them on their purchase instead.{" "}
             {printed
               ? "A value you already have is added to what is on hand. Enter only stamps still valid for postage."
               : "One you already have is added to what is on hand, and keeps its worth. Enter only stamps still valid for postage."}
@@ -607,6 +551,89 @@ function ValueRowFields({
   );
 }
 
+/** The batches of one kind (#3753), the oldest first: the order in which letters take them. */
+function BatchesDialog({
+  stamp,
+  baseCurrency,
+  onClose,
+}: {
+  stamp: PostageStampData;
+  baseCurrency: string;
+  onClose: () => void;
+}) {
+  const { collectionSlug } = useParams<{ collectionSlug: string }>();
+  const atFace = `${stamp.value} ${stamp.currency}`;
+  return (
+    <DialogShell
+      title={`${postageStampLabel(stamp)}: where they came from`}
+      onClose={onClose}
+      maxWidth="44rem"
+      height="min(32rem, calc(100vh - 4rem))"
+    >
+      <DialogBody>
+        <p style={{ ...NOTE, marginBottom: "0.75rem" }}>
+          Letters take the oldest first. A stamp bought on a purchase costs what you paid for it, with its share of the
+          shipping. One without a purchase costs what it pays.
+        </p>
+        <table style={TABLE}>
+          <thead>
+            <tr>
+              <th style={HEAD}>Date</th>
+              <th style={HEAD}>From</th>
+              <th style={{ ...HEAD, ...NUM }}>On letters</th>
+              <th style={{ ...HEAD, ...NUM }}>Left</th>
+              <th style={{ ...HEAD, ...NUM }}>One cost</th>
+            </tr>
+          </thead>
+          <tbody>
+            {stamp.loose > 0 && (
+              <tr>
+                <td style={CELL}>Earlier</td>
+                <td style={CELL}>Without a purchase</td>
+                <td style={{ ...CELL, ...NUM, color: "var(--color-text-muted)" }}>—</td>
+                <td style={{ ...CELL, ...NUM, fontWeight: 600 }}>{stamp.loose}</td>
+                <td style={{ ...CELL, ...NUM }}>{atFace}</td>
+              </tr>
+            )}
+            {stamp.batches.map((batch) => (
+              <tr key={batch.id} style={{ color: batch.left === 0 ? "var(--color-text-muted)" : undefined }}>
+                <td style={{ ...CELL, whiteSpace: "nowrap" }}>{batch.on}</td>
+                <td style={CELL}>
+                  {batch.purchase ? (
+                    <Link href={`/c/${collectionSlug}/purchases/${batch.purchase.id}`}>
+                      {[intakeDocumentRef(batch.purchase), batch.purchase.name].filter(Boolean).join(", ")}
+                    </Link>
+                  ) : (
+                    "Without a purchase"
+                  )}
+                </td>
+                <td style={{ ...CELL, ...NUM }}>{batch.onLetters}</td>
+                <td style={{ ...CELL, ...NUM, fontWeight: batch.left > 0 ? 600 : undefined }}>{batch.left}</td>
+                <td style={{ ...CELL, ...NUM }}>
+                  {batch.purchase === null ? (
+                    atFace
+                  ) : batch.unitCostBase === null ? (
+                    <Tooltip content={`The purchase has no exchange rate into ${baseCurrency}`} align="end">
+                      <span style={{ color: "var(--color-warning)" }}>?</span>
+                    </Tooltip>
+                  ) : (
+                    `${formatUnitCost(batch.unitCostBase)} ${baseCurrency}`
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </DialogBody>
+      <div style={{ display: "flex", justifyContent: "flex-end", padding: "0.875rem 1.5rem", borderTop: "1px solid var(--color-border)" }}>
+        <DialogSecondaryButton type="button" onClick={onClose}>
+          Close
+        </DialogSecondaryButton>
+      </div>
+    </DialogShell>
+  );
+}
+
 function CountDialog({
   stamp,
   isPending,
@@ -638,6 +665,10 @@ function CountDialog({
             disabled={isPending}
             style={INPUT_STYLE}
           />
+          <p style={{ ...NOTE, marginTop: "0.75rem" }}>
+            More than before are stamps without a purchase. If there are fewer, those without a purchase go first, then
+            the oldest bought. No sale is charged for them.
+          </p>
         </DialogBody>
         <DialogActions
           actionLabel={isPending ? "Saving…" : "Save"}

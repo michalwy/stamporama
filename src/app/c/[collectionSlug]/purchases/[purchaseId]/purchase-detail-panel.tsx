@@ -145,6 +145,9 @@ import { PurchasePhoneCard } from "./purchase-phone-card";
 import { PurchasePhotosCard } from "./purchase-photos-card";
 import type { NotedStamp } from "@/lib/phone-purchase-rules";
 import { PurchaseSuppliesCard } from "./purchase-supplies-card";
+import { PurchasePostageCard } from "./purchase-postage-card";
+import type { CarrierData } from "@/lib/carriers";
+import type { PostageStampData } from "@/lib/postage-stamps";
 import type { PackingSupplyData } from "@/lib/packing-supplies";
 import { ScansCard } from "@/app/c/[collectionSlug]/scans/scans-card";
 import {
@@ -381,6 +384,9 @@ interface PurchaseDetailPanelProps {
   certificateStatuses: CertificateStatusData[];
   /** The collection's packing supplies (#1897) — what a supply line can name. */
   packingSupplies: PackingSupplyData[];
+  /** The postage stamps the collector has (#3753) — what a postage line can name. */
+  postageStamps: PostageStampData[];
+  carriers: CarrierData[];
   /** The stamps the phone noted as bought when it started this purchase (#2006); empty otherwise. */
   notedStamps: NotedStamp[];
   /** The purchase's photos (#2011), in the order they were added. */
@@ -399,6 +405,8 @@ export function PurchaseDetailPanel({
   conditions,
   certificateStatuses,
   packingSupplies,
+  postageStamps,
+  carriers,
   notedStamps,
   photoIds,
 }: PurchaseDetailPanelProps) {
@@ -426,7 +434,7 @@ export function PurchaseDetailPanel({
   // The order header's own edit (#752) — supplier, platform, date, currency, status and shipping,
   // through the Purchases list's own dialog. Everything below the header has its own controls.
   const [editingHeader, setEditingHeader] = useState(false);
-  // The order's other lines (#1907): an Expenses or Packing supplies card is drawn only once it has
+  // The order's other lines (#1907): an Expenses, Packing supplies or Postage stamps card is drawn only once it has
   // one, so adding the first is the header's `⋮`, and the dialog it opens is held here.
   const [addingExpense, setAddingExpense] = useState(false);
   // The Note card's editor (#2378): the card is drawn only once there is a note, so writing the first
@@ -435,6 +443,7 @@ export function PurchaseDetailPanel({
   // The Photos card's file input, which the header's `⋮ → Add photos` opens (#2011).
   const photoInput = useRef<HTMLInputElement>(null);
   const [addingSupplies, setAddingSupplies] = useState(false);
+  const [addingPostage, setAddingPostage] = useState(false);
   // *Move copies to…* (#2123): every copy of the order to a lot of another document.
   const [movingCopies, setMovingCopies] = useState(false);
   // The header's Delete (#2126): the list's confirmation, and the list again once it is done.
@@ -999,6 +1008,17 @@ export function PurchaseDetailPanel({
           },
         ]
       : []),
+    // Offered to a collector who has none yet too: a new kind is made in the dialog (#3753).
+    {
+      key: "add-postage",
+      label: "Add postage stamps",
+      icon: "add" as const,
+      disabled: isPending,
+      onSelect: () => {
+        setError(undefined);
+        setAddingPostage(true);
+      },
+    },
     // Moving the whole order's copies to another document (#2123) — offered once there is a copy to
     // move. A closed lot holding copies is not hidden here: the dialog names it, to be reopened.
     ...(hasCopies
@@ -1507,6 +1527,25 @@ export function PurchaseDetailPanel({
         supplies={packingSupplies}
         adding={addingSupplies}
         onAddingChange={setAddingSupplies}
+        isPending={isPending}
+        error={error}
+        run={run}
+        clearError={() => setError(undefined)}
+      />
+
+      {/* Postage stamps for franking letters (#3753), each line a batch of its kind. On an opening balance
+          too, and drawn only once it has a line, as the packing supplies are. */}
+      <PurchasePostageCard
+        collectionId={collectionId}
+        purchaseId={purchase.id}
+        currency={purchase.currency}
+        openingBalance={openingBalance}
+        lines={purchase.postageLines}
+        stamps={postageStamps}
+        carriers={carriers}
+        baseCurrency={purchase.spend.baseCurrency}
+        adding={addingPostage}
+        onAddingChange={setAddingPostage}
         isPending={isPending}
         error={error}
         run={run}

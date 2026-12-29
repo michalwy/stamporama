@@ -33,6 +33,8 @@ import { normalizePurchaseNote } from "./purchase-note";
 import type { PhonePurchaseInput } from "./phone-purchase-rules";
 import { logError } from "./platform/server-log";
 import { NotFoundError } from "./platform/not-found";
+import type { FrankingStamp } from "./franking-rules";
+import { takePurchasePostageOutTx } from "./purchase-postage";
 
 // Server-side domain logic for purchase records (ADR-0009, #120). A `Purchase` is one
 // acquisition event: an optional supplier (`Contact`), a date, a single transaction
@@ -111,6 +113,23 @@ export interface PurchaseSupplyLineData {
   shippingShare: string;
   /** One unit's cost — (price + share) ÷ quantity — transaction currency, to 4 dp. */
   unitCost: string;
+}
+
+/** Postage stamps for franking bought on an order (#3753) — one batch in their kind's stock. */
+export interface PurchasePostageLineData {
+  id: string;
+  /** The kind; null for one that is no longer there. */
+  stamp: FrankingStamp | null;
+  quantity: number;
+  /** For all of them, transaction currency (2 dp); the opening value on an opening balance. */
+  price: string;
+  shippingShare: string;
+  /** What one cost, with its share of the shipping, transaction currency, to 4 dp. */
+  unitCost: string;
+  /** Of them, on letters. */
+  onLetters: number;
+  /** Of them, on hand. */
+  left: number;
 }
 
 /** Full purchase, with its lines, for the edit dialog. */
@@ -350,6 +369,7 @@ export async function listPurchasesPaginated(
       lots: { select: { price: true, _count: { select: { items: true } } } },
       expenses: { select: { price: true } },
       supplyLines: { select: { price: true } },
+      postageLines: { select: { price: true } },
       _count: {
         select: {
           scanTiles: { where: OPEN_TILE_WHERE },
@@ -363,10 +383,10 @@ export async function listPurchasesPaginated(
   const page = hasMore ? rows.slice(0, pageSize) : rows;
 
   const items: PurchaseListItem[] = page.map((row) => {
-    // A purchase's packing supplies were paid for and count in its total (#1897); an opening
+    // A purchase's packing supplies (#1897) and postage stamps (#3753) were paid for and count in its total; an opening
     // balance's total stays the opening value of its lots, which its own screen leads with.
-    const supplyLines = isOpeningBalance(row) ? [] : row.supplyLines;
-    const valued = [...row.lots, ...row.expenses, ...supplyLines].flatMap((l) =>
+    const stockLines = isOpeningBalance(row) ? [] : [...row.supplyLines, ...row.postageLines];
+    const valued = [...row.lots, ...row.expenses, ...stockLines].flatMap((l) =>
       l.price == null ? [] : [l.price]
     );
     const linesTotal = valued.reduce((sum, price) => sum.add(price), new Prisma.Decimal(0));
@@ -1015,7 +1035,8 @@ async function returnOverCopies(
 }
 
 /** Delete a purchase and its lines (cascade). Blocked by the DB if any lot still has
- * `Item`s attached (`onDelete: Restrict`); surfaced as a friendly error. */
+ * `Item`s attached (`onDelete: Restrict`); surfaced as a friendly error. Refused too once a letter has
+ * postage stamps bought on it (#3753); otherwise they leave the stock with it. */
 export async function deletePurchase(
   ownerId: string,
   collectionId: string,
@@ -1043,6 +1064,7 @@ export async function deletePurchase(
   });
   try {
     await collectionDb(collectionId).$transaction(async (tx) => {
+      await takePurchasePostageOutTx(tx, collectionId, purchaseId);
       await tx.purchase.delete({ where: { id: purchaseId } });
       await settleSupplies(
         tx,

@@ -13,11 +13,19 @@ import {
   type PostageStampAddition,
   type PostageStampWorth,
 } from "@/lib/postage-stamps";
+import {
+  addPurchasePostageLines,
+  deletePurchasePostageLine,
+  updatePurchasePostageLine,
+  type PostageKindChoice,
+  type PurchasePostageLineInput,
+} from "@/lib/purchase-postage";
 import { recordFranking, recordPastFranking, undoFranking } from "@/lib/sales/franking";
 import { setPostageStampWarnWeeks } from "@/lib/sales/letters";
 
 // Server actions for the postage stamps letters are franked with (#3746): what is on hand, and what is
-// stuck on a sale's letter. Thin wrappers over `postage-stamps.ts` and `sales/franking.ts`.
+// stuck on a sale's letter, and those bought on a purchase (#3753). Thin wrappers over `postage-stamps.ts`,
+// `purchase-postage.ts` and `sales/franking.ts`.
 
 export type PostageStampActionState = { status: "success" } | { status: "error"; message: string };
 
@@ -70,6 +78,33 @@ export async function deletePostageStampAction(
 ): Promise<PostageStampActionState> {
   const session = await getSession();
   return answer(() => deletePostageStamp(session.user.id, collectionId, stampId), "Failed to delete the stamp.");
+}
+
+/** Postage stamps bought on a purchase, several kinds at once (#3753). */
+export async function addPurchasePostageLinesAction(
+  collectionId: string,
+  purchaseId: string,
+  lines: PurchasePostageLineInput[]
+): Promise<PostageStampActionState> {
+  const session = await getSession();
+  return answer(() => addPurchasePostageLines(session.user.id, collectionId, purchaseId, lines), "Failed to add the stamps.");
+}
+
+export async function updatePurchasePostageLineAction(
+  collectionId: string,
+  lineId: string,
+  input: PostageKindChoice & { quantity: number; price: number }
+): Promise<PostageStampActionState> {
+  const session = await getSession();
+  return answer(() => updatePurchasePostageLine(session.user.id, collectionId, lineId, input), "Failed to save the line.");
+}
+
+export async function deletePurchasePostageLineAction(
+  collectionId: string,
+  lineId: string
+): Promise<PostageStampActionState> {
+  const session = await getSession();
+  return answer(() => deletePurchasePostageLine(session.user.id, collectionId, lineId), "Failed to delete the line.");
 }
 
 /** *Stuck on*: the stamps leave the stock, and the sale's postage is what they are worth. */

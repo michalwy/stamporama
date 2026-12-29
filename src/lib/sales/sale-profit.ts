@@ -14,6 +14,7 @@ import { dateRangeBounds, type DateRange } from "../profit-and-loss-rules";
 import { valuateItemsByIds } from "../item-valuation";
 import { attributeLineToPurchase } from "../purchase-return";
 import { SALE_SUPPLY_COST_SELECT } from "../sale-supplies";
+import { FRANKING_COST_SELECT } from "../sale-franking";
 import { SALE_CANCELLED } from "../sale-status";
 import {
   SALE_PROFIT_COPY_SELECT,
@@ -36,6 +37,7 @@ const SALE_AMOUNTS_SELECT = {
   shippingCurrency: true,
   shippingFxRateToBase: true,
   supplyLines: SALE_SUPPLY_COST_SELECT,
+  franking: { select: FRANKING_COST_SELECT },
 } as const;
 
 // ── Realized proceeds, per copy ───────────────────────────────────────────────

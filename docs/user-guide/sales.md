@@ -751,8 +751,9 @@ numbered after the ones already there.
 
 ### Franking the letter
 
-If you frank letters with postage stamps, enter the ones you have once under **Selling → Packing supplies →
-[Postage stamps](purchases.md#postage-stamps)**, and say in [Settings → Carriers](collections.md#carriers) which
+If you frank letters with postage stamps, enter the ones you have under **Selling → Packing supplies →
+[Postage stamps](purchases.md#postage-stamps)** or [on the purchase](purchases.md#postage-stamps-on-a-purchase) you
+bought them on, and say in [Settings → Carriers](collections.md#carriers) which
 services take stamps. A sale then has a **Franking** card, under its packing supplies and at the end of
 [Packing mode](#packing-mode), that says what to stick on.
 
@@ -765,8 +766,13 @@ services take stamps. A sale then has a **Franking** card, under its packing sup
   missing. **Fill the rest for me** completes what you began. Too little cannot be recorded.
 
 Press **Stuck on** when the stamps are on the envelope. They leave your stock, and **what they are worth together
-becomes the sale's postage**, an overpayment included, so *− Postage* says what the letter really cost you. **Undo**
-puts the stamps back in stock and the postage back to what it was, unless you typed another one since.
+becomes the sale's postage**, an overpayment included. **Undo** puts the stamps back in stock and the postage back to
+what it was, unless you typed another one since.
+
+**What the letter cost you** is what you paid for its stamps. Two stamps of 5.00 bought at 4.00 each pay 10.00 and
+cost 8.00: the sale's net and profit count the 8.00, and the card and *− Postage* say so. The oldest stamps go first,
+and stamps without a purchase cost what they pay. If you type another postage afterwards, that one counts. A stamp
+whose purchase has no exchange rate leaves the net marked **incomplete**, as a packing supply does.
 
 A letter you sent before you entered your stamps is better filled in under
 [Past letters](purchases.md#postage-stamps): **Stuck on** would take its stamps from the ones you have now.

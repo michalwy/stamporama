@@ -298,7 +298,7 @@ function Franked({
   onUndo,
 }: {
   franking: NonNullable<SaleDetail["franking"]>;
-  sale: Pick<SaleDetail, "shippingCost" | "shippingCurrency">;
+  sale: Pick<SaleDetail, "shippingCost" | "shippingCurrency" | "baseCurrency">;
   isPending: boolean;
   onUndo: () => void;
 }) {
@@ -321,6 +321,14 @@ function Franked({
               {stampsText(franking.stamps)} {afterwards ? "filled in afterwards" : "stuck on"}
               {over > 0 && `, ${fromCents(over)} over`}
             </span>
+            {franking.cost?.differs && (
+              <Tooltip content="What you paid for them on their purchase. The sale's profit counts this, not the value printed on them">
+                <span style={CHIP}>
+                  cost {franking.cost.base} {sale.baseCurrency}
+                  {franking.cost.unratedStamps > 0 && <span style={{ color: "var(--color-warning)" }}> + ?</span>}
+                </span>
+              </Tooltip>
+            )}
           </>
         )}
         <span style={{ flex: 1 }} />

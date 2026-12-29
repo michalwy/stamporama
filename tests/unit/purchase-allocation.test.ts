@@ -45,6 +45,7 @@ describe("distributeSharedCost", () => {
       ],
       expenses: [{ id: "exp-1", price: 10 }],
       supplies: [],
+      postage: [],
       fxRateToBase: null,
     };
     const shares = distributeSharedCost(costs);
@@ -70,6 +71,7 @@ describe("distributeSharedCost", () => {
       ],
       expenses: [],
       supplies: [],
+      postage: [],
       fxRateToBase: null,
     };
     const shares = distributeSharedCost(costs);
@@ -87,6 +89,7 @@ describe("distributeSharedCost", () => {
       lots: [{ id: "a", price: 5 }],
       expenses: [],
       supplies: [],
+      postage: [],
       fxRateToBase: null,
     });
     assert.equal(shares[0].sharedCost, 0);
@@ -105,6 +108,7 @@ describe("computeLotPool", () => {
       ],
       expenses: [{ id: "exp-1", price: 10 }],
       supplies: [],
+      postage: [],
       fxRateToBase: null,
     };
     const pool = computeLotPool(costs, "lot-a");
@@ -121,6 +125,7 @@ describe("computeLotPool", () => {
       lots: [{ id: "lot-a", price: 100 }],
       expenses: [],
       supplies: [],
+      postage: [],
       fxRateToBase: 0.85, // e.g. USD purchase, EUR base
     };
     const pool = computeLotPool(costs, "lot-a");
@@ -131,7 +136,7 @@ describe("computeLotPool", () => {
   it("throws for an unknown lot", () => {
     assert.throws(() =>
       computeLotPool(
-        { shippingCost: 0, lots: [], expenses: [], supplies: [], fxRateToBase: null },
+        { shippingCost: 0, lots: [], expenses: [], supplies: [], postage: [], fxRateToBase: null },
         "nope"
       )
     );
@@ -179,6 +184,7 @@ describe("closeLot — multi-lot order (scenario 3)", () => {
       ],
       expenses: [],
       supplies: [],
+      postage: [],
       fxRateToBase: null,
     };
     const a = closeLot(costs, "lot-a", [item("a1", 2), item("a2", 1)]);
@@ -422,7 +428,7 @@ describe("lotPoolBase — the pool an open lot is estimated from", () => {
       { id: "l2", price: null },
     ],
     expenses: [{ id: "e1", price: "10.00" }],
-    supplyLines: [],
+    supplyLines: [], postageLines: [],
   });
 
   it("reads stored money, a valueless lot weighing nothing in the shipping split", () => {
@@ -435,6 +441,7 @@ describe("lotPoolBase — the pool an open lot is estimated from", () => {
       ],
       expenses: [{ id: "e1", price: 10 }],
       supplies: [],
+      postage: [],
     });
   });
 
@@ -463,7 +470,7 @@ describe("estimateLotCopies", () => {
     fxRateToBase: null,
     lots: [{ id: "L", price: 100 }],
     expenses: [],
-    supplyLines: [],
+    supplyLines: [], postageLines: [],
   };
 
   it("splits the lot's pool by catalogue weight over the whole lot", () => {
@@ -501,6 +508,7 @@ describe("computeSupplyBatchCost", () => {
     lots: [{ id: "lot", price: 60 }],
     expenses: [{ id: "exp", price: 20 }],
     supplies: [{ id: "env", price: 20 }],
+    postage: [],
     fxRateToBase: 4,
   };
 
@@ -514,6 +522,12 @@ describe("computeSupplyBatchCost", () => {
         ["env", 2],
       ]
     );
+  });
+
+  it("gives a postage line its share too (#3753)", () => {
+    const withPostage = { ...costs, postage: [{ id: "post", price: 100 }] };
+    assert.equal(computeSupplyBatchCost(withPostage, "post", true).costTx, 105);
+    assert.equal(computeSupplyBatchCost(withPostage, "env", true).costTx, 21);
   });
 
   it("does not make the stamps dearer: the lot's pool leaves the supply line's share out", () => {
@@ -540,8 +554,10 @@ describe("computeSupplyBatchCost", () => {
       lots: [],
       expenses: [],
       supplyLines: [{ id: "s1", price: "12.50" }],
+      postageLines: [{ id: "p1", price: "80.00" }],
     });
     assert.deepEqual(stored.supplies, [{ id: "s1", price: 12.5 }]);
+    assert.deepEqual(stored.postage, [{ id: "p1", price: 80 }]);
     assert.equal(computeSupplyBatchCost(stored, "s1", true).costBase, 12.5);
   });
 

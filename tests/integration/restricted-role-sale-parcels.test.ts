@@ -14,6 +14,7 @@ runsAsTheRestrictedRole("sale parcels", [
   "packing-look-alikes.test.ts",
   "past-letters.test.ts",
   "postage-stamps.test.ts",
+  "purchase-postage.test.ts",
   "sale-buyer-message.test.ts",
   "sale-copies-packed.test.ts",
   "sale-free-extras.test.ts",

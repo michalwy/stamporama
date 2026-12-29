@@ -433,6 +433,10 @@ describe("the purchase operations (#1390)", () => {
         ["PATCH", `/purchase-expenses/${expenseId}`, { price: "1.00" }],
         ["DELETE", `/purchase-expenses/${expenseId}`, undefined],
         ["POST", `/purchases/${purchaseId}/supply-lines`, { supply: "C6 envelope", quantity: 1, price: "1.00" }],
+        // Postage stamps (#3753), driven in `purchase-postage.test.ts`.
+        ["POST", `/purchases/${purchaseId}/postage-lines`, { stamp: "5.00", quantity: 1, price: "4.00" }],
+        ["PATCH", "/purchase-postage-lines/no-such-line", { quantity: 1 }],
+        ["DELETE", "/purchase-postage-lines/no-such-line", undefined],
         // A lot's copies (#2551) — `agent-api-lot-copies.test.ts` drives them; the scope is checked
         // before the copy is looked up, so any id answers here.
         ["POST", `/purchase-lots/${lotId}/copies`, { stamp: "st 1", condition: "MNH" }],
@@ -601,16 +605,19 @@ describe("the purchase operations (#1390)", () => {
         "DELETE /purchase-expenses/{expenseId} remove_purchase_expense",
         "DELETE /purchase-lot-copies/{copyId} remove_purchase_lot_copy",
         "DELETE /purchase-lots/{lotId} remove_purchase_lot",
+        "DELETE /purchase-postage-lines/{lineId} remove_purchase_postage_line",
         "GET /purchases list_purchases",
         "GET /purchases/{purchaseId} get_purchase",
         "PATCH /purchase-expenses/{expenseId} update_purchase_expense",
         "PATCH /purchase-lot-copies/{copyId} update_purchase_lot_copy",
         "PATCH /purchase-lots/{lotId} update_purchase_lot",
+        "PATCH /purchase-postage-lines/{lineId} update_purchase_postage_line",
         "PATCH /purchases/{purchaseId} update_purchase",
         "POST /purchase-lots/{lotId}/copies add_purchase_lot_copies",
         "POST /purchases create_purchase",
         "POST /purchases/{purchaseId}/expenses add_purchase_expense",
         "POST /purchases/{purchaseId}/lots add_purchase_lot",
+        "POST /purchases/{purchaseId}/postage-lines add_purchase_postage_line",
         "POST /purchases/{purchaseId}/supply-lines add_purchase_supply_line",
         "POST /sellers create_seller",
       ]);

@@ -55,6 +55,7 @@ export const SALE_SUPPLY_COST_SELECT = {
                 lots: { select: { id: true, price: true } },
                 expenses: { select: { id: true, price: true } },
                 supplyLines: { select: { id: true, price: true } },
+                postageLines: { select: { id: true, price: true } },
               },
             },
           },
@@ -79,6 +80,7 @@ export interface SaleSupplyCostRow {
         lots: readonly { id: string; price: unknown }[];
         expenses: readonly { id: string; price: unknown }[];
         supplyLines: readonly { id: string; price: unknown }[];
+        postageLines: readonly { id: string; price: unknown }[];
       };
     };
   }[];

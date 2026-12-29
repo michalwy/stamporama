@@ -279,6 +279,8 @@ export const MODULES: readonly ModuleDefinition[] = [
       "envelope-*",
       "franking-*",
       "postage-stamp*",
+      "postage-stock",
+      "postage-batches",
       "tracking-rules",
       "service-supplies",
       "free-extra-*",

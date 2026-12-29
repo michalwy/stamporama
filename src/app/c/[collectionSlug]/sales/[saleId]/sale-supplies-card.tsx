@@ -44,6 +44,8 @@ interface SaleSuppliesCardProps {
   supplies: SaleSuppliesData;
   /** The postage in the base currency, or null when none is recorded or it has no rate. */
   postageBase: string | null;
+  /** Why the postage leaves some stamps' cost out (#3753), or null. */
+  postageUncosted: string | null;
   myShippingBase: string;
   baseCurrency: string;
   /** The collection's supply dictionary — what a line can name — with what is on hand (#2229). */
@@ -66,6 +68,7 @@ export function SaleSuppliesCard({
   saleId,
   supplies,
   postageBase,
+  postageUncosted,
   myShippingBase,
   baseCurrency,
   dictionary,
@@ -115,6 +118,11 @@ export function SaleSuppliesCard({
             <strong style={{ color: "var(--color-text-primary)" }}>
               {myShippingBase} {baseCurrency}
             </strong>
+            {postageUncosted && (
+              <Tooltip content={`Incomplete: ${postageUncosted}`}>
+                <span style={{ marginLeft: "0.5rem", color: "var(--color-warning)" }}>postage incomplete</span>
+              </Tooltip>
+            )}
             {supplies.incomplete && (
               <Tooltip content={`Incomplete: ${uncosted} — they cost nothing here until a purchase of the supply covers them`}>
                 <span style={{ marginLeft: "0.5rem", color: "var(--color-warning)" }}>incomplete</span>

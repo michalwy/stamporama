@@ -53,10 +53,12 @@ export interface SpendLines {
   lots: number;
   expenses: number;
   supplies: number;
+  /** Postage stamps for franking (#3753). */
+  postage: number;
 }
 
 /**
- * What the order's *Price* row says about the lines in it that are not stamps (#852, #1897), or
+ * What the order's *Price* row says about the lines in it that are not lots (#852, #1897, #3753), or
  * undefined when every line is a lot.
  */
 export function nonInventoryLinesNote(lines: SpendLines): string | undefined {
@@ -67,8 +69,13 @@ export function nonInventoryLinesNote(lines: SpendLines): string | undefined {
     lines.supplies > 0
       ? `${lines.supplies} packing-supply line${lines.supplies === 1 ? "" : "s"}`
       : null,
+    lines.postage > 0
+      ? `${lines.postage} postage-stamp line${lines.postage === 1 ? "" : "s"}`
+      : null,
   ].filter((p): p is string => p != null);
-  return parts.length > 0 ? `includes ${parts.join(" and ")}` : undefined;
+  if (parts.length === 0) return undefined;
+  const last = parts.pop();
+  return `includes ${parts.length > 0 ? `${parts.join(", ")} and ` : ""}${last}`;
 }
 
 /** What one scope cost, in both currencies (#852). */
@@ -106,7 +113,7 @@ export interface PurchaseSpend {
   shippingShareOf: string | null;
   /**
    * How many priced lines are behind `price` on an **order**: inventory lots, non-inventory
-   * expenses (ADR-0009 §1) and packing-supply lines (#1897), which are counted apart because
+   * expenses (ADR-0009 §1), packing-supply lines (#1897) and postage stamps' (#3753), counted apart because
    * neither an expense nor a box of envelopes is a stamp. Null on a lot, whose price is one line.
    */
   lines: SpendLines | null;

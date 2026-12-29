@@ -1411,11 +1411,15 @@ describe("the agent API's operation modules (#1910)", () => {
  * **The franking writes the agent may make** (#3746), all in `operations/franking.ts`: what is on hand, and
  * the stamps on a sale's letter through the writers that mark the sale *to review*. The screen's own two
  * leave no mark, so no operation reaches them, and deleting a kind of stamp stays in the app (#1910).
+ * Stamps bought on a purchase are written with the order's other lines (#3753).
  */
 const FRANKING_WRITES = new Map<string, string>([
   ["addPostageStamps", "src/lib/postage-stamps.ts"],
   ["setPostageStampCount", "src/lib/postage-stamps.ts"],
   ["updatePostageStamp", "src/lib/postage-stamps.ts"],
+  ["addPurchasePostageLines", "src/lib/purchase-postage.ts"],
+  ["updatePurchasePostageLine", "src/lib/purchase-postage.ts"],
+  ["deletePurchasePostageLine", "src/lib/purchase-postage.ts"],
   ["recordFrankingThroughApi", "src/lib/sales/franking.ts"],
   ["undoFrankingThroughApi", "src/lib/sales/franking.ts"],
   // Past letters and the warning (#3747).
@@ -1431,12 +1435,13 @@ const FRANKING_CLOSED = new Map<string, string>([
 ]);
 
 describe("the agent API's operation modules (#3746)", () => {
-  it("write postage stamps only in operations/franking.ts, and only as allowed", () => {
+  it("write postage stamps only in operations/franking.ts and on a purchase, and only as allowed", () => {
     const breaches: string[] = [];
     for (const file of operationModules()) {
       const relative = path.relative(AGENT_API, file);
       for (const { name, from } of importedBindings(file)) {
-        if (FRANKING_CLOSED.has(name) || (FRANKING_WRITES.has(name) && relative !== "operations/franking.ts")) {
+        const allowed = FRANKING_WRITES.get(name) === "src/lib/purchase-postage.ts" ? "operations/purchases.ts" : "operations/franking.ts";
+        if (FRANKING_CLOSED.has(name) || (FRANKING_WRITES.has(name) && relative !== allowed)) {
           breaches.push(`${path.relative(ROOT, file)} imports \`${name}\` from "${from}"`);
         }
       }

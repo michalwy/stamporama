@@ -81,7 +81,14 @@ import {
   saleFrankingOf,
   SALE_FRANKING_SELECT,
   takeFrankingOffTx,
-  type SaleFrankingData,
+  FRANKING_COST_SELECT,
+  frankingStampsCost,
+  frankingTotal,
+  postageIsStamps,
+  useUpFrankingTx,
+  type CostedFranking,
+  type FrankingCost,
+  type FrankingCostRow,
 } from "../sale-franking";
 import { suppliesCostIncomplete, type SuppliesCost } from "../supply-stock";
 import {
@@ -2260,27 +2267,70 @@ function shippingToBase(
   return Number(shippingCost) * Number(shippingFxRateToBase);
 }
 
-/** My shipping (#1898): the postage in the base currency (`shippingToBase`) plus what the packing
+/** A sale's postage as the base figures charge it (#3753). */
+export interface PostageCost {
+  base: number;
+  /** What of it is in another currency has no rate into the base one. */
+  rateMissing: boolean;
+  /** What the stamps on the letter cost, while the postage is theirs; null otherwise. */
+  stamps: FrankingCost | null;
+}
+
+/**
+ * What the postage costs: the amount recorded, unless it is what the stamps on the letter are worth
+ * (`postageIsStamps`). Then those bought on a purchase cost what was paid for them, and the others face
+ * value, which is all of them on every letter franked before purchases were recorded. A postage typed since
+ * is the cost as typed.
+ */
+export function postageCost(
+  sale: {
+    shippingCost: { toString(): string } | null;
+    shippingCurrency: string | null;
+    shippingFxRateToBase: Prisma.Decimal | null;
+    franking: FrankingCostRow | null;
+  },
+  baseCurrency: string
+): PostageCost {
+  const { shippingCurrency, shippingFxRateToBase, franking } = sale;
+  const shippingCost = sale.shippingCost === null ? null : new Prisma.Decimal(sale.shippingCost.toString());
+  const toBase = (cost: Prisma.Decimal | null) => shippingToBase(cost, shippingCurrency, shippingFxRateToBase, baseCurrency);
+  const noRate = shippingCurrency !== null && shippingCurrency !== baseCurrency && shippingFxRateToBase === null;
+  const face = { base: toBase(shippingCost), rateMissing: shippingCost !== null && noRate };
+  if (
+    franking?.kind !== "stock" ||
+    !postageIsStamps({ shippingCost, shippingCurrency }, { total: frankingTotal(franking.lines), currency: franking.currency })
+  ) {
+    return { ...face, stamps: null };
+  }
+  const cost = frankingStampsCost(franking, baseCurrency);
+  const charged =
+    cost.boughtStamps === 0
+      ? face
+      : {
+          base: cost.boughtBaseCents / 100 + toBase(new Prisma.Decimal(cost.faceCents).div(100)),
+          rateMissing: cost.faceCents > 0 && noRate,
+        };
+  return {
+    ...charged,
+    stamps: {
+      base: charged.base.toFixed(2),
+      unratedStamps: cost.unratedStamps,
+      differs: cost.unratedStamps > 0 || charged.base.toFixed(2) !== face.base.toFixed(2),
+    },
+  };
+}
+
+/** My shipping (#1898): what the postage costs ({@link postageCost}) plus what the packing
  * supplies the parcel used cost (`saleSuppliesCostOf`). A sale with no supply lines — every sale
  * recorded before them — is its postage alone, which is the amount it always had. Units without a
  * cost (short of stock, or from a batch with no rate) add nothing, and `supplies` says how many. */
 export function myShipping(
-  sale: {
-    shippingCost: Prisma.Decimal | null;
-    shippingCurrency: string | null;
-    shippingFxRateToBase: Prisma.Decimal | null;
-    supplyLines: readonly SaleSupplyCostRow[];
-  },
+  sale: Parameters<typeof postageCost>[0] & { supplyLines: readonly SaleSupplyCostRow[] },
   baseCurrency: string
-): { postageBase: number; supplies: SuppliesCost; totalBase: number } {
-  const postageBase = shippingToBase(
-    sale.shippingCost,
-    sale.shippingCurrency,
-    sale.shippingFxRateToBase,
-    baseCurrency
-  );
+): { postage: PostageCost; supplies: SuppliesCost; totalBase: number } {
+  const postage = postageCost(sale, baseCurrency);
   const supplies = saleSuppliesCostOf(sale.supplyLines, baseCurrency);
-  return { postageBase, supplies, totalBase: postageBase + supplies.costBase };
+  return { postage, supplies, totalBase: postage.base + supplies.costBase };
 }
 
 interface SaleAmountsRow {
@@ -2295,6 +2345,7 @@ interface SaleAmountsRow {
   shippingCurrency: string | null;
   shippingFxRateToBase: Prisma.Decimal | null;
   supplyLines: SaleSupplyCostRow[];
+  franking: FrankingCostRow | null;
   lines: { id: string; price: Prisma.Decimal }[];
 }
 
@@ -2332,14 +2383,15 @@ export function resolveSaleNets(sale: SaleAmountsRow, baseCurrency: string) {
     totalBelowGross,
     buyer,
     shippingBase,
-    postageBase: shipping.postageBase,
+    postage: shipping.postage,
     supplies: shipping.supplies,
     shared,
     netOf: (lineId: string): SaleLineNet | undefined => netById.get(lineId),
     netBaseOf: (line: { id: string; price: Prisma.Decimal }): number =>
       netById.get(line.id)?.netBase ?? Number(line.price),
     /** No base figure exists for this sale (#168) — see `saleRateMissing`. */
-    rateMissing: saleRateMissing({ ...sale, baseCurrency }),
+    // Stamps bought for the base currency need no rate for the value printed on them (#3753).
+    rateMissing: saleRateMissing({ ...sale, shippingCost: shipping.postage.rateMissing ? sale.shippingCost : null, baseCurrency }),
   };
 }
 
@@ -2616,7 +2668,9 @@ export interface SaleDetail {
   /** Currency the shipping cost was paid in; defaults to the sale currency for new entries. Null
    * when no shipping is recorded. */
   shippingCurrency: string | null;
-  /** The shipping cost converted to the base currency (#206), or null when none is recorded. */
+  /** What the shipping cost in the base currency (#206), or null when none is recorded. Where stamps on
+   * the letter were bought on a purchase, what was paid for them (#3753), not the face value that
+   * {@link shippingCost} is. */
   shippingBase: string | null;
   /** True when shipping is in a foreign currency but no FX rate to base is known — the cost can't
    * be converted, so it is excluded from the base net until a rate exists. */
@@ -2626,7 +2680,7 @@ export interface SaleDetail {
   supplies: SaleSuppliesData;
   /** The postage stamps on its letter (#3746), or null where none are recorded — which says nothing of
    * how it was paid. The collector's own: no printout, share link or message reads it. */
-  franking: SaleFrankingData | null;
+  franking: CostedFranking | null;
   /** My shipping in the base currency (#1898): the postage ({@link shippingBase}, nothing when it
    * has no rate) plus {@link supplies}' cost. What the net subtracts. */
   myShippingBase: string;
@@ -2792,7 +2846,7 @@ export async function getSaleDetail(
           supply: { select: { name: true } },
         },
       },
-      franking: { select: SALE_FRANKING_SELECT },
+      franking: { select: { ...SALE_FRANKING_SELECT, ...FRANKING_COST_SELECT } },
       trackingCode: true,
       ...PARCEL_IN_FORCE_SELECT,
       commission: true,
@@ -2901,12 +2955,6 @@ export async function getSaleDetail(
   const resolved = resolveSaleNets(sale, baseCurrency);
   const { gross, shippingBase, shared, totalBelowGross } = resolved;
   const effHandling = resolved.handling;
-  const shippingRateMissing =
-    sale.shippingCost != null &&
-    sale.shippingCurrency != null &&
-    sale.shippingCurrency !== baseCurrency &&
-    sale.shippingFxRateToBase == null;
-
   const [profit] = await profitOfSales(
     collectionId,
     [
@@ -3044,8 +3092,8 @@ export async function getSaleDetail(
     sentAsDiffers,
     shippingCost: money(sale.shippingCost),
     shippingCurrency: sale.shippingCurrency,
-    shippingBase: sale.shippingCost == null ? null : resolved.postageBase.toFixed(2),
-    shippingRateMissing,
+    shippingBase: sale.shippingCost == null ? null : resolved.postage.base.toFixed(2),
+    shippingRateMissing: resolved.postage.rateMissing,
     supplies: {
       lines: sale.supplyLines.map((line) => {
         const cost = saleSupplyLineCostOf(line, baseCurrency);
@@ -3064,7 +3112,7 @@ export async function getSaleDetail(
       unratedUnits: resolved.supplies.unratedUnits,
       incomplete: suppliesCostIncomplete(resolved.supplies),
     },
-    franking: saleFrankingOf(sale.franking),
+    franking: sale.franking && { ...saleFrankingOf(sale.franking)!, cost: resolved.postage.stamps },
     myShippingBase: shippingBase.toFixed(2),
     trackingCode: sale.trackingCode,
     carrierId: carrier?.id ?? null,
@@ -3200,7 +3248,7 @@ export async function deleteSale(
   const attachments = await saleAttachmentRefs(collectionId, { saleId });
 
   await collectionDb(collectionId).$transaction(async (tx) => {
-    if (returnStamps) await takeFrankingOffTx(tx, saleId);
+    await (returnStamps ? takeFrankingOffTx(tx, saleId) : useUpFrankingTx(tx, saleId));
     await tx.sale.delete({ where: { id: saleId, collectionId } });
     // The packing supplies it used go back to stock — to the batches they came from — and cover
     // any other sale still short of them (#1898).
