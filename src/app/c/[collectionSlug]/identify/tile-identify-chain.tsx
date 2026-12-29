@@ -8,6 +8,7 @@ import {
   CandidateStampsPicker,
   pickedSetLabel,
 } from "@/app/c/[collectionSlug]/inventory/candidate-stamps-picker";
+import { invalidateWithoutActionItems } from "@/app/c/[collectionSlug]/action-items-refresh";
 import type { CollectionAreaData } from "@/lib/areas";
 import type { CertificateStatusData } from "@/lib/certificate-statuses";
 import type { StampConditionData } from "@/lib/conditions";
@@ -531,6 +532,7 @@ function identifiedScope(
     itemIds,
     stampIds: [...new Set(stampIds.filter((id): id is string => !!id))],
     orderChanged: true,
+    whenSettled: true,
   };
 }
 
@@ -609,7 +611,7 @@ export function TileIdentifyChainDialogs({
   // A pair recorded with the copy (#1937) is on Replacements at once, whenever that screen was last read.
   const queryClient = useQueryClient();
   const replacementsChanged = () =>
-    void queryClient.invalidateQueries({ queryKey: replacementKeys(collectionId).all });
+    void invalidateWithoutActionItems(queryClient, { queryKey: replacementKeys(collectionId).all });
   /** Whether the stamp editor (#750) is open over the condition step. Over it rather than instead of
    * it, so the answers already given there — a condition read off the piece, a location — are still
    * there when the stamps are settled. */

@@ -13,6 +13,7 @@ import {
   useTransition,
   type FormEvent,
 } from "react";
+import { flushSync } from "react-dom";
 import Link from "next/link";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
@@ -98,9 +99,15 @@ import {
 import {
   copyRowPatch,
   copyRowUndo,
+  lotCopiesKeys,
   type CopyRowChanges,
   type IntakeWriteScope,
 } from "./lot-copies-keys";
+import { useSettledRefresh } from "./use-settled-refresh";
+import { ACTION_ITEMS_KEY } from "@/app/c/[collectionSlug]/action-items-bell";
+import { invalidateWithoutActionItems } from "@/app/c/[collectionSlug]/action-items-refresh";
+import { stampKeys } from "@/app/c/[collectionSlug]/stamps/use-stamps-query";
+import { issueKeys } from "@/app/c/[collectionSlug]/issues/use-issues-query";
 import type { PurchaseActionState } from "@/app/actions/purchases";
 import { InfiniteScrollSentinel } from "@/app/c/[collectionSlug]/shared/infinite-scroll-sentinel";
 import { InventoryItemRow } from "@/app/c/[collectionSlug]/inventory/inventory-item-row";
@@ -124,6 +131,7 @@ import {
 } from "@/lib/purchase-status";
 import { InventoryItemFormDialog } from "@/app/c/[collectionSlug]/inventory/inventory-item-form-dialog";
 import {
+  inventoryKeys,
   useCollectionLocations,
   useInvalidateInventory,
 } from "@/app/c/[collectionSlug]/inventory/use-inventory-query";
@@ -723,7 +731,7 @@ export function PurchaseDetailPanel({
   }
 
 
-  const { invalidateScans } = useInvalidateScans();
+  const { invalidateScans, invalidateScansQuietly } = useInvalidateScans();
   const { invalidateStampsAndIssues } = useInvalidateStampsAndIssues();
   /** The picker → condition chain a scan tile is identified through (#567/#584/#595). The screen
    * keeps the runner and the error slot; the chain keeps where it is and what it is carrying. */
@@ -749,6 +757,66 @@ export function PurchaseDetailPanel({
     await invalidateLotCopiesAfter(collectionId, lotIds);
   }
 
+  /** The caches that say what is held of a stamp, marked out of date where nothing on screen reads them
+   *  (#3758): the next tile's window then reads them fresh when it opens, and nothing is read now. */
+  function markCopiesStale() {
+    for (const queryKey of [
+      lotCopiesKeys.all(collectionId),
+      inventoryKeys.all(collectionId),
+      stampKeys.all(collectionId),
+      issueKeys.all(collectionId),
+      sortQueueKeyPrefix(collectionId),
+    ]) {
+      void invalidateWithoutActionItems(queryClient, { queryKey, type: "inactive", refetchType: "none" });
+    }
+  }
+
+  /** What a written copy can have moved outside the order's own page. */
+  function refreshCopies(copies: IntakeWriteScope | "all") {
+    // Copies stream in via paginated client queries (#172), so a server refresh alone
+    // won't reflect copy/lot mutations — invalidate the lot-copies pages and summaries too.
+    if (copies === "all") void invalidateLotCopies(collectionId);
+    else void refreshTouchedLots(copies);
+    invalidatePurchaseList(collectionId);
+    // …and everything the **catalogue** side says about the stamps these copies point at: the
+    // copies-held badge and goal mark on every picker row (#348/#3128), the holdings line in
+    // the intake step itself (#562), and the stamp's own thumbnail, which a copy's first front
+    // photo may have just become (#149's auto-seed, reached from the tile path too).
+    //
+    // Cheap to be generous with: these queries are inactive while this screen is up, so
+    // invalidating them only marks them stale and the refetch happens when the picker is next
+    // opened. What it buys is that the picker cannot open on the state of the collection as it
+    // was before the last copy was taken in — which is exactly what it did.
+    invalidateInventory(collectionId);
+    // The Stamps list and the Issues tree for the same reason, and because the stamp edit
+    // reached from a purchase row is one of the writes that comes through here (#918).
+    void invalidateStampsAndIssues(collectionId);
+    // Sort mode's queue (#3370): a copy or its stamp edited from Sort mode shows there at once.
+    // Not read at all while Sort mode is closed.
+    void queryClient.invalidateQueries({ queryKey: sortQueueKeyPrefix(collectionId) });
+  }
+
+  /** The tile window's outcomes and the chain's writes, read again on the page behind them once the
+   *  collector has stopped going from tile to tile (#3758). */
+  const [tileWindowOpen, setTileWindowOpen] = useState(false);
+  const refreshWhenSettled = useSettledRefresh(
+    tileWindowOpen || tileChain.tileStep !== "none",
+    ({ copies }) => {
+      router.refresh();
+      // The notification centre follows the order's own summaries, which are on screen (#367); an
+      // outcome that touched no copy reads none of them, so it is asked by name.
+      if (copies) refreshCopies(copies);
+      else void queryClient.invalidateQueries({ queryKey: [ACTION_ITEMS_KEY, collectionId] });
+    },
+    // Left before that: everything is marked, and which lots were touched is not asked. The
+    // notification centre is asked by name, since caches already marked send no event to follow.
+    ({ copies }) => {
+      router.refresh();
+      if (copies) refreshCopies("all");
+      void queryClient.invalidateQueries({ queryKey: [ACTION_ITEMS_KEY, collectionId] });
+    }
+  );
+
   function run(
     fn: () => Promise<{
       status: string;
@@ -765,31 +833,19 @@ export function PurchaseDetailPanel({
         // A write that says what it touched re-reads that (#1409); one that does not is about the
         // whole order, and re-reads all of it.
         const scope = result.refresh;
+        if (scope?.whenSettled) {
+          // The window is closed before anything is marked, or it would read itself again on its way
+          // out — and be ahead of the next one in the line of server actions (#3758).
+          flushSync(() => onDone?.(result));
+          markCopiesStale();
+          refreshWhenSettled({ copies: scope });
+          return;
+        }
         // The server render carries the lots' own lines — status, price, copy count — and the
         // issue headings; a write that moved none of them leaves it, and every lot card with it,
         // alone.
         if (!scope || scope.orderChanged) router.refresh();
-        // Copies stream in via paginated client queries (#172), so a server refresh alone
-        // won't reflect copy/lot mutations — invalidate the lot-copies pages and summaries too.
-        if (scope) void refreshTouchedLots(scope);
-        else invalidateLotCopies(collectionId);
-        invalidatePurchaseList(collectionId);
-        // …and everything the **catalogue** side says about the stamps these copies point at: the
-        // copies-held badge and goal mark on every picker row (#348/#3128), the holdings line in
-        // the intake step itself (#562), and the stamp's own thumbnail, which a copy's first front
-        // photo may have just become (#149's auto-seed, reached from the tile path too).
-        //
-        // Cheap to be generous with: these queries are inactive while this screen is up, so
-        // invalidating them only marks them stale and the refetch happens when the picker is next
-        // opened. What it buys is that the picker cannot open on the state of the collection as it
-        // was before the last copy was taken in — which is exactly what it did.
-        invalidateInventory(collectionId);
-        // The Stamps list and the Issues tree for the same reason, and because the stamp edit
-        // reached from a purchase row is one of the writes that comes through here (#918).
-        void invalidateStampsAndIssues(collectionId);
-        // Sort mode's queue (#3370): a copy or its stamp edited from Sort mode shows there at once.
-        // Not read at all while Sort mode is closed.
-        void queryClient.invalidateQueries({ queryKey: sortQueueKeyPrefix(collectionId) });
+        refreshCopies(scope ?? "all");
         onDone?.(result);
       } else if (result.status === "error") {
         setError(result.message);
@@ -1581,6 +1637,11 @@ export function PurchaseDetailPanel({
         onIdentifyIssueRun={tileChain.onIdentifyIssueRun}
         onRepeatIdentification={tileChain.onRepeatIdentification}
         onChanged={() => router.refresh()}
+        onTileOutcome={(touchedCopy) => {
+          if (touchedCopy) markCopiesStale();
+          refreshWhenSettled({ copies: touchedCopy ? "all" : null });
+        }}
+        onTileWindow={setTileWindowOpen}
         stickyTop={pinnedHeaderHeight}
       />
 
@@ -2045,7 +2106,7 @@ export function PurchaseDetailPanel({
             .filter((l) => l.status === "open"),
         }}
         run={run}
-        onIdentified={() => void invalidateScans(collectionId)}
+        onIdentified={() => void invalidateScansQuietly(collectionId)}
       />
 
       {/* The Purchases list's own header dialog (#120), opened over this order (#752). It edits the

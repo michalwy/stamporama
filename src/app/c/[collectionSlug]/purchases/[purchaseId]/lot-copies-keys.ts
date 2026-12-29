@@ -56,6 +56,9 @@ export interface IntakeWriteScope extends IntakeWriteTouched {
   /** The written copy's row was set in place (#2262), so no list of copies is read again — see
    *  `staleAfterCopyEdit`. */
   rowPatched?: boolean;
+  /** The write came from a window the next one follows at once (#3758): the window is closed first, and
+   *  the page behind it is read again when the collector has stopped — `settled-refresh.ts`. */
+  whenSettled?: boolean;
 }
 
 /** The segments a lot's own reads are never keyed under — everything else in that place is a lot. */
