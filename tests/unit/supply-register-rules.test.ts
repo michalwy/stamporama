@@ -102,6 +102,58 @@ describe("supplyMovements", () => {
   });
 });
 
+describe("postage stamps bought (#3756)", () => {
+  const purchase = { id: "p3", purchaseNo: 150, kind: "purchase", name: "Poczta", purchasedAt: "2026-03-01" };
+  const line = { purchase, recordedAt: "2026-03-01T12:00:00.000Z", quantity: 20 };
+  const withStamps = supplyMovements(
+    [envelopes, cards],
+    [
+      { ...line, id: "l1", stamp: { id: "five", label: "5.00 PLN" }, unitCostBase: "4.4000", costBase: "88.00" },
+      { ...line, id: "l2", stamp: null, unitCostBase: null, costBase: null },
+    ]
+  );
+  const none = { supplyIds: [], kinds: [] };
+
+  it("stand among the supplies as movements in, by date", () => {
+    assert.equal(withStamps.length, all.length + 2);
+    assert.deepEqual(withStamps.slice(0, 4).map((m) => m.key), ["own:o2", "postage:l2", "postage:l1", "bought:b2"]);
+    assert.deepEqual(withStamps.find((m) => m.key === "postage:l1"), {
+      key: "postage:l1",
+      id: "l1",
+      recordedAt: line.recordedAt,
+      kind: "postage",
+      supplyId: "five",
+      supplyName: "Postage stamp 5.00 PLN",
+      date: "2026-03-01",
+      units: 20,
+      unitCostBase: "4.4000",
+      costBase: 88,
+      shortUnits: 0,
+      unratedUnits: 0,
+      document: { kind: "purchase", id: "p3", purchaseNo: 150, purchaseKind: "purchase", name: "Poczta" },
+    });
+  });
+
+  it("say when the kind is gone and when there is no rate", () => {
+    const m = withStamps.find((x) => x.key === "postage:l2")!;
+    assert.deepEqual([m.supplyName, m.costBase, m.unratedUnits], ["Deleted postage stamp", 0, 20]);
+  });
+
+  it("are found by their type, their kind and their purchase, and are not under Bought", () => {
+    const keys = (f: Parameters<typeof filterSupplyMovements>[1]) => filterSupplyMovements(withStamps, f).map((m) => m.key);
+    assert.deepEqual(keys({ ...none, kinds: ["postage"] }), ["postage:l2", "postage:l1"]);
+    assert.deepEqual(keys({ ...none, supplyIds: ["five"] }), ["postage:l1"]);
+    assert.deepEqual(keys({ ...none, text: "poczta" }), ["postage:l2", "postage:l1"]);
+    assert.deepEqual(keys({ ...none, kinds: ["bought"] }), ["bought:b2", "bought:b1"]);
+  });
+
+  it("count in the totals of what is shown and of their month", () => {
+    const march = supplyMovementsByMonth(withStamps).find((m) => m.key === "2026-03")!;
+    assert.equal(march.totals.unitsIn, 44);
+    assert.deepEqual(march.totals.costIn, { costBase: 88, shortUnits: 0, unratedUnits: 24 });
+  });
+});
+
 describe("filterSupplyMovements", () => {
   const keys = (f: Parameters<typeof filterSupplyMovements>[1]) => filterSupplyMovements(all, f).map((m) => m.key);
   const none = { supplyIds: [], kinds: [] };

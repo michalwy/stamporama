@@ -20,6 +20,7 @@ import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { INPUT_STYLE } from "@/app/c/[collectionSlug]/shared/intake-condition-dialog";
 import type { CarrierData } from "@/lib/carriers";
 import type { SuppliesStock, SupplyStockData } from "@/lib/packing-supplies";
+import type { PostagePurchase } from "@/lib/postage-stamps";
 import type { PastLetter, PostageStampUse } from "@/lib/sales/letters";
 import { PostageStampsTab } from "./postage-stamps-tab";
 import { CARD, CELL, HEAD, NUM, TABLE, type OwnUse } from "./supplies-shared";
@@ -30,8 +31,8 @@ import { useSuppliesView } from "./use-supplies-view";
 
 // The Packing supplies screen (#1897, ADR-0068). It opens on a **summary** — one row per supply with
 // what is on hand and its value at FIFO cost (#2195) — whose row opens that supply's batches and uses
-// in a dialog, and its **register** tab lists every movement, in and out, for all supplies (#2196).
-// The third tab is what letters are franked with (#3746), which has no batches and no register.
+// in a dialog. The second tab is what letters are franked with (#3746), and the **register** lists every
+// movement, in and out, for all supplies (#2196), with the postage stamps bought (#3756).
 // Uses without a sale (#1900) are recorded here with *Use…*, and corrected from either tab's ⋮.
 
 type Dialog =
@@ -41,9 +42,9 @@ type Dialog =
   | { kind: "delete"; use: OwnUse; supplyName: string };
 
 const TABS: { key: SuppliesTab; label: string }[] = [
-  { key: "summary", label: "Stock" },
-  { key: "register", label: "Register" },
+  { key: "summary", label: "Packing supplies" },
   { key: "stamps", label: "Postage stamps" },
+  { key: "register", label: "Register" },
 ];
 
 interface SuppliesPanelProps {
@@ -52,6 +53,8 @@ interface SuppliesPanelProps {
   stock: SuppliesStock;
   /** What letters are franked with (#3746), and the carriers whose rates such a stamp can follow. */
   postageStamps: PostageStampUse;
+  /** The purchases of them, for the register (#3756). */
+  postagePurchases: PostagePurchase[];
   /** Letters sent before their stamps were recorded (#3747). */
   pastLetters: PastLetter[];
   carriers: CarrierData[];
@@ -59,7 +62,7 @@ interface SuppliesPanelProps {
   today: string;
 }
 
-export function SuppliesPanel({ collectionId, collectionSlug, stock, postageStamps, pastLetters, carriers, today }: SuppliesPanelProps) {
+export function SuppliesPanel({ collectionId, collectionSlug, stock, postageStamps, postagePurchases, pastLetters, carriers, today }: SuppliesPanelProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [dialog, setDialog] = useState<Dialog>({ kind: "none" });
@@ -67,7 +70,11 @@ export function SuppliesPanel({ collectionId, collectionSlug, stock, postageStam
   const [detailId, setDetailId] = useState<string | null>(null);
   const [error, setError] = useState<string | undefined>();
   const base = `/c/${collectionSlug}`;
-  const knownSupplies = useMemo(() => new Set(stock.supplies.map((s) => s.id)), [stock]);
+  // The register is narrowed to a supply or to a kind of postage stamp by one filter.
+  const knownSupplies = useMemo(
+    () => new Set([...stock.supplies, ...postageStamps.stamps].map((s) => s.id)),
+    [stock, postageStamps]
+  );
   const { tab, setTab, view, setView, clearRegister } = useSuppliesView(collectionId, `${base}/supplies`, knownSupplies);
   // The register's *Clear filters* lets go of the applied preset as well (#2534).
   const detachPreset = useDetachListPreset(collectionId, SUPPLIES_VIEW.list);
@@ -158,7 +165,7 @@ export function SuppliesPanel({ collectionId, collectionSlug, stock, postageStam
           );
         })}
       </div>
-      {/* The presets hold the first two tabs' filters (#2487), so the control is the screen's, not a tab's. */}
+      {/* The presets hold the filters of the other two tabs (#2487), so the control is the screen's, not a tab's. */}
       {tab !== "stamps" && <ListPresetsControl collectionId={collectionId} spec={SUPPLIES_VIEW} />}
       </div>
       {tab === "stamps" ? (
@@ -169,7 +176,7 @@ export function SuppliesPanel({ collectionId, collectionSlug, stock, postageStam
           carriers={carriers}
           baseCurrency={stock.baseCurrency}
         />
-      ) : stock.supplies.length === 0 ? (
+      ) : tab === "summary" && stock.supplies.length === 0 ? (
         <p style={{ color: "var(--color-text-muted)" }}>No packing supplies yet.</p>
       ) : tab === "summary" ? (
         <SupplySummary
@@ -185,6 +192,7 @@ export function SuppliesPanel({ collectionId, collectionSlug, stock, postageStam
       ) : (
         <SupplyRegister
           stock={stock}
+          postagePurchases={postagePurchases}
           base={base}
           view={view}
           setView={setView}

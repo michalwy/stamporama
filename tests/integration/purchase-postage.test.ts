@@ -5,6 +5,7 @@ import { getPurchaseDetail } from "../../src/lib/lots";
 import {
   addPostageStamps,
   deletePostageStamp,
+  listPostagePurchases,
   listPostageStamps,
   PostageStampError,
   setPostageStampCount,
@@ -309,6 +310,33 @@ describe("postage stamps bought on a purchase (#3753)", () => {
     const { lines } = await bought([line("5.00", 10, 40)]);
     await deletePurchasePostageLine(userId, collectionId, lines[0]);
     assert.equal((await counts()).onHand, 4);
+  });
+
+  it("is listed for the register as it was bought, whatever is left (#3756)", async () => {
+    const order = await bought([line("5.00", 20, 80), line("1.00", 10, 20)], "2026-01-10", { shippingCost: 10 });
+    const foreign = await bought([line("2.00", 5, 3)], "2026-01-20");
+    await prisma.purchase.update({ where: { id: foreign.id }, data: { currency: "XTS", fxRateToBase: null } });
+    await letter(2);
+    await setPostageStampCount(userId, collectionId, (await stampOf()).id, 3);
+    // As the release before the batches could leave it: a line whose kind is gone.
+    await prisma.purchasePostageLine.update({ where: { id: order.lines[1] }, data: { stampId: null } });
+
+    const listed = await listPostagePurchases(userId, collectionId);
+    const of = (id: string) => listed.find((l) => l.id === id)!;
+    assert.equal(listed.length, 3);
+    const { recordedAt, purchase: from, ...first } = of(order.lines[0]);
+    assert.ok(recordedAt);
+    assert.deepEqual(first, {
+      id: order.lines[0],
+      stamp: { id: (await stampOf()).id, label: "5.00 PLN" },
+      quantity: 20,
+      unitCostBase: "4.4000",
+      costBase: "88.00",
+    });
+    assert.deepEqual([from.id, from.kind, from.purchasedAt], [order.id, "purchase", "2026-01-10"]);
+    assert.deepEqual([of(order.lines[1]).stamp, of(order.lines[1]).costBase], [null, "22.00"]);
+    assert.deepEqual([of(foreign.lines[0]).unitCostBase, of(foreign.lines[0]).costBase], [null, null]);
+    await assert.rejects(() => listPostagePurchases("somebody-else", collectionId));
   });
 
   it("is part of an opening balance, with a value", async () => {

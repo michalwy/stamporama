@@ -6,10 +6,12 @@ import { LIST_BANNER_STYLE } from "@/app/c/[collectionSlug]/shared/list-toolbar"
 import { ListSearchBox, useDebouncedSearch } from "@/app/c/[collectionSlug]/shared/list-search-box";
 import { MultiSelectFilter } from "@/app/c/[collectionSlug]/shared/multi-select-filter";
 import type { SuppliesStock } from "@/lib/packing-supplies";
+import type { PostagePurchase } from "@/lib/postage-stamps";
 import {
   SUPPLY_MOVEMENT_KINDS,
   SUPPLY_MOVEMENT_LABEL,
   filterSupplyMovements,
+  postageSupplyName,
   runningSupplyStock,
   supplyMovementTotals,
   supplyMovements,
@@ -22,7 +24,7 @@ import { OwnUseActions } from "./supply-detail-dialog";
 import { registerNarrowings, type RegisterNarrowing, type SuppliesView } from "./supplies-view-params";
 
 // The register (#2196): every packing-supply movement — bought on a purchase order, used on a sale,
-// used outside sales — for every supply, newest first, filtered by supply, dates, type and text. One
+// used outside sales — for every supply, and every purchase of postage stamps (#3756), newest first, filtered by supply, dates, type and text. One
 // supply alone shows the stock after each row; the totals are of what is shown, and *By month* groups
 // the rows with each month's own — narrowed to *Used outside sales*, the figures the screen's old
 // monthly table gave (#1900).
@@ -31,6 +33,7 @@ const LINE: CSSProperties = { fontSize: "0.8125rem", color: "var(--color-text-se
 
 interface SupplyRegisterProps {
   stock: SuppliesStock;
+  postagePurchases: readonly PostagePurchase[];
   base: string;
   view: SuppliesView;
   setView: (patch: Partial<SuppliesView>) => void;
@@ -39,9 +42,21 @@ interface SupplyRegisterProps {
   onDelete: (use: OwnUse, supplyName: string) => void;
 }
 
-export function SupplyRegister({ stock, base, view, setView, clearRegister, onEdit, onDelete }: SupplyRegisterProps) {
+export function SupplyRegister({ stock, postagePurchases, base, view, setView, clearRegister, onEdit, onDelete }: SupplyRegisterProps) {
   const ccy = stock.baseCurrency;
-  const all = useMemo(() => supplyMovements(stock.supplies), [stock]);
+  const all = useMemo(() => supplyMovements(stock.supplies, postagePurchases), [stock, postagePurchases]);
+  // What the first filter offers: the supplies, then the kinds of postage stamp that were bought.
+  const options = useMemo(() => {
+    const kinds = new Map(postagePurchases.flatMap(({ stamp }) => (stamp ? [[stamp.id, stamp] as const] : [])));
+    const supplies = stock.supplies.map((s) => ({ id: s.id, label: s.name }));
+    if (kinds.size === 0) return supplies;
+    return [
+      ...supplies.map((s) => ({ ...s, group: "Packing supplies" })),
+      ...[...kinds.values()]
+        .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }))
+        .map((stamp) => ({ id: stamp.id, label: postageSupplyName(stamp), group: "Postage stamps" })),
+    ];
+  }, [stock, postagePurchases]);
   const ownUses = useMemo(
     () =>
       new Map(
@@ -62,10 +77,14 @@ export function SupplyRegister({ stock, base, view, setView, clearRegister, onEd
       }),
     [all, view.supplies, view.kinds, view.from, view.to, view.q]
   );
-  // The stock after each row only means something for one supply at a time.
+  // The stock after each row only means something for one supply at a time, and for a postage stamp not
+  // at all: what letters used is not in the register.
   const running = useMemo(
-    () => (view.supplies.length === 1 ? runningSupplyStock(all, view.supplies[0]) : null),
-    [all, view.supplies]
+    () =>
+      view.supplies.length === 1 && stock.supplies.some((s) => s.id === view.supplies[0])
+        ? runningSupplyStock(all, view.supplies[0])
+        : null,
+    [all, stock, view.supplies]
   );
   const totals = supplyMovementTotals(rows);
   const months = view.byMonth ? supplyMovementsByMonth(rows) : null;
@@ -76,7 +95,7 @@ export function SupplyRegister({ stock, base, view, setView, clearRegister, onEd
   function narrowingLabel(n: RegisterNarrowing): string {
     switch (n.key) {
       case "supplies":
-        return `Supply: ${n.value.map((id) => stock.supplies.find((s) => s.id === id)?.name ?? "Unknown supply").join(" or ")}`;
+        return `Supply: ${n.value.map((id) => options.find((o) => o.id === id)?.label ?? "Unknown supply").join(" or ")}`;
       case "kinds":
         return n.value.map((k) => SUPPLY_MOVEMENT_LABEL[k]).join(" or ");
       case "dates":
@@ -145,7 +164,7 @@ export function SupplyRegister({ stock, base, view, setView, clearRegister, onEd
     <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
       <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
         <MultiSelectFilter
-          options={stock.supplies.map((s) => ({ id: s.id, label: s.name }))}
+          options={options}
           selected={view.supplies}
           onChange={(ids) => setView({ supplies: ids })}
           allLabel="All supplies"
