@@ -158,6 +158,7 @@ import type { CarrierData } from "@/lib/carriers";
 import type { PostageStampData } from "@/lib/postage-stamps";
 import type { PackingSupplyData } from "@/lib/packing-supplies";
 import { ScansCard } from "@/app/c/[collectionSlug]/scans/scans-card";
+import { replaceAddressParams } from "@/app/c/[collectionSlug]/shared/address-params";
 import {
   TileIdentifyChainDialogs,
   useTileIdentifyChain,
@@ -473,7 +474,6 @@ export function PurchaseDetailPanel({
   // persistent ring and a labelled strip with a ✕ to dismiss it, which asked the collector to
   // acknowledge their own click. The auction sale was given the same treatment first (#850).
   const searchParams = useSearchParams();
-  const pathname = usePathname();
   // Only a lot **this order holds** is an arrival (#911). A param naming anything else has nothing
   // to point at, so it resolves to null — and everything below, the consumption included, is
   // conditional on that. See `shared/lot-arrival.ts` for why a param that pointed at nothing stays
@@ -488,18 +488,14 @@ export function PurchaseDetailPanel({
   // Take the param out of the address bar as soon as it has been read. A reload is then an
   // ordinary order screen — the provenance is spent, and re-flashing it minutes later would be
   // telling the collector something that stopped being true the moment they arrived. That one
-  // param only, so the intake filters in the URL survive; `replace`, since undoing an arrival is
-  // not a step anyone walks back through; and `scroll: false`, or the navigation would jump the
-  // window to the top against the card scrolling itself into view.
+  // param only, so the intake filters in the URL survive, and in place of the entry it came in,
+  // since undoing an arrival is not a step anyone walks back through.
   useEffect(() => {
     // Read back through the same rule the latch used: the param is consumed **because** it was
     // answered, and a `?lot=` naming no lot of this order is answered by nothing.
     if (!arrivalLotId(searchParams.get("lot"), lotIds)) return;
-    const params = new URLSearchParams(searchParams.toString());
-    params.delete("lot");
-    const qs = params.toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-  }, [searchParams, lotIds, pathname, router]);
+    replaceAddressParams((params) => params.delete("lot"));
+  }, [searchParams, lotIds]);
   // And release the mark once the flash is over, so a card that remounts later — the grouping
   // toggled, a filter changed — does not replay an arrival from ten minutes ago. No load gate is
   // needed here, unlike the auction sale's: the order and its lots arrive as props from the server
@@ -642,8 +638,17 @@ export function PurchaseDetailPanel({
   // (#743). Those counts are over the whole order whatever is filtered, exactly as the lot cards'
   // are over the whole lot — a chip counting only what its own filter left would drop to zero the
   // moment it was pressed (#623).
-  const orderSummary = usePurchaseSummary(collectionId, purchase.id, orderReadFilters, groupAxes)
-    .data;
+  //
+  // Not asked before the remembered view is read (#3759): the first render knows only the defaults, and
+  // asking under those as well makes the server add up every copy of the order twice on each visit.
+  const hydrated = useHydrated();
+  const orderSummary = usePurchaseSummary(
+    collectionId,
+    purchase.id,
+    orderReadFilters,
+    groupAxes,
+    hydrated
+  ).data;
   const purchaseHoldings = orderSummary?.holdings;
 
   // What the order has earned back so far (#559): the cost side above read against the sale side.
@@ -3786,9 +3791,6 @@ function LotCard({
       }),
     [setCollapsedGroups]
   );
-  // Hold the copies list until the persisted view prefs are read, so grouping/collapse don't
-  // flash from their defaults to the stored values for a returning user (#121).
-  const hydrated = useHydrated();
   const [blockMessage, setBlockMessage] = useState<string | undefined>();
   const [blockedIds, setBlockedIds] = useState<Set<string>>(new Set());
   // Sticky lot header (#172): pin the name/counts/pool block to the viewport top while its
@@ -3820,6 +3822,10 @@ function LotCard({
     const after = headerRef.current?.getBoundingClientRect().top;
     if (after != null && after !== before) window.scrollBy(0, after - before);
   }, [expanded, headerRef]);
+
+  // Whether the persisted view prefs are read. The copies list waits for it, so grouping/collapse don't
+  // flash from their defaults to the stored values for a returning user (#121).
+  const hydrated = useHydrated();
 
   // Held until the persisted view preferences have been read: both the scroll and the flash fire
   // on this flag, and a card that is still collapsed at that moment is scrolled to at a height it
@@ -3868,18 +3874,21 @@ function LotCard({
   // Keyed by the filters the list is reading with (#623): the issue groups it reports are the ones
   // those filters leave with copies in them, so a group emptied by a chip stops being drawn instead
   // of heading a "No copies.".
-  const summaryQuery = useLotSummary(collectionId, lot.id, intakeFilters, groupAxes);
+  //
+  // Once the remembered view is read (#3759), as the order's own summary is: before that every order is
+  // drawn by lot, and an order remembered as one list would ask for its lots' figures only to drop them.
+  const summaryQuery = useLotSummary(collectionId, lot.id, intakeFilters, groupAxes, hydrated);
   const summary = summaryQuery.data;
   // What this lot has earned back (#559), on the same bar as its cost. Only while the card is
   // open: a collapsed lot draws no bar, so the query would answer nobody.
-  const lotReturn = useLotReturn(collectionId, lot.id, expanded).data;
+  const lotReturn = useLotReturn(collectionId, lot.id, hydrated && expanded).data;
   // How close the for-sale stock is to a complete set, per checklist (#563). One read for every
   // issue group on the card — the copies are paged, the groups are not — and only while the card is
   // open *and* grouped by issue, which is the only place the figure is drawn.
   const setCompleteness = useLotSetCompleteness(
     collectionId,
     lot.id,
-    expanded && groupAxes.includes("issue")
+    hydrated && expanded && groupAxes.includes("issue")
   ).data;
   const totalCount = summary?.totalCount ?? lot.itemCount;
   // Copies actually in the `to sort` state — the header chip and its filter (#375). Copies still
@@ -4776,7 +4785,13 @@ function OrderCopiesView({
   // The reads add the lot state (#1394), and so do the heading boxes below (#2936): a closed lot's
   // copies can be ticked, so an issue heading ticked under *Open* must not reach the closed ones.
   const readFilters: OrderFilterParams = { ...intakeFilters, ...(lotState ? { lotState } : {}) };
-  const summary = usePurchaseSummary(collectionId, purchaseId, readFilters, groupAxes).data;
+  const summary = usePurchaseSummary(
+    collectionId,
+    purchaseId,
+    readFilters,
+    groupAxes,
+    hydrated
+  ).data;
   const groupTree = summary?.groupTree ?? [];
   // Each lot's cost as a share of catalogue (#1395), which a copy's own figure is held against.
   const lotRatioByLot = useMemo(() => {

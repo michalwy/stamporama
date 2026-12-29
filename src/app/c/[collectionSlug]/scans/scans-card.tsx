@@ -4,7 +4,7 @@ import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import type { ScanningSetup } from "@/lib/scanning-profile";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { flushSync } from "react-dom";
-import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { lookalikeText } from "@/lib/perceptual-hash";
 import { useCollectionConditions } from "../shared/use-display-condition";
@@ -29,6 +29,7 @@ import {
 } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
 import { useScanPreviews, type ScanPreview } from "./use-scan-previews";
 import { scanPreviewTurn } from "@/lib/scan-preview";
+import { replaceAddressParams } from "../shared/address-params";
 import { usePurchaseScansUi } from "../shared/purchase-ui-state";
 import { settledPictureJob } from "../shared/picture-job";
 import { Segmented } from "../shared/segmented";
@@ -438,8 +439,6 @@ export function ScansCard({
    * a history entry to walk back through. Both are written on a press, so the memory that resumes
    * the next sitting and the address that can be sent to another window never disagree.
    */
-  const router = useRouter();
-  const pathname = usePathname();
   const searchParams = useSearchParams();
   const filterInUrl = searchParams.get(TILE_FILTER_PARAM);
   const filterChoice =
@@ -454,11 +453,10 @@ export function ScansCard({
   /** Write one narrowing into the address bar, keeping every other parameter (`?lot=` on the order
    * screen) exactly as it was. `all` deletes it: a resting strip leaves nothing behind. */
   const writeFilterToUrl = (next: TileFilter) => {
-    const params = new URLSearchParams(searchParams.toString());
-    if (next === "all") params.delete(TILE_FILTER_PARAM);
-    else params.set(TILE_FILTER_PARAM, next);
-    const qs = params.toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    replaceAddressParams((params) => {
+      if (next === "all") params.delete(TILE_FILTER_PARAM);
+      else params.set(TILE_FILTER_PARAM, next);
+    });
   };
   const setFilterChoice = (next: TileFilter) => {
     patchScansUi({ filter: next });
@@ -681,13 +679,11 @@ export function ScansCard({
     if (found.expand) patch.batches = { ...scansUi.batches, [String(found.batchNo)]: true };
     if (Object.keys(patch).length > 0) patchScansUi(patch);
     // One write to the address bar for both halves: the arrival is spent, and a chip lifted to show
-    // the tile leaves with it — two `replace`s from one render would each start from the same stale
-    // parameters and the second would put back what the first removed.
-    const params = new URLSearchParams(searchParams.toString());
-    params.delete(TILE_ARRIVAL_PARAM);
-    if (found.clearFilter) params.delete(TILE_FILTER_PARAM);
-    const qs = params.toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    // the tile leaves with it.
+    replaceAddressParams((params) => {
+      params.delete(TILE_ARRIVAL_PARAM);
+      if (found.clearFilter) params.delete(TILE_FILTER_PARAM);
+    });
     setArrivedTileId(found.tileId);
   };
   const answerArrivalRef = useRef(answerArrival);
