@@ -71,6 +71,8 @@ export const ENVELOPE_TEXT_SIZES = [
   { key: "small", label: "Small", scale: 0.85 },
   { key: "normal", label: "Normal", scale: 1 },
   { key: "large", label: "Large", scale: 1.2 },
+  { key: "larger", label: "Larger", scale: 1.45 },
+  { key: "largest", label: "Largest", scale: 1.75 },
 ] as const;
 export type EnvelopeTextSize = (typeof ENVELOPE_TEXT_SIZES)[number]["key"];
 
@@ -280,11 +282,25 @@ function senderLines(addresses: EnvelopeAddresses): string[] {
     : lines;
 }
 
+/** How large each address is printed, chosen apart from the other (#3742, the owner, 2026-12-29). */
+export interface EnvelopeTextSizes {
+  /** The recipient's. */
+  textSize: EnvelopeTextSize;
+  senderTextSize: EnvelopeTextSize;
+}
+
 const scaleOf = (textSize: EnvelopeTextSize) => ENVELOPE_TEXT_SIZES.find((s) => s.key === textSize)!.scale;
 
 /** The height of the text on a C6, the envelope the others are measured against. */
 const RECIPIENT_FONT_MM = 4.2;
 const SENDER_FONT_MM = 3.3;
+
+const POINT_MM = 25.4 / 72;
+
+/** A size of the recipient's text or the sender's in points, as it is on a C6. */
+export function textSizePoints(who: "recipient" | "sender", textSize: EnvelopeTextSize): number {
+  return Math.round(((who === "recipient" ? RECIPIENT_FONT_MM : SENDER_FONT_MM) * scaleOf(textSize)) / POINT_MM);
+}
 
 /**
  * How much larger the text is than on a C6: as much as the envelope is, by the square root of its area, so
@@ -300,9 +316,9 @@ export function envelopeTextScale(size: EnvelopeSize): number {
 export function envelopeLayout(
   size: EnvelopeSize,
   addresses: EnvelopeAddresses,
-  settings: EnvelopePlaces & { textSize: EnvelopeTextSize }
+  settings: EnvelopePlaces & EnvelopeTextSizes
 ): PrintLayout {
-  const scale = scaleOf(settings.textSize) * envelopeTextScale(size);
+  const scale = envelopeTextScale(size);
   const small = Math.min(1, size.widthMm / 200);
   const postage = { widthMm: 62 * small, heightMm: 38 * small };
   const blocks: TextBlock[] = [];
@@ -313,7 +329,7 @@ export function envelopeLayout(
       corner: "top-left",
       xMm: settings.senderLeftMm,
       yMm: settings.senderTopMm,
-      fontMm: SENDER_FONT_MM * scale,
+      fontMm: SENDER_FONT_MM * scaleOf(settings.senderTextSize) * scale,
       lines: sender.map((text) => ({ text })),
     });
   }
@@ -322,7 +338,7 @@ export function envelopeLayout(
     corner: "bottom-right",
     xMm: settings.recipientRightMm,
     yMm: settings.recipientBottomMm,
-    fontMm: RECIPIENT_FONT_MM * scale,
+    fontMm: RECIPIENT_FONT_MM * scaleOf(settings.textSize) * scale,
     lines: recipientLines(addresses),
   });
   return {
@@ -386,10 +402,9 @@ export function labelLayout(
   sheet: LabelSheet,
   place: number,
   addresses: EnvelopeAddresses,
-  settings: { textSize: EnvelopeTextSize },
+  settings: EnvelopeTextSizes,
   measure: TextMeasure
 ): PrintLayout {
-  const scale = scaleOf(settings.textSize);
   const at = labelPlace(sheet, place);
   const inset = 8;
   const widthMm = sheet.widthMm - 2 * inset;
@@ -398,15 +413,16 @@ export function labelLayout(
   let top = inset;
   const sender = senderLines(addresses);
   if (sender.length > 0) {
-    const lines = senderRows(sender, widthMm, 2.8 * scale, measure).map((text) => ({ text }));
-    const fontMm = fittingFont(lines, 2.8 * scale, { widthMm, heightMm: sheet.heightMm / 3 }, measure);
+    const wantedMm = 2.8 * scaleOf(settings.senderTextSize);
+    const lines = senderRows(sender, widthMm, wantedMm, measure).map((text) => ({ text }));
+    const fontMm = fittingFont(lines, wantedMm, { widthMm, heightMm: sheet.heightMm / 3 }, measure);
     blocks.push({ key: "sender", corner: "top-left", xMm, yMm: at.topMm + top, fontMm, lines });
     top += lines.length * fontMm * LINE_HEIGHT + 2;
   }
   const lines = recipientLines(addresses);
   if (lines.length > 0) {
     const heightMm = sheet.heightMm - top - inset;
-    const fontMm = fittingFont(lines, 4.6 * scale, { widthMm, heightMm }, measure);
+    const fontMm = fittingFont(lines, 4.6 * scaleOf(settings.textSize), { widthMm, heightMm }, measure);
     const free = Math.max(0, heightMm - lines.length * fontMm * LINE_HEIGHT);
     blocks.push({ key: "recipient", corner: "top-left", xMm, yMm: at.topMm + top + free / 2, fontMm, lines });
   }
@@ -427,7 +443,7 @@ export const TEST_CROSS = { leftMm: 30, topMm: 80 };
 export function testEnvelopeLayout(
   size: EnvelopeSize,
   sender: { address: string | null; country: string },
-  settings: EnvelopePlaces & { textSize: EnvelopeTextSize }
+  settings: EnvelopePlaces & EnvelopeTextSizes
 ): PrintLayout {
   const layout = envelopeLayout(
     size,
