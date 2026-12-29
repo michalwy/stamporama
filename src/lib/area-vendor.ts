@@ -390,9 +390,12 @@ export function catalogChipLabels(
   return [...primary, ...rest].map((cn, i) => chip(cn, i === 0 && primary.length > 0));
 }
 
+/** What a copy is called by, of which `ItemListItem` is one shape. */
+type LabelledCopy = Pick<ItemListItem, "areaId" | "issueId" | "catalogNumbers" | "stampName">;
+
 /** {@link catalogLabel} for a copy — the inventory/lot row's own label, so a derived lot label
  * reads like the copies it was derived from. */
-export function copyCatalogLabel(item: ItemListItem, maps: AreaVendorMaps): string {
+export function copyCatalogLabel(item: LabelledCopy, maps: AreaVendorMaps): string {
   return catalogLabel(
     {
       areaId: item.areaId,
@@ -407,7 +410,7 @@ export function copyCatalogLabel(item: ItemListItem, maps: AreaVendorMaps): stri
 /** Derive a lot's display label from its copies' catalog numbers (with vendor prefixes),
  * de-duplicated, showing up to three plus a "+N more" tail. Null for an empty lot. Mirrors the
  * client `deriveLotLabel` (#121) so the paginated lot header reads identically (#172). */
-export function deriveLotLabel(items: ItemListItem[], maps: AreaVendorMaps): string | null {
+export function deriveLotLabel(items: readonly LabelledCopy[], maps: AreaVendorMaps): string | null {
   if (items.length === 0) return null;
   const labels: string[] = [];
   const seen = new Set<string>();
