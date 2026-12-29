@@ -536,6 +536,26 @@ all of 1995 to 1997 were withdrawn. Your post office publishes the list
 The **⋮** menu corrects a **count**, edits a stamp without a printed value, and deletes one that is on no letter. A
 stamp that ran out stays listed at 0, ready for the next time you buy it.
 
+**What to buy.** The list also says how many of each stamp you **used in 12 weeks**, how long those on hand **last**
+at that pace, and how many to **buy to last 8 weeks**. A stamp that lasts less than 4 weeks is marked **running low**,
+here and on the [Dashboard](dashboard.md#sales); choose another number of weeks above the list. The line under it
+says which letters this comes from: the sales you sent by a service that takes stamps, by what was due.
+
+You need not have recorded the stamps of every letter. One with nothing recorded is **not known**, never taken for a
+letter without stamps. It counts like your other letters of the same amount, and where there are none, like the
+letter the app would suggest if you had enough of every stamp. So the warning works from the first day.
+
+**Past letters** makes it more exact. It lists the letters you sent without recording their stamps, latest first:
+
+- click the stamps that were on the letter, and press **Enter** for the next one;
+- **=** puts on the same stamps as on the letter before;
+- **D** is **Don't remember**: the letter is not asked about again, and goes on counting like the others;
+- **+ other value** is for a stamp you no longer have and never entered. It joins your list at 0.
+
+Each letter is saved as you leave it, and **undo** takes it back, here or later on the sale's Franking card. Nothing
+leaves your stock, and your sales stay as they are, unless you tick **Also set each sale's postage to the stamps
+entered**.
+
 **What the order cost.** (An opening balance opens with its opening value instead — see
 [The values bar on an opening balance](#the-values-bar-on-an-opening-balance).) The values bar at
 the top of the page opens with the **order total** —

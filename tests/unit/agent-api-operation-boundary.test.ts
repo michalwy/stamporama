@@ -1418,12 +1418,16 @@ const FRANKING_WRITES = new Map<string, string>([
   ["updatePostageStamp", "src/lib/postage-stamps.ts"],
   ["recordFrankingThroughApi", "src/lib/sales/franking.ts"],
   ["undoFrankingThroughApi", "src/lib/sales/franking.ts"],
+  // Past letters and the warning (#3747).
+  ["recordPastFrankingThroughApi", "src/lib/sales/franking.ts"],
+  ["setPostageStampWarnWeeks", "src/lib/sales/letters.ts"],
 ]);
 
 const FRANKING_CLOSED = new Map<string, string>([
   ["deletePostageStamp", "src/lib/postage-stamps.ts"],
   ["recordFranking", "src/lib/sales/franking.ts"],
   ["undoFranking", "src/lib/sales/franking.ts"],
+  ["recordPastFranking", "src/lib/sales/franking.ts"],
 ]);
 
 describe("the agent API's operation modules (#3746)", () => {

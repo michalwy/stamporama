@@ -130,8 +130,8 @@ export async function addPostageStamps(
     await tx.$queryRaw`SELECT "id" FROM "collection" WHERE "id" = ${collectionId} FOR UPDATE`;
     const ids: string[] = [];
     for (const addition of additions) {
-      // A stamp made with none on hand is one the collector ran out of.
-      const count = countOf(addition.count, addition.mark === null ? 1 : 0);
+      // A stamp made with none on hand is one the collector ran out of, or once stuck on a past letter.
+      const count = countOf(addition.count, 0);
       let existing: { id: string } | null;
       let create: () => Promise<Omit<Prisma.PostageStampUncheckedCreateInput, "collectionId">>;
       if (addition.mark === null) {

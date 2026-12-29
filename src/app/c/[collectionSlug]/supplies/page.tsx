@@ -5,7 +5,7 @@ import { auth } from "@/lib/auth";
 import { getCollectionBySlug } from "@/lib/shell/collection-access";
 import { getCarriers } from "@/lib/carriers";
 import { getSuppliesStock } from "@/lib/packing-supplies";
-import { listPostageStamps } from "@/lib/postage-stamps";
+import { getPostageStampUse, listPastLetters } from "@/lib/sales/letters";
 import { Screen } from "@/app/screen";
 import { SuppliesPanel } from "./supplies-panel";
 
@@ -28,9 +28,10 @@ export default async function SuppliesPage({ params }: SuppliesPageProps) {
   const collection = await getCollectionBySlug(session.user.id, collectionSlug);
   if (!collection) notFound();
 
-  const [stock, postageStamps, carriers] = await Promise.all([
+  const [stock, postageStamps, pastLetters, carriers] = await Promise.all([
     getSuppliesStock(session.user.id, collection.id),
-    listPostageStamps(session.user.id, collection.id),
+    getPostageStampUse(session.user.id, collection.id),
+    listPastLetters(session.user.id, collection.id),
     // What a postage stamp without a printed value can be worth (#3746).
     getCarriers(session.user.id, collection.id),
   ]);
@@ -44,6 +45,7 @@ export default async function SuppliesPage({ params }: SuppliesPageProps) {
         collectionSlug={collectionSlug}
         stock={stock}
         postageStamps={postageStamps}
+        pastLetters={pastLetters}
         carriers={carriers}
         today={today}
       />

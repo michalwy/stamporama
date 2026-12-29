@@ -12,6 +12,7 @@ import { ApiError } from "../../src/lib/agent-api/errors";
 // Postage stamps for an agent (#3746): the grammar it writes them in, and what it is told.
 
 const FIVE = { id: "p5", mark: null, value: "5.00", currency: "PLN" };
+const OUTLOOK = { went: 7, lastsWeeks: 17.142857, runningLow: false, toBuy: 0 };
 const LETTER = { id: "pA", mark: "A", value: "4.90", currency: "PLN" };
 
 function refuses(run: () => unknown, words: RegExp) {
@@ -44,7 +45,7 @@ describe("stamps as an agent writes them", () => {
 
 describe("what an agent is told", () => {
   it("names a stamp, what it pays and how many there are", () => {
-    assert.deepEqual(agentPostageStamp({ ...LETTER, abroad: false, onHand: 10, service: { label: "Post / Letter" } }), {
+    assert.deepEqual(agentPostageStamp({ ...LETTER, ...OUTLOOK, abroad: false, onHand: 10, service: { label: "Post / Letter" } }), {
       stampId: "pA",
       stamp: "A",
       printedValue: false,
@@ -54,8 +55,12 @@ describe("what an agent is told", () => {
       abroad: false,
       onHand: 10,
       worthOnHand: "49.00",
+      usedIn12Weeks: 7,
+      lastsWeeks: 17.1,
+      runningLow: false,
+      buyFor8Weeks: 0,
     });
-    assert.equal(agentPostageStamp({ ...FIVE, abroad: false, onHand: 1, service: null }).abroad, null);
+    assert.equal(agentPostageStamp({ ...FIVE, ...OUTLOOK, abroad: false, onHand: 1, service: null }).abroad, null);
   });
 
   it("tells a suggestion, and what is missing when there is none", () => {
@@ -71,14 +76,21 @@ describe("what an agent is told", () => {
 
   it("tells what is stuck on a letter", () => {
     assert.equal(agentFranking(null), null);
-    const answer = agentFranking({
+    const stuckOn = {
+      kind: "stock",
       lines: [{ stampId: "p5", mark: null, value: "5.00", currency: "PLN", quantity: 2 }],
       stamps: 2,
       total: "10.00",
       currency: "PLN",
       due: "9.90",
       over: "0.10",
-    });
+    };
+    const answer = agentFranking(stuckOn);
+    assert.equal(answer?.recorded, "from stock");
+    assert.equal(agentFranking({ ...stuckOn, kind: "past" })?.recorded, "filled in afterwards");
+    // No stamps are known, which is not a letter of 0.00.
+    const forgotten = agentFranking({ ...stuckOn, kind: "unknown", lines: [], stamps: 0, total: "0.00", over: "-9.90" });
+    assert.deepEqual([forgotten?.recorded, forgotten?.total, forgotten?.over], ["not known", null, null]);
     assert.deepEqual(answer?.stamps, [{ stampId: "p5", stamp: "5.00 PLN", value: "5.00", quantity: 2 }]);
     assert.equal(answer?.over, "0.10");
   });

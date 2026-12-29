@@ -2,7 +2,8 @@ import "server-only";
 import { auctionLotWindows, platformSaleGroup } from "./action-items";
 import { countAuctionLots, listAuctionLotHeads, type AuctionLotHead } from "./auctions";
 import { auctionLotName, NOT_PURCHASED_LABEL } from "./auction-rules";
-import { salesDashboardGroups } from "./dashboard-sales-rules";
+import { postageStampsLowGroup, salesDashboardGroups } from "./dashboard-sales-rules";
+import { getPostageStampUse } from "./sales/letters";
 import { listSalesAwaitingFulfilment } from "./sales/sale-list";
 import { countTrades, listTradesPaginated } from "./trades";
 import { readTradeBalance } from "./trade-valuation";
@@ -132,6 +133,13 @@ const platformSales: DashboardProvider = async ({ ownerId, collectionId }) => [
 /** Awaiting payment, to pack, to send (#1809) — the Sales list's status chips, one group each. */
 const salesInFlight: DashboardProvider = async ({ ownerId, collectionId }) =>
   salesDashboardGroups(await listSalesAwaitingFulfilment(ownerId, collectionId));
+
+/** Postage stamps to buy (#3747), as the *Postage stamps* tab marks them. Absent, not empty, for a collector
+ *  who keeps none. */
+const postageStampsLow: DashboardProvider = async ({ ownerId, collectionId }) => {
+  const { stamps } = await getPostageStampUse(ownerId, collectionId);
+  return stamps.length > 0 ? [postageStampsLowGroup(stamps)] : [];
+};
 
 /**
  * Incoming purchases (#1810): purchases started on the phone and not yet completed at the desk
@@ -356,7 +364,7 @@ const tradeShippingGroups: DashboardProvider = ({ ownerId, collectionId }) =>
   );
 
 const SECTION_PROVIDERS: Record<DashboardSectionId, DashboardProvider[]> = {
-  sales: [platformSales, salesInFlight],
+  sales: [platformSales, salesInFlight, postageStampsLow],
   "incoming-purchases": [
     startedOnPhoneProvider,
     inTransitProvider,

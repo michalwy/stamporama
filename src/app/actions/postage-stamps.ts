@@ -13,7 +13,8 @@ import {
   type PostageStampAddition,
   type PostageStampWorth,
 } from "@/lib/postage-stamps";
-import { recordFranking, undoFranking } from "@/lib/sales/franking";
+import { recordFranking, recordPastFranking, undoFranking } from "@/lib/sales/franking";
+import { setPostageStampWarnWeeks } from "@/lib/sales/letters";
 
 // Server actions for the postage stamps letters are franked with (#3746): what is on hand, and what is
 // stuck on a sale's letter. Thin wrappers over `postage-stamps.ts` and `sales/franking.ts`.
@@ -86,4 +87,39 @@ export async function recordFrankingAction(
 export async function undoFrankingAction(collectionId: string, saleId: string): Promise<PostageStampActionState> {
   const session = await getSession();
   return answer(() => undoFranking(session.user.id, collectionId, saleId), "Failed to take the stamps off.");
+}
+
+/** From how few weeks on a stamp is running low (#3747). */
+export async function setPostageStampWarnWeeksAction(collectionId: string, weeks: number): Promise<PostageStampActionState> {
+  const session = await getSession();
+  return answer(() => setPostageStampWarnWeeks(session.user.id, collectionId, weeks), "Failed to save the warning.");
+}
+
+/** A past letter filled in, or marked as not remembered with `lines` null (#3747). Takes nothing from stock. */
+export async function recordPastFrankingAction(
+  collectionId: string,
+  saleId: string,
+  lines: FrankingPick[] | null,
+  setPostage: boolean
+): Promise<PostageStampActionState> {
+  const session = await getSession();
+  return answer(
+    () => recordPastFranking(session.user.id, collectionId, [saleId], { lines, setPostage }),
+    "Failed to save the letter."
+  );
+}
+
+/** A value that was on a past letter and is no longer there (#3747): kept with none on hand. */
+export async function addPastPostageStampAction(
+  collectionId: string,
+  value: string,
+  currency: string
+): Promise<{ status: "success"; stampId: string } | { status: "error"; message: string }> {
+  const session = await getSession();
+  try {
+    const [stampId] = await addPostageStamps(session.user.id, collectionId, [{ mark: null, value, currency, count: 0 }]);
+    return { status: "success", stampId };
+  } catch (e) {
+    return { status: "error", message: e instanceof Error ? e.message : "Failed to add the stamp." };
+  }
 }

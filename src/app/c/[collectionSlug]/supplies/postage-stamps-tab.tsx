@@ -20,15 +20,20 @@ import { Icon } from "@/app/icons";
 import type { CarrierData } from "@/lib/carriers";
 import { normalizeDecimalInput } from "@/lib/decimal-input";
 import { fromCents, postageStampLabel, toCents } from "@/lib/franking-rules";
+import { lastsText, STAMP_BUY_WEEKS, STAMP_USE_WEEKS, STAMP_WARN_WEEKS } from "@/lib/postage-stamp-use";
 import type { PostageStampAddition, PostageStampData, PostageStampWorth } from "@/lib/postage-stamps";
+import type { PastLetter, PostageStampUse } from "@/lib/sales/letters";
+import { PastLettersDialog } from "./past-letters-dialog";
 import { CARD, CELL, HEAD, NUM, TABLE } from "./supplies-shared";
 
 // The *Postage stamps* tab (#3746): what letters are franked with, how many of each are on hand, and what
 // they are worth together. A sale's *Franking* card suggests from these and takes them when they are stuck
-// on; here they are added, counted and named.
+// on; here they are added, counted and named. How fast each goes, and which to buy, is read from the letters
+// sent (#3747), those with no stamps recorded estimated; *Past letters* fills them in.
 
 type Dialog =
   | { kind: "add" }
+  | { kind: "past" }
   | { kind: "count"; stamp: PostageStampData }
   | { kind: "edit"; stamp: PostageStampData }
   | { kind: "delete"; stamp: PostageStampData };
@@ -46,15 +51,18 @@ function totals(stamps: readonly PostageStampData[]): string {
 
 export function PostageStampsTab({
   collectionId,
-  stamps,
+  use,
+  pastLetters,
   carriers,
   baseCurrency,
 }: {
   collectionId: string;
-  stamps: readonly PostageStampData[];
+  use: PostageStampUse;
+  pastLetters: readonly PastLetter[];
   carriers: readonly CarrierData[];
   baseCurrency: string;
 }) {
+  const { stamps, warnWeeks } = use;
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -91,7 +99,36 @@ export function PostageStampsTab({
             ? `${stamps.reduce((sum, s) => sum + s.onHand, 0)} on hand, ${totals(stamps)}`
             : "Enter the postage stamps you have, and each sale says which to stick on its letter."}
         </span>
+        {stamps.length > 0 && (
+          <label style={{ ...NOTE, display: "inline-flex", alignItems: "center", gap: "0.375rem" }}>
+            Warn when a stamp lasts less than
+            <select
+              value={warnWeeks}
+              disabled={isPending}
+              onChange={(e) => {
+                const weeks = Number(e.target.value);
+                run(async () => {
+                  const { setPostageStampWarnWeeksAction } = await import("@/app/actions/postage-stamps");
+                  return setPostageStampWarnWeeksAction(collectionId, weeks);
+                });
+              }}
+              style={{ ...INPUT_STYLE, width: "auto", padding: "0.25rem 0.5rem", cursor: "pointer" }}
+            >
+              {STAMP_WARN_WEEKS.map((weeks) => (
+                <option key={weeks} value={weeks}>
+                  {weeks === 1 ? "1 week" : `${weeks} weeks`}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {error && !dialog && <span style={{ fontSize: "0.8125rem", color: "var(--color-error)" }}>{error}</span>}
         <span style={{ flex: 1 }} />
+        {pastLetters.length > 0 && stamps.length > 0 && (
+          <DialogSecondaryButton type="button" onClick={() => open({ kind: "past" })}>
+            Past letters · {pastLetters.length}
+          </DialogSecondaryButton>
+        )}
         <DialogPrimaryButton type="button" onClick={() => open({ kind: "add" })}>
           + Add stamps
         </DialogPrimaryButton>
@@ -105,12 +142,15 @@ export function PostageStampsTab({
                 <th style={{ ...HEAD, width: "1%" }}>Stamp</th>
                 <th style={HEAD}>Pays</th>
                 <th style={{ ...HEAD, ...NUM }}>On hand</th>
+                <th style={{ ...HEAD, ...NUM }}>Used in {STAMP_USE_WEEKS} weeks</th>
+                <th style={{ ...HEAD, ...NUM }}>Lasts about</th>
+                <th style={{ ...HEAD, ...NUM }}>Buy to last {STAMP_BUY_WEEKS} weeks</th>
                 <th style={{ ...HEAD, width: "1%" }} aria-label="Actions" />
               </tr>
             </thead>
             <tbody>
               {stamps.map((stamp) => (
-                <tr key={stamp.id}>
+                <tr key={stamp.id} style={{ background: stamp.runningLow ? "var(--color-warning-soft)" : undefined }}>
                   <td style={CELL}>
                     <PostageStampTile stamp={stamp} small />
                   </td>
@@ -132,6 +172,27 @@ export function PostageStampsTab({
                   </td>
                   <td style={{ ...CELL, ...NUM, fontWeight: 600, color: stamp.onHand === 0 ? "var(--color-text-muted)" : undefined }}>
                     {stamp.onHand}
+                  </td>
+                  <td style={{ ...CELL, ...NUM, color: stamp.went === 0 ? "var(--color-text-muted)" : undefined }}>
+                    {stamp.went}
+                  </td>
+                  <td
+                    style={{
+                      ...CELL,
+                      ...NUM,
+                      fontWeight: stamp.runningLow ? 600 : undefined,
+                      color: stamp.runningLow
+                        ? "var(--color-warning)"
+                        : stamp.went === 0
+                          ? "var(--color-text-muted)"
+                          : undefined,
+                    }}
+                  >
+                    {lastsText(stamp)}
+                    {stamp.runningLow && stamp.onHand > 0 && " · running low"}
+                  </td>
+                  <td style={{ ...CELL, ...NUM, fontWeight: stamp.toBuy > 0 ? 600 : undefined }}>
+                    {stamp.toBuy > 0 ? stamp.toBuy : <span style={{ color: "var(--color-text-muted)" }}>—</span>}
                   </td>
                   <td style={{ ...CELL, padding: "0.25rem 0.75rem" }}>
                     <RowActionsMenu
@@ -158,6 +219,14 @@ export function PostageStampsTab({
               ))}
             </tbody>
           </table>
+          {use.letters.length > 0 && (
+            <p style={{ ...NOTE, padding: "0.625rem 0.75rem", borderTop: "1px solid var(--color-border)" }}>
+              Your letters in the last {STAMP_USE_WEEKS} weeks:{" "}
+              {use.letters.map((l) => `${l.count} at ${l.due} ${l.currency}`).join(", ")}.
+              {use.estimated > 0 &&
+                ` ${use.estimated} of them ${use.estimated === 1 ? "has" : "have"} no stamps recorded, and ${use.estimated === 1 ? "is" : "are"} counted like the others of the same amount.`}
+            </p>
+          )}
         </section>
       )}
 
@@ -173,6 +242,17 @@ export function PostageStampsTab({
               return addPostageStampsAction(collectionId, additions);
             })
           }
+        />
+      )}
+      {dialog?.kind === "past" && (
+        <PastLettersDialog
+          collectionId={collectionId}
+          stamps={stamps}
+          initialLetters={pastLetters}
+          onClose={() => {
+            setDialog(null);
+            router.refresh();
+          }}
         />
       )}
       {dialog?.kind === "count" && (

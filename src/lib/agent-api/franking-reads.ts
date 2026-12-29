@@ -1,4 +1,4 @@
-// Postage stamps for franking letters through the agent API (#3746): the pure half — what an agent is told
+// Postage stamps for franking letters through the agent API (#3746, #3747): the pure half — what an agent is told
 // about a stamp, a suggestion and the stamps on a letter, and the small grammar it writes stamps in.
 //
 // Typed structurally, so it unit-tests without Prisma.
@@ -11,6 +11,7 @@ import {
   type FrankingPick,
   type FrankingSuggestion,
 } from "../franking-rules";
+import type { StampOutlook } from "../postage-stamp-use";
 import { invalidRequest } from "./errors";
 import { assertUnits, resolveNamedRow, type NamedRow } from "./shipping-reads";
 
@@ -36,10 +37,18 @@ export interface AgentPostageStamp {
   readonly abroad: boolean | null;
   readonly onHand: number;
   readonly worthOnHand: string;
+  /** How many went in the last twelve weeks, letters with nothing recorded estimated. */
+  readonly usedIn12Weeks: number;
+  /** How long those on hand last at that pace, one decimal; null for one that is not used. */
+  readonly lastsWeeks: number | null;
+  readonly runningLow: boolean;
+  /** How many to buy so that they last eight weeks. */
+  readonly buyFor8Weeks: number;
 }
 
 export function agentPostageStamp(
-  stamp: StampRow & { readonly abroad: boolean; readonly onHand: number; readonly service: { readonly label: string } | null }
+  stamp: StampRow &
+    StampOutlook & { readonly abroad: boolean; readonly onHand: number; readonly service: { readonly label: string } | null }
 ): AgentPostageStamp {
   return {
     stampId: stamp.id,
@@ -51,6 +60,10 @@ export function agentPostageStamp(
     abroad: stamp.mark === null ? null : stamp.abroad,
     onHand: stamp.onHand,
     worthOnHand: fromCents(toCents(stamp.value) * stamp.onHand),
+    usedIn12Weeks: stamp.went,
+    lastsWeeks: stamp.lastsWeeks === null ? null : Math.round(stamp.lastsWeeks * 10) / 10,
+    runningLow: stamp.runningLow,
+    buyFor8Weeks: stamp.toBuy,
   };
 }
 
@@ -63,12 +76,17 @@ export interface AgentStampLine {
   readonly quantity: number;
 }
 
+/** What is known of the stamps on a letter, by `SaleFranking.kind`. */
+const RECORDED = { stock: "from stock", past: "filled in afterwards", unknown: "not known" } as const;
+
 /** The stamps stuck on a sale's letter, as `get_sale` and `record_franking` answer them. */
 export interface AgentFranking {
+  readonly recorded: (typeof RECORDED)[keyof typeof RECORDED];
   readonly stamps: readonly AgentStampLine[];
   readonly count: number;
-  /** What they are worth together, which became the sale's postage. */
-  readonly total: string;
+  /** What they are worth together, which became the sale's postage where they came from stock; null where
+   *  they are not known. */
+  readonly total: string | null;
   readonly currency: string | null;
   readonly due: string | null;
   readonly over: string | null;
@@ -76,6 +94,7 @@ export interface AgentFranking {
 
 export function agentFranking(
   franking: {
+    readonly kind: string;
     readonly lines: readonly (Omit<StampRow, "id"> & { readonly stampId: string; readonly quantity: number })[];
     readonly stamps: number;
     readonly total: string;
@@ -85,7 +104,9 @@ export function agentFranking(
   } | null
 ): AgentFranking | null {
   if (!franking) return null;
+  const known = franking.kind !== "unknown";
   return {
+    recorded: RECORDED[franking.kind as keyof typeof RECORDED],
     stamps: franking.lines.map((line) => ({
       stampId: line.stampId,
       stamp: postageStampLabel(line),
@@ -93,10 +114,10 @@ export function agentFranking(
       quantity: line.quantity,
     })),
     count: franking.stamps,
-    total: franking.total,
+    total: known ? franking.total : null,
     currency: franking.currency,
     due: franking.due,
-    over: franking.over,
+    over: known ? franking.over : null,
   };
 }
 

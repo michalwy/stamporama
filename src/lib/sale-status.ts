@@ -52,6 +52,9 @@ export function canCancelSale(status: string): boolean {
  * Read by the contact page's *Not yet sent* figure and by the *Sell* dialog's list of sales. */
 export const UNSENT_SALE_STATUSES: readonly SaleStatus[] = ["ordered", "paid", "packed"];
 
+/** The statuses of a sale whose parcel has gone. */
+export const SENT_SALE_STATUSES: readonly SaleStatus[] = SALE_STATUS_ORDER.filter((s) => !UNSENT_SALE_STATUSES.includes(s));
+
 /** Whether the sale's parcel has gone — *Sent* or *Delivered*. An unknown token is not sent. */
 export function isSaleSent(status: string): boolean {
   return isSaleStatus(status) && !UNSENT_SALE_STATUSES.includes(status);
