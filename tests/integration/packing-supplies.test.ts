@@ -140,7 +140,7 @@ describe("packing supplies", () => {
     ]);
     assert.equal(detail.total, "110.00");
     assert.equal(detail.spend.tx.price, "100.00");
-    assert.deepEqual(detail.spend.lines, { lots: 1, expenses: 1, supplies: 1 });
+    assert.deepEqual(detail.spend.lines, { lots: 1, expenses: 1, supplies: 1, postage: 0 });
 
     const list = await listPurchasesPaginated(userId, collectionId);
     assert.equal(list.items.find((p) => p.id === purchaseId)?.total, "110.00");
