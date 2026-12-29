@@ -310,7 +310,7 @@ export async function readStampMarketEvidence(
 
   // Three transactions side by side rather than one after another: a lot is read with a dozen tables
   // around it, which a transaction asks for one at a time.
-  const [lots, observationRows, { baseCurrency, anchoring }] = await Promise.all([
+  const [lots, observationRows, baseCurrency] = await Promise.all([
     collectionDb(collectionId)
       .auctionLot.findMany({
         where: {
@@ -332,12 +332,19 @@ export async function readStampMarketEvidence(
     // Every observation of these stamps (#1633): the extraction is what drops the uncertain and the
     // unconvertible ones, so they are not filtered here a second time.
     readObservationRows(collectionId, [...wanted]),
-    collectionDb(collectionId).$transaction(async (tx) => ({
-      baseCurrency: await getCollectionBaseCurrency(collectionId, tx),
-      anchoring: await loadAnchoring(collectionId, [...wanted], tx),
-    })),
+    getCollectionBaseCurrency(collectionId),
   ]);
   if (lots.length === 0 && observationRows.length === 0) return new Map();
+  // A copy set asks about thousands of stamps and few of them were ever sold, so the markets are
+  // looked up for those alone, once they are known (#3759).
+  const evidenced = new Set([
+    ...lots.flatMap((lot) => lot.lines.map((line) => line.stampId)),
+    ...observationRows.map((row) => row.stampId),
+  ]);
+  const anchoring = await loadAnchoring(
+    collectionId,
+    [...wanted].filter((id) => evidenced.has(id))
+  );
 
   const observations = observationRows.filter(hasCondition);
   // Every line of every one of those lots, valued in one pass — the lines pointing elsewhere are

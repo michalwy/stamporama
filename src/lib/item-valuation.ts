@@ -48,7 +48,7 @@ import {
   type ValueModifier,
 } from "./valuation";
 import {
-  childIsVariant,
+  effectiveActsAsVariant,
   isUnknownVariantCopy,
   isUnknownVariantStamp,
   VARIANT_FLAG_SELECT,
@@ -178,17 +178,96 @@ export function valueModifierOf(row: {
   };
 }
 
-const VALUATION_PRICE_SELECT = {
-  price: true,
-  mark: true,
-  currency: true,
-  conditionId: true,
-  certificateStatusId: true,
-  // Required by `RawCatalogPrice` (ADR-0020): a copy is valued against prices of *its own*
-  // format, and omitting the column here would let a block's price stand in for a single's.
-  formatId: true,
-  catalogEdition: { select: { year: true, catalogNameId: true } },
+// A valuation of a large document or a whole collection reads thousands of stamps and tens of
+// thousands of prices, and taking each off the wire as a row of its own was most of the processor time
+// it cost, in the one process that answers everybody (#3759). So the two reads below have the database
+// hand their rows over as one JSON text, which costs a tenth of that to read.
+
+/** What valuing a copy asks of a stamp besides its prices. */
+interface StampBasics {
+  id: string;
+  /** Which descendants are **fully identified** (#617) is a fact about the tree's shape: a node with
+   *  variant children of its own is an umbrella too (ADR-0010 §3), so it is not expected to carry a
+   *  price. The whole subtree is in the same read, so the parent edges are enough to tell. */
+  parentId: string | null;
+  /** Catalogue order, which breaks a tie between two equally cheap candidates (#1651). */
+  primaryCatalogSortKey: string | null;
+  actsAsVariantOverride: boolean | null;
+  subtypeActsAsVariant: boolean | null;
+  canBeMainType: boolean;
+  /** Its primary area, else its first. */
+  areaId: string | null;
+  /** The issue anchors a format multiplier (#343) — the narrowest anchor a catalog prints one against.
+   *  A stamp belongs to at most one issue in practice. */
+  issueId: string | null;
+}
+
+async function readStamps(tx: DbTransaction, stampIds: readonly string[]): Promise<StampBasics[]> {
+  const [{ stamps }] = await tx.$queryRaw<[{ stamps: StampBasics[] }]>`
+    SELECT coalesce(json_agg(q), '[]'::json) AS "stamps"
+    FROM (
+      SELECT s."id", s."parentId", s."primaryCatalogSortKey", s."actsAsVariantOverride",
+        t."actsAsVariant" AS "subtypeActsAsVariant", s."canBeMainType",
+        (SELECT a."collectionAreaId" FROM "stamp_collection_area" a WHERE a."stampId" = s."id"
+          ORDER BY a."isPrimary" DESC, a."collectionAreaId" LIMIT 1) AS "areaId",
+        (SELECT m."issueId" FROM "issue_member" m WHERE m."stampId" = s."id"
+          ORDER BY m."issueId" LIMIT 1) AS "issueId"
+      FROM "stamp" s
+      LEFT JOIN "stamp_subtype" t ON t."id" = s."subtypeId"
+      WHERE s."id" = ANY(${stampIds})
+    ) q
+  `;
+  return stamps;
+}
+
+/** One stamp's prices as {@link readPrices} reads them: `[edition, condition, certificate, format,
+ *  price, mark, currency]` each. The format is there because a copy is valued against prices of *its
+ *  own* (ADR-0020): without it a block's price would stand in for a single's. */
+type PriceTuple = [string, string, string | null, string | null, number | null, string | null, string];
+
+/** The prices and the unsettled prices (#2873) of a stamp: the same columns in two tables. */
+const PRICE_TABLES = {
+  own: Prisma.sql`"stamp_catalog_price"`,
+  unsettled: Prisma.sql`"stamp_unsettled_price"`,
 } as const;
+
+/**
+ * The prices of many stamps in the catalogues they are read in, by stamp.
+ *
+ * The edition is looked up here rather than joined to every price. A price is a `numeric(10,2)`, which
+ * a double states exactly as `Number()` reads it.
+ */
+async function readPrices(
+  tx: DbTransaction,
+  table: keyof typeof PRICE_TABLES,
+  stampIds: readonly string[],
+  editions: ReadonlyMap<string, RawCatalogPrice["catalogEdition"]>
+): Promise<Map<string, RawCatalogPrice[]>> {
+  if (stampIds.length === 0 || editions.size === 0) return new Map();
+  const rows = await tx.$queryRaw<{ stampId: string; prices: PriceTuple[] }[]>`
+    SELECT "stampId", json_agg(json_build_array("catalogEditionId", "conditionId",
+      "certificateStatusId", "formatId", "price"::float8, "mark", "currency")) AS "prices"
+    FROM ${PRICE_TABLES[table]}
+    WHERE "stampId" = ANY(${stampIds}) AND "catalogEditionId" = ANY(${[...editions.keys()]})
+    GROUP BY "stampId"
+  `;
+  return new Map(
+    rows.map((row) => [
+      row.stampId,
+      row.prices.map(
+        ([editionId, conditionId, certificateStatusId, formatId, price, mark, currency]) => ({
+          price,
+          mark,
+          currency,
+          conditionId,
+          certificateStatusId,
+          formatId,
+          catalogEdition: editions.get(editionId)!,
+        })
+      ),
+    ])
+  );
+}
 
 /** Which book each area is read in, when it is not the area's own primary catalog.
  *
@@ -615,36 +694,12 @@ async function readForValuation(
     for (const id of set) stampIds.add(id);
   }
 
-  const stamps = await tx.stamp.findMany({
-    where: { id: { in: [...stampIds] } },
-    select: {
-      id: true,
-      // Which descendants are **fully identified** (#617) is a fact about the tree's shape: a node
-      // with variant children of its own is an umbrella too (ADR-0010 §3), so it is not expected to
-      // carry a price. Read as one column here rather than as a `variants` relation per stamp — the
-      // whole subtree is already in this result set, so the parent edges are enough.
-      parentId: true,
-      // Catalogue order, which breaks a tie between two equally cheap candidates (#1651).
-      primaryCatalogSortKey: true,
-      catalogPrices: { select: VALUATION_PRICE_SELECT },
-      // What a copy still unsettled under an umbrella that can also be the main type is worth
-      // (#2873) — read only for such an umbrella; `canBeMainType` arrives with the variant flags.
-      unsettledPrices: { select: VALUATION_PRICE_SELECT },
-      stampAreaLinks: { select: { collectionAreaId: true, isPrimary: true } },
-      // The issue anchors a format multiplier (#343) — the narrowest anchor a catalog prints one
-      // against. A stamp belongs to at most one issue in practice.
-      issueMemberships: { select: { issueId: true }, take: 1 },
-      ...VARIANT_FLAG_SELECT,
-    },
-  });
+  const stamps = await readStamps(tx, [...stampIds]);
   const factorLookup = await makeFormatFactorLookup(collectionId, tx);
   const methods = pieceRows.length ? await loadValuationMethods(collectionId, tx) : null;
   // The Michel method works a still-valid stamp's missing cover price out by Michel's rule (#2358).
   const stillValidFor = pieceRows.length ? await makeStillValidLookup(collectionId, tx) : null;
 
-  const pricesByStamp = new Map<string, RawCatalogPrice[]>();
-  /** The unsettled prices of each umbrella that can also be the main type (#2873); absent for the rest. */
-  const unsettledByStamp = new Map<string, RawCatalogPrice[]>();
   const primaryCatalogByStamp = new Map<string, string | null>();
   const areaByStamp = new Map<string, string | null>();
   const issueByStamp = new Map<string, string | null>();
@@ -654,26 +709,40 @@ async function readForValuation(
   const isVariantByStamp = new Map<string, boolean>();
   /** Stamps that have a variant-kind child of their own — the ones no price is expected of (#617). */
   const umbrellaStampIds = new Set<string>();
-  const currencies: string[] = [];
   for (const s of stamps) {
-    pricesByStamp.set(s.id, s.catalogPrices);
-    if (s.canBeMainType) {
-      unsettledByStamp.set(s.id, s.unsettledPrices);
-      for (const p of s.unsettledPrices) currencies.push(p.currency);
-    }
-    isVariantByStamp.set(s.id, childIsVariant(s));
-    if (s.parentId && childIsVariant(s)) umbrellaStampIds.add(s.parentId);
-    for (const p of s.catalogPrices) currencies.push(p.currency);
-    const link = s.stampAreaLinks.find((l) => l.isPrimary) ?? s.stampAreaLinks[0];
-    const areaId = link?.collectionAreaId ?? null;
+    const isVariant = effectiveActsAsVariant(s.actsAsVariantOverride, s.subtypeActsAsVariant);
+    isVariantByStamp.set(s.id, isVariant);
+    if (s.parentId && isVariant) umbrellaStampIds.add(s.parentId);
     primaryCatalogByStamp.set(
       s.id,
-      areaId ? (primaryCatalogByArea.get(areaId) ?? null) : null
+      s.areaId ? (primaryCatalogByArea.get(s.areaId) ?? null) : null
     );
-    areaByStamp.set(s.id, areaId);
-    issueByStamp.set(s.id, s.issueMemberships[0]?.issueId ?? null);
+    areaByStamp.set(s.id, s.areaId);
+    issueByStamp.set(s.id, s.issueId);
     sortKeyByStamp.set(s.id, s.primaryCatalogSortKey);
   }
+
+  // Only the catalogue a stamp's area is read in ever answers, so only those catalogues' editions.
+  const editions = await tx.catalogEdition.findMany({
+    where: {
+      catalogNameId: { in: [...new Set(primaryCatalogByStamp.values())].filter((id) => id !== null) },
+    },
+    select: { id: true, year: true, catalogNameId: true },
+  });
+  const editionById = new Map(
+    editions.map(({ id, year, catalogNameId }) => [id, { year, catalogNameId }])
+  );
+  const own = await readPrices(tx, "own", stamps.map((s) => s.id), editionById);
+  const pricesByStamp = new Map(stamps.map((s) => [s.id, own.get(s.id) ?? []]));
+  // What a copy still unsettled under an umbrella that can also be the main type is worth (#2873) —
+  // read only for such an umbrella and absent for the rest; `canBeMainType` arrives with the variant
+  // flags.
+  const mainTypeIds = stamps.filter((s) => s.canBeMainType).map((s) => s.id);
+  const unsettled = await readPrices(tx, "unsettled", mainTypeIds, editionById);
+  const unsettledByStamp = new Map(mainTypeIds.map((id) => [id, unsettled.get(id) ?? []]));
+  const currencies = [
+    ...new Set([...own.values(), ...unsettled.values()].flat().map((p) => p.currency)),
+  ];
 
   if (typed && typed.length > 0) {
     await applyTypedPrices(tx, typed, { pricesByStamp, primaryCatalogByStamp, currencies });
