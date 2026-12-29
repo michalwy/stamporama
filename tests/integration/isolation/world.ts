@@ -463,6 +463,11 @@ export function rowsOf(world: World): Record<string, Row> {
     sale_cancelled_line: { price: 1, position: 0 },
     sale_supply_line: { quantity: 1 },
     sale_packing_card: { cardNo: 1 },
+    postage_stamp: { value: 5, currency: "EUR", onHand: 50 },
+    "postage_stamp.unused": { value: 1, currency: "EUR", onHand: 50 },
+    "postage_stamp.mark": { mark: `${mark}A`, value: 3, currency: "EUR", serviceId: id("carrier_service"), onHand: 50 },
+    sale_franking: { saleId: id("sale"), kind: "stock", currency: "EUR", due: 5 },
+    sale_franking_line: { saleId: id("sale"), stampId: id("postage_stamp"), quantity: 1, value: 5 },
     sale_supply_use: { quantity: 1, batchId: id("purchase_supply_line"), lineId: id("sale_supply_line") },
     sale_attachment: { ...file, contentType: "image/jpeg", storageKey: `${id("collection")}/sale.jpg`, fileName: `${mark}.jpg` },
     // Sealed too, so that the seller's own reads can show the address (#3678).

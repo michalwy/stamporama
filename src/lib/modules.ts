@@ -266,7 +266,7 @@ export const MODULES: readonly ModuleDefinition[] = [
   {
     name: "sales",
     holds:
-      "sales, proposals, buyers, shipping, share links, conversation log, profit and loss",
+      "sales, proposals, buyers, shipping, postage stamps, share links, conversation log, profit and loss",
     patterns: [
       "sale*",
       "sold-units-summary",
@@ -277,6 +277,8 @@ export const MODULES: readonly ModuleDefinition[] = [
       "packing-list",
       "packing-mode",
       "envelope-*",
+      "franking-*",
+      "postage-stamp*",
       "tracking-rules",
       "service-supplies",
       "free-extra-*",

@@ -1620,6 +1620,11 @@ takes — *C6 envelope × 1, Transport card A6 × 2*. Service names are unique w
 service** on those that are: the [envelope](sales.md#addressing-the-envelope) of a sale sent by one is printed
 with the priority mark.
 
+**Postage stamps** says whether the letters of a service are franked with stamps: *Not used*, *On letters
+within the country* or *On letters abroad*. A sale sent by such a service
+[suggests which stamps to stick on](sales.md#franking-the-letter). Leave it at *Not used* for what is paid at
+the counter or online.
+
 Carriers and their rate lists belong to the **collection**, never to a platform: the same Poczta
 Polska carries an Allegro parcel and a Delcampe one, tracks both at the same address and charges you
 the same for both. What a platform has is its [shipping options](platforms.md#shipping-options) — what

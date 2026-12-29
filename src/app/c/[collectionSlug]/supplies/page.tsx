@@ -3,7 +3,9 @@ import { headers } from "next/headers";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { auth } from "@/lib/auth";
 import { getCollectionBySlug } from "@/lib/shell/collection-access";
+import { getCarriers } from "@/lib/carriers";
 import { getSuppliesStock } from "@/lib/packing-supplies";
+import { listPostageStamps } from "@/lib/postage-stamps";
 import { Screen } from "@/app/screen";
 import { SuppliesPanel } from "./supplies-panel";
 
@@ -26,7 +28,12 @@ export default async function SuppliesPage({ params }: SuppliesPageProps) {
   const collection = await getCollectionBySlug(session.user.id, collectionSlug);
   if (!collection) notFound();
 
-  const stock = await getSuppliesStock(session.user.id, collection.id);
+  const [stock, postageStamps, carriers] = await Promise.all([
+    getSuppliesStock(session.user.id, collection.id),
+    listPostageStamps(session.user.id, collection.id),
+    // What a postage stamp without a printed value can be worth (#3746).
+    getCarriers(session.user.id, collection.id),
+  ]);
   // Computed at request time, so a use's date defaults to today without the client's clock.
   const today = new Date().toISOString().slice(0, 10);
 
@@ -36,6 +43,8 @@ export default async function SuppliesPage({ params }: SuppliesPageProps) {
         collectionId={collection.id}
         collectionSlug={collectionSlug}
         stock={stock}
+        postageStamps={postageStamps}
+        carriers={carriers}
         today={today}
       />
     </Screen>

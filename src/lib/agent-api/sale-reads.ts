@@ -23,6 +23,7 @@ import { SALE_RECORD_STATUSES, isSaleStatus } from "../sale-status";
 import { canChooseSaleSet, isSaleChoiceOpen, isSaleShareExpired, SALE_SHARE_UNREADABLE_MESSAGE } from "../sale-share-rules";
 import type { ShareAddress } from "../share-address";
 import { invalidRequest } from "./errors";
+import { agentFranking, type AgentFranking } from "./franking-reads";
 
 /** The fulfilment statuses, in lifecycle order, then `cancelled` (#2500) — `list_sales`'s closed
  *  vocabulary. */
@@ -122,6 +123,8 @@ export interface AgentSale {
   readonly commission: string | null;
   readonly shippingCost: string | null;
   readonly shippingCurrency: string | null;
+  /** The postage stamps stuck on its letter (#3746), or null where none are recorded. */
+  readonly stampsStuckOn: AgentFranking | null;
   readonly net: string;
   /** How the sale was cancelled (#2500), or null on a sale that is not. A cancelled sale has no
    *  `lines` — they were released — and its `net` is zero: it counts nowhere. */
@@ -421,6 +424,7 @@ export function saleRecord(
     commission: string | null;
     shippingCost: string | null;
     shippingCurrency: string | null;
+    franking?: Parameters<typeof agentFranking>[0];
     netProceeds: string;
     cancelReason: string | null;
     cancelledAt: Date | null;
@@ -472,6 +476,7 @@ export function saleRecord(
     commission: detail.commission,
     shippingCost: detail.shippingCost,
     shippingCurrency: detail.shippingCurrency,
+    stampsStuckOn: agentFranking(detail.franking ?? null),
     net: detail.netProceeds,
     cancelled: detail.cancelledAt
       ? {

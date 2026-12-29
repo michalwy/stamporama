@@ -8,6 +8,7 @@
 //
 // Pure: no Prisma, no `server-only`.
 
+import type { StampLetter } from "../franking-rules";
 import { invalidRequest } from "./errors";
 
 // ── Money ────────────────────────────────────────────────────────────────────
@@ -154,6 +155,9 @@ export interface AgentCarrierService {
   readonly currency: string;
   /** Whether the collector marked it a priority service: its envelopes are printed with the priority mark. */
   readonly priority: boolean;
+  /** Whether its letters are franked with postage stamps: `domestic` or `abroad` says where they go, null
+   *  that it takes none. */
+  readonly stampLetter: StampLetter | null;
   /** The packing supplies a parcel sent this way usually takes. */
   readonly supplies: readonly AgentServiceSupply[];
   /** How many platform shipping options are sent by it. */
@@ -178,6 +182,7 @@ interface CarrierSource {
     readonly cost: string;
     readonly currency: string;
     readonly priority: boolean;
+    readonly stampLetter: StampLetter | null;
     readonly supplies: readonly { supplyId: string; name: string; quantity: number }[];
   }[];
 }
@@ -197,6 +202,7 @@ export function carrier(
       cost: service.cost,
       currency: service.currency,
       priority: service.priority,
+      stampLetter: service.stampLetter,
       supplies: service.supplies.map((s) => ({ supplyId: s.supplyId, name: s.name, quantity: s.quantity })),
       optionCount: optionCounts.get(service.id) ?? 0,
     })),

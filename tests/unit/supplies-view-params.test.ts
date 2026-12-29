@@ -49,6 +49,7 @@ describe("suppliesTabOf", () => {
     assert.equal(suppliesTabOf(null), "summary");
     assert.equal(suppliesTabOf("other"), "summary");
     assert.equal(suppliesTabOf("register"), "register");
+    assert.equal(suppliesTabOf("stamps"), "stamps");
   });
 });
 

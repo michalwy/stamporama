@@ -43,6 +43,13 @@ export const buyingOperations: OperationList = {
   update_packing_supply: ({ id }) => ({ supplyId: id("packing_supply"), name: TYPED }),
   record_supply_use: ({ id }) => ({ supply: id("packing_supply"), quantity: 1, used_on: "2026-06-05", note: TYPED }),
   update_supply_use: ({ id }) => ({ useId: id("supply_own_use"), supply: id("packing_supply"), quantity: 2 }),
+  list_postage_stamps: () => ({}),
+  add_postage_stamps: ({ id }) => ({ stamps: ["5.00: 2", `${TYPED}: 3`], service: id("carrier_service") }),
+  set_postage_stamp_count: ({ id }) => ({ stampId: id("postage_stamp"), count: 7 }),
+  update_postage_stamp: ({ id }) => ({ stampId: id("postage_stamp.mark"), mark: TYPED, service: id("carrier_service.unused") }),
+  suggest_franking: ({ id }) => ({ sale_id: id("sale.second"), amount: "6.00" }),
+  record_franking: ({ id }) => ({ saleId: id("sale.second"), stamps: [`${id("postage_stamp")}: 1`], due: "5.00" }),
+  undo_franking: ({ id }) => ({ saleId: id("sale") }),
 
   list_auction_watchlist: () => ({}),
   summarize_auction_exposure: () => ({}),

@@ -81,6 +81,8 @@ export interface SaleListItem {
   /** The tracking link (#491), off the same carrier in force the sale's own screen reads
    *  ({@link parcelInForce}), or null when there is no number or no tracking address. */
   trackingUrl: string | null;
+  /** Postage stamps stuck on its letter from stock (#3746): what deleting it asks about. */
+  stampsStuckOn: number;
   createdAt: Date;
 }
 
@@ -112,6 +114,7 @@ const SALE_LIST_SELECT = {
   lines: {
     select: { price: true, setChoicePending: true, _count: { select: { items: true } } },
   },
+  franking: { select: { kind: true, lines: { select: { quantity: true } } } },
   supplyLines: SALE_SUPPLY_COST_SELECT,
   cancelReason: true,
   cancelledLines: { select: { price: true } },
@@ -146,8 +149,14 @@ function toCancelledSaleListItem(
     apiReview: readSaleApiReviewMark(row),
     note: row.note,
     ...saleListTracking(row),
+    stampsStuckOn: stampsStuckOn(row.franking),
     createdAt: row.createdAt,
   };
+}
+
+/** The postage stamps from stock on its letter (#3746). */
+function stampsStuckOn(franking: { kind: string; lines: { quantity: number }[] } | null): number {
+  return franking?.kind === "stock" ? franking.lines.reduce((sum, l) => sum + l.quantity, 0) : 0;
 }
 
 /** The list row's parcel fields (#3001): the number, and the link the sale's own screen draws. */
@@ -190,6 +199,7 @@ function toSaleListItem(
     buyer: { name: string } | null;
     lines: { price: Prisma.Decimal; setChoicePending: boolean; _count: { items: number } }[];
     supplyLines: SaleSupplyCostRow[];
+    franking: { kind: string; lines: { quantity: number }[] } | null;
     cancelReason: string | null;
     cancelledLines: { price: Prisma.Decimal }[];
     trackingCode: string | null;
@@ -225,6 +235,7 @@ function toSaleListItem(
     apiReview: readSaleApiReviewMark(row),
     note: row.note,
     ...saleListTracking(row),
+    stampsStuckOn: stampsStuckOn(row.franking),
     createdAt: row.createdAt,
   };
 }

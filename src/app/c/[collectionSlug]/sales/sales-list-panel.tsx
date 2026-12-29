@@ -26,6 +26,7 @@ import { SearchFieldsControl } from "@/app/c/[collectionSlug]/shared/search-fiel
 import { SALE_SEARCH_FIELDS, SALE_SEARCH_FIELD_KEYS } from "@/lib/sale-search-fields";
 import { saleStatusMeta } from "./sale-status";
 import { isSaleCancelled, isSaleRecordStatus, SALE_RECORD_STATUSES } from "@/lib/sale-status";
+import { ReturnStampsBox } from "./return-stamps-box";
 import { SaleRow } from "./sale-row";
 import { SaleFormDialog } from "./sale-form-dialog";
 import { useToast } from "@/app/toast-provider";
@@ -34,7 +35,7 @@ import { useContacts } from "@/app/c/[collectionSlug]/contacts/use-contacts-quer
 type DialogState =
   | { kind: "none" }
   | { kind: "record" }
-  | { kind: "delete"; sale: SaleListItem };
+  | { kind: "delete"; sale: SaleListItem; returnStamps: boolean };
 
 interface SalesListPanelProps {
   collectionId: string;
@@ -373,7 +374,7 @@ export function SalesListPanel({ collectionId, collectionSlug, baseCurrency, tod
                 sale={sale}
                 collectionSlug={collectionSlug}
                 isLast={idx === rows.length - 1 && !hasNextPage}
-                onDelete={(row) => setDialog({ kind: "delete", sale: row })}
+                onDelete={(row) => setDialog({ kind: "delete", sale: row, returnStamps: true })}
                 onConfirmReview={confirmReview}
               />
             ))}
@@ -418,9 +419,21 @@ export function SalesListPanel({ collectionId, collectionSlug, baseCurrency, tod
         <ConfirmDialog
           title="Delete sale"
           message={
-            isSaleCancelled(dialog.sale.status)
-              ? "This removes the cancelled sale's record, and the buyer's count of cancelled sales with it. This cannot be undone."
-              : "This removes the sale record and leaves no trace of it. The copies it retired become available again and any offers it marked sold return to active. A buyer who never paid is better recorded by cancelling the sale on its own screen. This cannot be undone."
+            <>
+              {isSaleCancelled(dialog.sale.status)
+                ? "This removes the cancelled sale's record, and the buyer's count of cancelled sales with it. This cannot be undone."
+                : "This removes the sale record and leaves no trace of it. The copies it retired become available again and any offers it marked sold return to active. A buyer who never paid is better recorded by cancelling the sale on its own screen. This cannot be undone."}
+              {dialog.sale.stampsStuckOn > 0 && (
+                <span style={{ display: "block", marginTop: "1rem" }}>
+                  <ReturnStampsBox
+                    count={dialog.sale.stampsStuckOn}
+                    checked={dialog.returnStamps}
+                    onChange={(returnStamps) => setDialog({ ...dialog, returnStamps })}
+                    disabled={isPending}
+                  />
+                </span>
+              )}
+            </>
           }
           actionLabel="Delete sale"
           pendingLabel="Deleting…"
@@ -431,7 +444,9 @@ export function SalesListPanel({ collectionId, collectionSlug, baseCurrency, tod
           onConfirm={() => {
             startTransition(async () => {
               const { deleteSaleAction } = await import("@/app/actions/sales");
-              const result = await deleteSaleAction(collectionId, dialog.sale.id);
+              const result = await deleteSaleAction(collectionId, dialog.sale.id, {
+                returnStamps: dialog.returnStamps,
+              });
               if (result.status === "success") {
                 setDialog({ kind: "none" });
                 invalidateAll(collectionId);

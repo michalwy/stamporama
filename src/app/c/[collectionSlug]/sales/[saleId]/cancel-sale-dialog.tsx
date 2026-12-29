@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { DialogShell, DialogActions } from "@/app/dialog-shell";
+import { ReturnStampsBox } from "@/app/c/[collectionSlug]/sales/return-stamps-box";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
 import { formControl } from "@/app/control-style";
@@ -130,11 +131,14 @@ interface CancelSaleDialogProps {
   lines: readonly SaleDetailLine[];
   /** The offers the sale closed — the ones asked about, one row each. */
   closedOfferIds: readonly string[];
+  /** Postage stamps stuck on its letter from stock (#3746); 0 asks nothing about them. */
+  stampsStuckOn: number;
   isPending: boolean;
   error?: string;
   onConfirm: (
     reason: string,
     offerOutcomes: Record<string, CancelOfferOutcome>,
+    returnStamps: boolean,
   ) => void;
   onClose: () => void;
 }
@@ -152,12 +156,14 @@ export function CancelSaleDialog({
   saleNo,
   lines,
   closedOfferIds,
+  stampsStuckOn,
   isPending,
   error,
   onConfirm,
   onClose,
 }: CancelSaleDialogProps) {
   const [reason, setReason] = useState(DEFAULT_CANCEL_REASON);
+  const [returnStamps, setReturnStamps] = useState(true);
   const [outcomes, setOutcomes] = useState<Record<string, CancelOfferOutcome>>(
     () =>
       Object.fromEntries(
@@ -225,6 +231,16 @@ export function CancelSaleDialog({
             optional
           </span>
         </div>
+        {stampsStuckOn > 0 && (
+          <div style={{ marginBottom: "1.25rem" }}>
+            <ReturnStampsBox
+              count={stampsStuckOn}
+              checked={returnStamps}
+              onChange={setReturnStamps}
+              disabled={isPending}
+            />
+          </div>
+        )}
         {closed.length > 0 && (
           <>
             <div
@@ -388,7 +404,7 @@ export function CancelSaleDialog({
           ) : undefined
         }
         onCancel={onClose}
-        onAction={() => onConfirm(reason, outcomes)}
+        onAction={() => onConfirm(reason, outcomes, returnStamps)}
       />
     </DialogShell>
   );

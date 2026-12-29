@@ -1,6 +1,7 @@
 import "server-only";
 import { collectionDb } from "../../db-handles";
 import { COMMON_CURRENCIES } from "../../currencies";
+import { isStampLetter, type StampLetter } from "../../franking-rules";
 import { parseTrackingUrlTemplate } from "../../tracking-rules";
 import {
   createCarrier,
@@ -365,6 +366,22 @@ const SERVICE_PRIORITY_PARAMETER: ParameterSpec = {
     "true for a priority service: the envelope of a sale sent by it is printed with the priority mark. A new service is none unless it says so.",
 };
 
+const SERVICE_STAMP_LETTER_PARAMETER: ParameterSpec = {
+  name: "stamp_letter",
+  in: "body",
+  type: "string",
+  required: false,
+  values: ["domestic", "abroad", "none"],
+  description:
+    "Whether its letters are franked with postage stamps, and where they go: `domestic` within the country, `abroad` to another one, `none` for a service that takes no stamps, which a new service is unless it says so. `suggest_franking` suggests stamps only for a service that takes them.",
+};
+
+/** `undefined` where the call does not say. */
+function stampLetterOf(params: ParsedParams): StampLetter | null | undefined {
+  const raw = optionalString(params, "stamp_letter");
+  return raw === null ? undefined : isStampLetter(raw) ? raw : null;
+}
+
 export async function addCarrierService(
   context: OperationContext,
   params: ParsedParams
@@ -381,6 +398,7 @@ export async function addCarrierService(
     cost,
     currency,
     priority: optionalBoolean(params, "priority") ?? undefined,
+    stampLetter: stampLetterOf(params),
     supplies,
   });
   return carrierById(context, owner.id);
@@ -399,6 +417,7 @@ export const addCarrierServiceOperation: Operation = {
     SERVICE_COST_PARAMETER,
     SERVICE_CURRENCY_PARAMETER,
     SERVICE_PRIORITY_PARAMETER,
+    SERVICE_STAMP_LETTER_PARAMETER,
     SERVICE_SUPPLIES_PARAMETER,
   ],
   result: { kind: "object", description: "The carrier with its rate list as it now stands, in `list_carriers`' shape." },
@@ -431,11 +450,13 @@ export async function editCarrierService(
   const costRaw = optionalString(params, "cost");
   const currency = optionalString(params, "currency");
   const priority = optionalBoolean(params, "priority");
+  const stampLetter = stampLetterOf(params);
   const sentSupplies = params.supplies !== undefined;
   const clearSupplies = stringList(params, "clear").includes("supplies");
   if (sentSupplies && clearSupplies) sentAndCleared("supplies");
-  if (name === null && costRaw === null && currency === null && priority === null && !sentSupplies && !clearSupplies) {
-    nothingToChange(["name", "cost", "currency", "priority", "supplies", "clear"]);
+  const says = name !== null || costRaw !== null || currency !== null || priority !== null || stampLetter !== undefined;
+  if (!says && !sentSupplies && !clearSupplies) {
+    nothingToChange(["name", "cost", "currency", "priority", "stamp_letter", "supplies", "clear"]);
   }
   const supplies = clearSupplies
     ? []
@@ -448,6 +469,7 @@ export async function editCarrierService(
     cost: costRaw !== null ? parseMoney(costRaw, "cost") : current.cost.toFixed(2),
     currency: currency ?? current.currency,
     priority: priority ?? undefined,
+    stampLetter,
     supplies,
   });
   return carrierById(context, current.carrierId);
@@ -458,7 +480,7 @@ export const updateCarrierServiceOperation: Operation = {
   method: "PATCH",
   path: "/carrier-services/{serviceId}",
   description:
-    "Correct a carrier service: its name, its cost, its currency, whether it is a priority service, or its usual packing supplies. Only what is sent changes, and `supplies` replaces the whole list. Sales already recorded keep their postage and their supplies — both are defaults read when an option is chosen.",
+    "Correct a carrier service: its name, its cost, its currency, whether it is a priority service, whether its letters are franked with postage stamps, or its usual packing supplies. Only what is sent changes, and `supplies` replaces the whole list. Sales already recorded keep their postage and their supplies — both are defaults read when an option is chosen.",
   writes: true,
   parameters: [
     SERVICE_ID_PARAMETER,
@@ -466,6 +488,7 @@ export const updateCarrierServiceOperation: Operation = {
     { ...SERVICE_COST_PARAMETER, required: false },
     { ...SERVICE_CURRENCY_PARAMETER, description: "The currency the postage is paid in." },
     SERVICE_PRIORITY_PARAMETER,
+    SERVICE_STAMP_LETTER_PARAMETER,
     SERVICE_SUPPLIES_PARAMETER,
     {
       name: "clear",

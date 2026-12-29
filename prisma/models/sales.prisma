@@ -283,6 +283,77 @@ model SalePackingCard {
   @@map("sale_packing_card")
 }
 
+// A kind of **postage stamp the collector franks letters with** (#3746, the owner, 2026-12-29), and how
+// many are on hand. Neither a copy in the collection nor a packing supply: a supply's price comes from
+// purchases and is added on top of the postage, so a stamp kept there would be paid for twice. What the
+// collector paid for the stamps is not recorded; on a sale they count at what they are worth.
+//
+// `mark` null is a stamp with its value printed on it: `value` in `currency`. A stamp **without** one has
+// what is on it in `mark` (*A*, *1st*, *Forever*), the collector's own words, and is worth what the
+// service `serviceId` names costs now, or the amount in `value`. With a service, `value` and `currency`
+// hold what it cost when the stamp was last saved, for when the service goes. `abroad` allows such a stamp
+// on letters abroad; a printed value is good on any letter.
+//
+// Unique per collection by currency and value, or by mark in any case: partial indexes, which only the
+// migration says (`20261229110000_postage_stamps`).
+model PostageStamp {
+  id           String   @id @default(cuid())
+  collectionId String
+  mark         String?
+  value        Decimal  @db.Decimal(10, 2)
+  currency     String
+  serviceId    String?
+  abroad       Boolean  @default(false)
+  // Counted down when stamps are stuck on, up when they are added or come back. Never below zero.
+  onHand       Int      @default(0)
+  createdAt    DateTime @default(now())
+
+  collection Collection      @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  service    CarrierService? @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  lines      SaleFrankingLine[]
+
+  @@index([collectionId])
+  @@index([serviceId])
+  @@map("postage_stamp")
+}
+
+// What the letter of a sale was franked with (#3746). **No row means not known, never no stamps.**
+//
+// `kind`: `stock` — stuck on, so the stamps left the stock and the sale's postage is their values added
+// up; `past` — filled in afterwards, which touched neither; `unknown` — the collector does not remember
+// (both #3747). `previous*` is the postage the sale had before, which *Undo* puts back.
+model SaleFranking {
+  saleId               String   @id
+  kind                 String
+  // What the letter had to be paid with, and the currency of it and of every line.
+  due                  Decimal? @db.Decimal(10, 2)
+  currency             String?
+  previousCost         Decimal? @db.Decimal(10, 2)
+  previousCurrency     String?
+  previousFxRateToBase Decimal?
+  createdAt            DateTime @default(now())
+
+  sale  Sale               @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  lines SaleFrankingLine[]
+
+  @@map("sale_franking")
+}
+
+// So many of one stamp on a sale's letter, at what one was worth then: a later rate changes nothing here.
+model SaleFrankingLine {
+  saleId   String
+  stampId  String
+  quantity Int
+  value    Decimal @db.Decimal(10, 2)
+
+  franking SaleFranking @relation(fields: [saleId], references: [saleId], onDelete: Cascade)
+  stamp    PostageStamp @relation(fields: [stampId], references: [id], onDelete: NoAction)
+
+  @@id([saleId, stampId])
+  @@index([stampId])
+  @@map("sale_franking_line")
+}
+
 // A sale transaction (ADR-0012). Single platform, single currency. Shared amounts —
 // buyer-paid handling (+), my actual shipping (−), platform commission (−, entered manually) —
 // are allocated proportionally to line sale prices by the pure engine (#163). `fxRateToBase`
@@ -431,6 +502,8 @@ model Sale {
   // Packing supplies the parcel used (#1898): with the postage, what *my shipping* is.
   supplyLines   SaleSupplyLine[]
   packingCards  SalePackingCard[]
+  // The postage stamps on its letter (#3746), or none recorded.
+  franking      SaleFranking?
   statusEvents  SaleStatusEvent[]
   // What a cancelled sale had sold (#2500) — see `SaleCancelledLine`. Empty on any other sale.
   cancelledLines SaleCancelledLine[]
@@ -546,6 +619,9 @@ model CarrierService {
   // Whether it is a priority service (#3744), said by the collector and never read off the name: an
   // envelope sent by one is printed with the priority mark.
   priority     Boolean  @default(false)
+  // Whether a letter sent by it is franked with postage stamps, and where it goes (#3746): `domestic` or
+  // `abroad`, or null for a service paid at the counter. Said by the collector: no post's rules are here.
+  stampLetter  String?
   createdAt    DateTime @default(now())
 
   collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
@@ -556,6 +632,8 @@ model CarrierService {
   sentSales  Sale[]           @relation("SaleSentAs")
   // The packing supplies a parcel sent this way usually takes (#1899).
   supplies   CarrierServiceSupply[]
+  // The stamps without a printed value that are worth what this service costs (#3746).
+  postageStamps PostageStamp[]
 
   // The name is the pick-list within its carrier.
   @@unique([carrierId, name])

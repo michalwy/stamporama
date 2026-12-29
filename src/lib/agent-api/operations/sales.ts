@@ -357,7 +357,7 @@ export const getSaleOperation: Operation = {
   result: {
     kind: "object",
     description:
-      "The sale. Each line is one sold set: `offerNo` is the offer it sold from — null, with `offerId` and `setId`, on a set of copies sold on no offer — `fromPlatform` the marketplace that offer is listed on where it is not the sale's own, `set` how the set reads, `price` what it sold for in the sale's `currency`, and `copies` the copies that left with it; `setChoicePending` says the line names one of the offer's interchangeable sets that nobody has chosen yet, and `freeExtra` marks the sale's free extras — copies given away at 0, all on one line. `gross` is the lines added up; `buyerHandling` and `commission` are in the sale's currency, `buyerPaidTotal` in `buyerPaidCurrency` — the sale's own unless the buyer paid in another, when `buyerHandling` is derived through the exchange rates and only approximate — `shippingCost` in `shippingCurrency`, and `net` in `baseCurrency`. `note` is the collector's own private remark, or null. `toReview` is present while what this API recorded waits for the collector's confirmation. Each line's `chosenByBuyerAt` says when the buyer picked that set through the copy-choice link. `followUp` is what the sale waits on: `buyerLink` — the buyer's copy-choice link, null when there is none, its `state` `open`, `locked` (by the collector), `confirmed` (the buyer marked the choice final) or `expired`, `choiceOpen` — whether the buyer can still pick, which a packed or sent sale also closes — with when it was made, expires and was last opened, and its language; the link itself is not given here, only by `get_buyer_choice_link` when the collector asks for it — `setChoicesPending`, `packing` (every copy ticked packed, and how many are not), `shipping` (the option the buyer chose, the service and carrier in force, the tracking number and its link), `buyerRating`, the rating the collector gave the buyer on the marketplace, and `ratingDue`, true while a paid Colnect sale with its transaction page waits for that rating. Nothing on this surface changes any of these.",
+      "The sale. Each line is one sold set: `offerNo` is the offer it sold from — null, with `offerId` and `setId`, on a set of copies sold on no offer — `fromPlatform` the marketplace that offer is listed on where it is not the sale's own, `set` how the set reads, `price` what it sold for in the sale's `currency`, and `copies` the copies that left with it; `setChoicePending` says the line names one of the offer's interchangeable sets that nobody has chosen yet, and `freeExtra` marks the sale's free extras — copies given away at 0, all on one line. `gross` is the lines added up; `buyerHandling` and `commission` are in the sale's currency, `buyerPaidTotal` in `buyerPaidCurrency` — the sale's own unless the buyer paid in another, when `buyerHandling` is derived through the exchange rates and only approximate — `shippingCost` in `shippingCurrency`, and `net` in `baseCurrency`. `stampsStuckOn` is the postage stamps recorded on its letter by `record_franking` or in the app, or null when none are recorded, which does not mean that none were used. `note` is the collector's own private remark, or null. `toReview` is present while what this API recorded waits for the collector's confirmation. Each line's `chosenByBuyerAt` says when the buyer picked that set through the copy-choice link. `followUp` is what the sale waits on: `buyerLink` — the buyer's copy-choice link, null when there is none, its `state` `open`, `locked` (by the collector), `confirmed` (the buyer marked the choice final) or `expired`, `choiceOpen` — whether the buyer can still pick, which a packed or sent sale also closes — with when it was made, expires and was last opened, and its language; the link itself is not given here, only by `get_buyer_choice_link` when the collector asks for it — `setChoicesPending`, `packing` (every copy ticked packed, and how many are not), `shipping` (the option the buyer chose, the service and carrier in force, the tracking number and its link), `buyerRating`, the rating the collector gave the buyer on the marketplace, and `ratingDue`, true while a paid Colnect sale with its transaction page waits for that rating. Nothing on this surface changes any of these.",
   },
   handler: async (context, params) => readSale(context, params),
 };
@@ -1212,6 +1212,7 @@ export async function cancelSaleThroughAgent(context: OperationContext, params: 
     cancelSaleThroughApi(context.ownerId, context.collectionId, saleId, {
       reason: optionalString(params, "reason"),
       offerOutcomes,
+      returnStamps: optionalBoolean(params, "return_postage_stamps") ?? true,
     })
   );
   return readSaleById(context, saleId);
@@ -1222,7 +1223,7 @@ export const cancelSaleOperation: Operation = {
   method: "POST",
   path: "/sales/{saleId}/cancel",
   description:
-    "Cancel a sale the buyer never paid for, as the app's Cancel sale does. The sale is kept with the status `cancelled` and counts nowhere — not in revenue, profit or sold counts. Its copies become available again and its packing supplies go back to stock. Each offer the sale closed goes back to active (marked out of step with its listing), or is withdrawn when named in `withdraw`. Only a sale not yet sent can be cancelled, and a cancelled sale is never reopened — a buyer who pays after all is a new sale. The sale waits for the collector's review.",
+    "Cancel a sale the buyer never paid for, as the app's Cancel sale does. The sale is kept with the status `cancelled` and counts nowhere — not in revenue, profit or sold counts. Its copies become available again and its packing supplies and postage stamps go back to stock. Each offer the sale closed goes back to active (marked out of step with its listing), or is withdrawn when named in `withdraw`. Only a sale not yet sent can be cancelled, and a cancelled sale is never reopened — a buyer who pays after all is a new sale. The sale waits for the collector's review.",
   writes: true,
   parameters: [
     SALE_ID_PARAMETER,
@@ -1240,6 +1241,14 @@ export const cancelSaleOperation: Operation = {
       required: false,
       description:
         "The offers the sale closed that are to be withdrawn rather than put back on sale, by their ids from `get_sale`'s lines. Every other offer the sale closed goes back to active; an offer the sale did not close only gets its set back. Left out, every offer goes back to active.",
+    },
+    {
+      name: "return_postage_stamps",
+      in: "body",
+      type: "boolean",
+      required: false,
+      description:
+        "Whether postage stamps stuck on its letter go back to stock. They do when this is left out; send false when they cannot be used again.",
     },
   ],
   result: {
