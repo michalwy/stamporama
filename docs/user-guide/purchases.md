@@ -3415,6 +3415,9 @@ sort**, and — optionally — files the whole order into one location in a sing
 *Incoming box*), so nothing is loose while you work through it. You refine each copy's real
 location later, during sorting.
 
+An order with no copies, such as one of packing supplies alone, is marked arrived at once: there is
+nothing to file, so no location is asked for.
+
 ### Sorting copies
 
 Sorting is where **To sort** copies become **Delivered** (in your collection). Work at
