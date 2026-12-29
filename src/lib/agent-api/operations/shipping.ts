@@ -29,13 +29,16 @@ import {
   SupplyOwnUseShortError,
   updateSupplyOwnUse,
 } from "../../supply-own-uses";
-import { invalidRequest, notFound } from "../errors";
+import { logError } from "../../platform/server-log";
+import { checkBatchSize, countStatuses, parseLineFields, refusalOf, refused, type BatchRefusal } from "../batch";
+import { invalidRequest, isApiError, notFound } from "../errors";
 import { listResponse, parseListWindow } from "../list";
 import {
   optionalBoolean,
   optionalString,
   requiredInteger,
   optionalInteger,
+  parseParameters,
   requiredString,
   stringList,
 } from "../params";
@@ -44,10 +47,13 @@ import { resolveVocabularyValue } from "../vocabulary";
 import {
   assertUnits,
   carrier as carrierProjection,
+  MAX_SERVICE_UPDATES,
   packingSupply as supplyProjection,
   parseMoney,
   parseSupplyEntry,
   resolveNamedRow,
+  SERVICE_UPDATE_EXAMPLE,
+  serviceChanges,
   serviceRows,
   shippingOption as optionProjection,
   supplyRows,
@@ -58,8 +64,11 @@ import { loadCollectionHeader } from "./reads-shared";
 import type {
   AgentCarrier,
   AgentPackingSupply,
+  AgentServiceChanges,
+  AgentServiceSupply,
   AgentShippingOption,
   AgentSupplyUse,
+  ServiceState,
 } from "../shipping-reads";
 import type { ListResponse } from "../list";
 import type { Operation, OperationContext, ParameterSpec, ParsedParams } from "../types";
@@ -291,9 +300,11 @@ export const updateCarrierOperation: Operation = {
 async function resolveServiceSupplies(
   context: OperationContext,
   entries: readonly string[]
-): Promise<{ supplyId: string; quantity: number }[]> {
+): Promise<AgentServiceSupply[]> {
   if (entries.length === 0) return [];
-  const rows = supplyRows(await listPackingSupplies(context.ownerId, context.collectionId));
+  const supplies = await listPackingSupplies(context.ownerId, context.collectionId);
+  const rows = supplyRows(supplies);
+  const names = new Map(supplies.map((supply) => [supply.id, supply.name]));
   const seen = new Set<string>();
   return entries.map((text) => {
     const entry = parseSupplyEntry(text, "supplies");
@@ -306,7 +317,7 @@ async function resolveServiceSupplies(
       throw invalidRequest(`"${entry.supply}" is listed twice in "supplies". Each packing supply can be listed once per service.`);
     }
     seen.add(supplyId);
-    return { supplyId, quantity: entry.quantity };
+    return { supplyId, name: names.get(supplyId) ?? entry.supply, quantity: entry.quantity };
   });
 }
 
@@ -432,20 +443,50 @@ const SERVICE_ID_PARAMETER: ParameterSpec = {
   description: "The service's id, from `list_carriers`.",
 };
 
-export async function editCarrierService(
-  context: OperationContext,
-  params: ParsedParams
-): Promise<AgentCarrier> {
-  const serviceId = requiredString(params, "serviceId");
-  const current = await collectionDb(context.collectionId).carrierService.findFirst({
+/** A service as it stands before an edit, with the carrier it belongs to. */
+type StoredService = ServiceState & { readonly id: string; readonly carrierId: string };
+
+/** The service a call names, in the token's collection. */
+async function assertService(context: OperationContext, serviceId: string): Promise<StoredService> {
+  const row = await collectionDb(context.collectionId).carrierService.findFirst({
     where: { id: serviceId, collectionId: context.collectionId, collection: { ownerId: context.ownerId } },
-    select: { id: true, carrierId: true, name: true, cost: true, currency: true },
+    select: {
+      id: true,
+      carrierId: true,
+      name: true,
+      cost: true,
+      currency: true,
+      priority: true,
+      stampLetter: true,
+      supplies: {
+        orderBy: { supply: { name: "asc" } },
+        select: { supplyId: true, quantity: true, supply: { select: { name: true } } },
+      },
+    },
   });
-  if (!current) {
+  if (!row) {
     throw notFound(
       `No carrier service with id "${serviceId}" is in this token's collection. \`list_carriers\` lists each carrier's services with their ids.`
     );
   }
+  return {
+    ...row,
+    cost: row.cost.toFixed(2),
+    stampLetter: isStampLetter(row.stampLetter) ? row.stampLetter : null,
+    supplies: row.supplies.map((s) => ({ supplyId: s.supplyId, name: s.supply.name, quantity: s.quantity })),
+  };
+}
+
+/**
+ * One edit of one service, checked and written — what `update_carrier_service` and each entry of
+ * `update_carrier_services` (#3752) do. It answers with the fields that changed, before and after;
+ * where none did, nothing is written.
+ */
+async function applyServiceEdit(
+  context: OperationContext,
+  current: StoredService,
+  params: ParsedParams
+): Promise<AgentServiceChanges> {
   const name = optionalString(params, "name");
   const costRaw = optionalString(params, "cost");
   const currency = optionalString(params, "currency");
@@ -458,49 +499,175 @@ export async function editCarrierService(
   if (!says && !sentSupplies && !clearSupplies) {
     nothingToChange(["name", "cost", "currency", "priority", "stamp_letter", "supplies", "clear"]);
   }
-  const supplies = clearSupplies
-    ? []
-    : sentSupplies
-      ? await resolveServiceSupplies(context, stringList(params, "supplies"))
-      : undefined;
-  if (name !== null && name !== current.name) await assertServiceNameFree(context.collectionId, current.carrierId, name, current.id);
-  await updateCarrierService(context.ownerId, context.collectionId, current.id, {
+  const next: ServiceState = {
     name: name ?? current.name,
-    cost: costRaw !== null ? parseMoney(costRaw, "cost") : current.cost.toFixed(2),
+    cost: costRaw !== null ? parseMoney(costRaw, "cost") : current.cost,
     currency: currency ?? current.currency,
-    priority: priority ?? undefined,
-    stampLetter,
-    supplies,
+    priority: priority ?? current.priority,
+    stampLetter: stampLetter === undefined ? current.stampLetter : stampLetter,
+    supplies: clearSupplies
+      ? []
+      : sentSupplies
+        ? await resolveServiceSupplies(context, stringList(params, "supplies"))
+        : current.supplies,
+  };
+  const changes = serviceChanges(current, next);
+  if (changes.name) await assertServiceNameFree(context.collectionId, current.carrierId, next.name, current.id);
+  if (Object.keys(changes).length === 0) return changes;
+  await updateCarrierService(context.ownerId, context.collectionId, current.id, {
+    name: next.name,
+    cost: next.cost,
+    currency: next.currency,
+    // Left out where they do not change, so the write leaves them alone.
+    priority: changes.priority ? next.priority : undefined,
+    stampLetter: changes.stampLetter ? next.stampLetter : undefined,
+    supplies: changes.supplies ? [...next.supplies] : undefined,
   });
+  return changes;
+}
+
+export async function editCarrierService(
+  context: OperationContext,
+  params: ParsedParams
+): Promise<AgentCarrier> {
+  const current = await assertService(context, requiredString(params, "serviceId"));
+  await applyServiceEdit(context, current, params);
   return carrierById(context, current.carrierId);
 }
+
+/** What one edit of a service may change — `update_carrier_service`'s body, and the lines of an
+ *  `update_carrier_services` entry. */
+const SERVICE_EDIT_PARAMETERS: readonly ParameterSpec[] = [
+  { ...SERVICE_NAME_PARAMETER, required: false },
+  { ...SERVICE_COST_PARAMETER, required: false },
+  { ...SERVICE_CURRENCY_PARAMETER, description: "The currency the postage is paid in." },
+  SERVICE_PRIORITY_PARAMETER,
+  SERVICE_STAMP_LETTER_PARAMETER,
+  SERVICE_SUPPLIES_PARAMETER,
+  {
+    name: "clear",
+    in: "body",
+    type: "string[]",
+    required: false,
+    description: "Send [\"supplies\"] to empty the service's usual packing supplies.",
+    values: ["supplies"],
+  },
+];
 
 export const updateCarrierServiceOperation: Operation = {
   name: "update_carrier_service",
   method: "PATCH",
   path: "/carrier-services/{serviceId}",
   description:
-    "Correct a carrier service: its name, its cost, its currency, whether it is a priority service, whether its letters are franked with postage stamps, or its usual packing supplies. Only what is sent changes, and `supplies` replaces the whole list. Sales already recorded keep their postage and their supplies — both are defaults read when an option is chosen.",
+    "Correct a carrier service: its name, its cost, its currency, whether it is a priority service, whether its letters are franked with postage stamps, or its usual packing supplies. Only what is sent changes, and `supplies` replaces the whole list. Sales already recorded keep their postage and their supplies — both are defaults read when an option is chosen. For more than one service use `update_carrier_services`, which changes up to 100 in one call and does not answer with the rate list.",
   writes: true,
-  parameters: [
-    SERVICE_ID_PARAMETER,
-    { ...SERVICE_NAME_PARAMETER, required: false },
-    { ...SERVICE_COST_PARAMETER, required: false },
-    { ...SERVICE_CURRENCY_PARAMETER, description: "The currency the postage is paid in." },
-    SERVICE_PRIORITY_PARAMETER,
-    SERVICE_STAMP_LETTER_PARAMETER,
-    SERVICE_SUPPLIES_PARAMETER,
-    {
-      name: "clear",
-      in: "body",
-      type: "string[]",
-      required: false,
-      description: "Send [\"supplies\"] to empty the service's usual packing supplies.",
-      values: ["supplies"],
-    },
-  ],
+  parameters: [SERVICE_ID_PARAMETER, ...SERVICE_EDIT_PARAMETERS],
   result: { kind: "object", description: "The service's carrier with its rate list as it now stands, in `list_carriers`' shape." },
   handler: async (context, params) => editCarrierService(context, params),
+};
+
+// ── Many services at once (#3752) ────────────────────────────────────────────
+
+/** The fields an `update_carrier_services` entry takes: the service, then `update_carrier_service`'s body. */
+const SERVICE_ENTRY_PARAMETERS: readonly ParameterSpec[] = [
+  { name: "service", in: "body", type: "string", required: true, description: "The service's id, from `list_carriers`." },
+  ...SERVICE_EDIT_PARAMETERS,
+];
+
+/** One service of `update_carrier_services`, answered. */
+export type AgentServiceUpdateAnswer =
+  | {
+      readonly index: number;
+      readonly status: "written";
+      readonly serviceId: string;
+      /** Its name after the call. */
+      readonly name: string;
+      readonly changed: AgentServiceChanges;
+    }
+  | { readonly index: number; readonly status: "unchanged"; readonly serviceId: string; readonly name: string }
+  /** `serviceId` as the entry sent it, where it sent one; `name` where that is a service here. */
+  | (BatchRefusal & { readonly serviceId?: string; readonly name?: string });
+
+export interface AgentServiceUpdateBatch {
+  readonly written: number;
+  readonly unchanged: number;
+  readonly refused: number;
+  readonly services: readonly AgentServiceUpdateAnswer[];
+}
+
+export async function editCarrierServices(
+  context: OperationContext,
+  params: ParsedParams
+): Promise<AgentServiceUpdateBatch> {
+  const entries = stringList(params, "updates");
+  checkBatchSize(entries, "updates", MAX_SERVICE_UPDATES, "service", SERVICE_UPDATE_EXAMPLE);
+  const seen = new Map<string, number>();
+  const services: AgentServiceUpdateAnswer[] = [];
+  for (const [index, entry] of entries.entries()) {
+    const fields = parseLineFields(entry, SERVICE_ENTRY_PARAMETERS, SERVICE_UPDATE_EXAMPLE);
+    if (!fields.ok) {
+      services.push(refused(index, fields.reason));
+      continue;
+    }
+    const sent = fields.body.service;
+    const serviceId = typeof sent === "string" ? sent : undefined;
+    const earlier = serviceId === undefined ? undefined : seen.get(serviceId);
+    if (earlier !== undefined) {
+      services.push({
+        ...refused(index, `It names the same service as the entry at index ${earlier}, which was answered first. Send each service once.`),
+        serviceId,
+      });
+      continue;
+    }
+    if (serviceId !== undefined) seen.set(serviceId, index);
+    let current: StoredService | undefined;
+    try {
+      if (serviceId !== undefined) current = await assertService(context, serviceId);
+      // `update_carrier_service`'s own parser and rules: an entry is exactly the body that call takes.
+      const one = parseParameters(SERVICE_ENTRY_PARAMETERS, {
+        path: {},
+        query: new URLSearchParams(),
+        body: fields.body,
+      });
+      current ??= await assertService(context, requiredString(one, "service"));
+      const changed = await applyServiceEdit(context, current, one);
+      const answer = { index, serviceId: current.id, name: changed.name?.after ?? current.name };
+      services.push(
+        Object.keys(changed).length === 0 ? { ...answer, status: "unchanged" } : { ...answer, status: "written", changed }
+      );
+    } catch (err) {
+      if (!isApiError(err)) logError("[api/v1] update_carrier_services entry failed", err);
+      services.push({
+        ...refusalOf(index, err),
+        ...(serviceId !== undefined ? { serviceId } : {}),
+        ...(current ? { name: current.name } : {}),
+      });
+    }
+  }
+  return { ...countStatuses(services, ["written", "unchanged", "refused"] as const), services };
+}
+
+export const updateCarrierServicesOperation: Operation = {
+  name: "update_carrier_services",
+  method: "PATCH",
+  path: "/carrier-services",
+  description: `Correct up to ${MAX_SERVICE_UPDATES} carrier services in one call, of one carrier or several — a new year's prices, or which services are priority and which take postage stamps. Each entry is \`update_carrier_service\` for one service, a field per line, and follows its rules: only what is sent changes, and \`supplies\` replaces the whole list. Entries are applied in the order sent and each is answered on its own — written, unchanged when the service already had everything sent, or refused with the reason — and a refused entry does not stop the others. The answer says what changed and carries no rate list; \`list_carriers\` reads one. Sales already recorded keep their postage and their supplies.`,
+  writes: true,
+  parameters: [
+    {
+      name: "updates",
+      in: "body",
+      type: "string[]",
+      required: true,
+      description: `One service per entry, at most ${MAX_SERVICE_UPDATES}, a field per line as \`name=value\`: ${SERVICE_UPDATE_EXAMPLE}. \`service\` is the service's id, from \`list_carriers\`, each service once a call. The other fields are \`update_carrier_service\`'s, at least one of them: \`name\`, \`cost\` ("9.50"), \`currency\`, \`priority\` (true or false), \`stamp_letter\` (\`domestic\`, \`abroad\`, or \`none\` to take the mark off), \`supplies\` ("C6 envelope: 1", a line per supply), and \`clear=supplies\` to empty them.`,
+    },
+  ],
+  result: {
+    kind: "object",
+    description:
+      "The counts `written`, `unchanged` and `refused`, and `services` in the order sent, each with its 0-based `index`, its `status`, and the service's `serviceId` and `name` as it now stands. A `written` one has `changed`: only the fields that changed (`name`, `cost`, `currency`, `priority`, `stampLetter`, `supplies`), each with its value `before` and `after` — `stampLetter` null where it takes no stamps, `supplies` as \"name: quantity\". A `refused` one has the `reason` and, where a value was rejected, the `accepted` ones.",
+  },
+  handler: async (context, params) => editCarrierServices(context, params),
 };
 
 // ── Platform shipping options ────────────────────────────────────────────────
@@ -1073,6 +1240,7 @@ export const shippingOperations: readonly Operation[] = [
   updateCarrierOperation,
   addCarrierServiceOperation,
   updateCarrierServiceOperation,
+  updateCarrierServicesOperation,
   listShippingOptionsOperation,
   createShippingOptionOperation,
   updateShippingOptionOperation,

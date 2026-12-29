@@ -34,6 +34,12 @@ export const buyingOperations: OperationList = {
   update_carrier: ({ id }) => ({ carrierId: id("carrier"), name: TYPED }),
   add_carrier_service: ({ id }) => ({ carrierId: id("carrier"), name: TYPED, cost: "3.00", supplies: [`${id("packing_supply")}: 1`] }),
   update_carrier_service: ({ id }) => ({ serviceId: id("carrier_service"), name: TYPED, supplies: [`${id("packing_supply")}: 2`] }),
+  update_carrier_services: ({ id }) => ({
+    updates: [
+      `service=${id("carrier_service")}\nname=${TYPED}\nsupplies=${id("packing_supply")}: 2`,
+      `service=${id("carrier_service.unused")}\ncost=3.10\nstamp_letter=domestic`,
+    ],
+  }),
   list_shipping_options: ({ id }) => ({ platform: id("platform.plain") }),
   create_shipping_option: ({ id }) => ({ platform: id("platform.plain"), name: TYPED, price: "4.00", service: id("carrier_service") }),
   update_shipping_option: ({ id }) => ({ optionId: id("shipping_option"), name: TYPED, service: id("carrier_service.unused") }),

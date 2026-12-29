@@ -12,7 +12,7 @@ import type {
   AgentSupplyUse,
 } from "../../src/lib/agent-api/shipping-reads";
 import type { AgentPurchase } from "../../src/lib/agent-api/purchase-reads";
-import type { AgentSupplyUseChange } from "../../src/lib/agent-api/operations/shipping";
+import type { AgentServiceUpdateBatch, AgentSupplyUseChange } from "../../src/lib/agent-api/operations/shipping";
 import type { AgentSupplyLineChange } from "../../src/lib/agent-api/operations/purchases";
 import type { ListResponse } from "../../src/lib/agent-api/list";
 
@@ -470,6 +470,217 @@ describe("shipping and packing data through the agent API (#1910)", () => {
     });
   });
 
+  describe("many carrier services at once (#3752)", () => {
+    const PATH = "/carrier-services";
+    let dhl: AgentCarrier;
+    /** A service's id by its name, among the ones this section works on. */
+    const ids = new Map<string, string>();
+
+    const update = (updates: string[]) => ok<AgentServiceUpdateBatch>(token, "PATCH", PATH, { updates });
+    const counts = ({ written, unchanged, refused }: AgentServiceUpdateBatch) => ({ written, unchanged, refused });
+    const stored = async (name: string) => {
+      const row = await prisma.carrierService.findUniqueOrThrow({
+        where: { id: ids.get(name)! },
+        include: { supplies: { include: { supply: true }, orderBy: { supply: { name: "asc" } } } },
+      });
+      return {
+        name: row.name,
+        cost: row.cost.toFixed(2),
+        currency: row.currency,
+        priority: row.priority,
+        stampLetter: row.stampLetter,
+        supplies: row.supplies.map((s) => `${s.supply.name}: ${s.quantity}`),
+      };
+    };
+
+    before(async () => {
+      dhl = await ok<AgentCarrier>(token, "POST", "/carriers", { name: "DHL" });
+      for (const name of ["A", "B", "C"]) {
+        dhl = await ok<AgentCarrier>(token, "POST", `/carriers/${dhl.carrierId}/services`, {
+          name,
+          cost: "5.00",
+          supplies: ["C6 envelope: 1"],
+        });
+      }
+      for (const service of dhl.services) ids.set(service.name, service.serviceId);
+    });
+
+    it("marks 60 services of one carrier in one call, and answers with no rate list", async () => {
+      const long = await prisma.carrier.create({ data: { collectionId, name: "Long list" } });
+      await prisma.carrierService.createMany({
+        data: Array.from({ length: 68 }, (_, i) => ({
+          collectionId,
+          carrierId: long.id,
+          name: `Service ${i}`,
+          cost: "1.00",
+          currency: "PLN",
+        })),
+      });
+      const rows = await prisma.carrierService.findMany({ where: { carrierId: long.id }, orderBy: { id: "asc" } });
+      const chosen = rows.slice(0, 60);
+      const answer = await update(chosen.map((s) => `service=${s.id}\npriority=true\nstamp_letter=domestic`));
+      assert.deepEqual(counts(answer), { written: 60, unchanged: 0, refused: 0 });
+      assert.deepEqual(answer.services[59], {
+        index: 59,
+        serviceId: chosen[59].id,
+        name: chosen[59].name,
+        status: "written",
+        changed: { priority: { before: false, after: true }, stampLetter: { before: null, after: "domestic" } },
+      });
+      assert.deepEqual(Object.keys(answer).sort(), ["refused", "services", "unchanged", "written"]);
+
+      const after = await prisma.carrierService.findMany({ where: { carrierId: long.id }, orderBy: { id: "asc" } });
+      assert.deepEqual(
+        after.map((s) => [s.priority, s.stampLetter]),
+        after.map((_, i) => (i < 60 ? [true, "domestic"] : [false, null]))
+      );
+      assert.ok(after.every((s) => s.cost.toFixed(2) === "1.00" && s.currency === "PLN"), "what is not sent stays");
+    });
+
+    it("changes a name, a price, a currency and the supplies, of several carriers, and only what is sent", async () => {
+      const other = poczta.services.find((s) => s.name === "Paczka")!;
+      const answer = await update([
+        `service=${ids.get("A")}\nname=A plus\ncost=6.5`,
+        `service=${ids.get("B")}\ncurrency=EUR\nsupplies=C6 envelope: 2\nsupplies=Transport card A6: 1`,
+        `service=${ids.get("C")}\nclear=supplies`,
+        `service=${other.serviceId}\npriority=true`,
+      ]);
+      assert.deepEqual(counts(answer), { written: 4, unchanged: 0, refused: 0 });
+      assert.deepEqual(
+        answer.services.map((s) => (s.status === "written" ? [s.name, s.changed] : s)),
+        [
+          ["A plus", { name: { before: "A", after: "A plus" }, cost: { before: "5.00", after: "6.50" } }],
+          [
+            "B",
+            {
+              currency: { before: "PLN", after: "EUR" },
+              supplies: { before: ["C6 envelope: 1"], after: ["C6 envelope: 2", "Transport card A6: 1"] },
+            },
+          ],
+          ["C", { supplies: { before: ["C6 envelope: 1"], after: [] } }],
+          ["Paczka", { priority: { before: false, after: true } }],
+        ]
+      );
+      const kept = { priority: false, stampLetter: null };
+      assert.deepEqual(await stored("A"), { name: "A plus", cost: "6.50", currency: "PLN", ...kept, supplies: ["C6 envelope: 1"] });
+      assert.deepEqual(await stored("B"), {
+        name: "B",
+        cost: "5.00",
+        currency: "EUR",
+        ...kept,
+        supplies: ["C6 envelope: 2", "Transport card A6: 1"],
+      });
+      assert.deepEqual(await stored("C"), { name: "C", cost: "5.00", currency: "PLN", ...kept, supplies: [] });
+    });
+
+    it("answers `unchanged` for what was already so, and takes a stamp mark off with `none`", async () => {
+      await update([`service=${ids.get("C")}\nstamp_letter=abroad`]);
+      const answer = await update([
+        `service=${ids.get("A")}\nname=A plus\ncost=6.50\npriority=false\nstamp_letter=none`,
+        `service=${ids.get("B")}\nsupplies=Transport card A6: 1\nsupplies=C6 envelope: 2`,
+        `service=${ids.get("C")}\nstamp_letter=none`,
+      ]);
+      assert.deepEqual(answer.services, [
+        { index: 0, serviceId: ids.get("A"), name: "A plus", status: "unchanged" },
+        { index: 1, serviceId: ids.get("B"), name: "B", status: "unchanged" },
+        {
+          index: 2,
+          serviceId: ids.get("C"),
+          name: "C",
+          status: "written",
+          changed: { stampLetter: { before: "abroad", after: null } },
+        },
+      ]);
+      assert.equal((await stored("C")).stampLetter, null);
+    });
+
+    it("refuses each wrong entry on its own, and writes the rest", async () => {
+      const foreign = await prisma.collection.create({
+        data: { slug: `col-shipping-other-${ts}`, name: "Other", baseCurrency: "PLN", ownerId: userId },
+      });
+      const theirs = await prisma.carrierService.create({
+        data: {
+          name: "Theirs",
+          cost: "1.00",
+          currency: "PLN",
+          collection: { connect: { id: foreign.id } },
+          carrier: { create: { collectionId: foreign.id, name: "Their carrier" } },
+        },
+      });
+      // Each wrong entry carries a good change too, which must not be written.
+      const more = async (name: string) => {
+        dhl = await ok<AgentCarrier>(token, "POST", `/carriers/${dhl.carrierId}/services`, { name, cost: "2.00" });
+        const id = dhl.services.find((s) => s.name === name)!.serviceId;
+        ids.set(name, id);
+        return id;
+      };
+      const wrong = {
+        name: await more("Wrong name"),
+        cost: await more("Wrong cost"),
+        supply: await more("Wrong supply"),
+        currency: await more("Wrong currency"),
+        both: await more("Both"),
+        nothing: await more("Nothing"),
+      };
+      const answer = await update([
+        `service=no-such-service\npriority=true`,
+        `service=${theirs.id}\npriority=true`,
+        `service=${wrong.name}\npriority=true\nname=B`,
+        `service=${wrong.cost}\npriority=true\ncost=9,50`,
+        `service=${wrong.supply}\npriority=true\nsupplies=C5 envelope: 1`,
+        `service=${wrong.currency}\npriority=true\ncurrency=zloty`,
+        `service=${wrong.both}\npriority=true\nsupplies=C6 envelope: 1\nclear=supplies`,
+        `service=${wrong.nothing}`,
+        `priority=true`,
+        `service=${ids.get("A")}\nprice=1.00`,
+        `service=${ids.get("A")}\ncost=7.00`,
+        `service=${ids.get("A")}\ncost=8.00`,
+        `service=${ids.get("B")}\ncost=7.10`,
+      ]);
+      assert.deepEqual(counts(answer), { written: 2, unchanged: 0, refused: 11 });
+      const reasons: [RegExp, string | undefined, string | undefined][] = [
+        [/No carrier service with id "no-such-service"/, "no-such-service", undefined],
+        [new RegExp(`No carrier service with id "${theirs.id}"`), theirs.id, undefined],
+        [/already has a service named "B"/, wrong.name, "Wrong name"],
+        [/not an amount for "cost"/, wrong.cost, "Wrong cost"],
+        [/not a packing supply/, wrong.supply, "Wrong supply"],
+        [/not an accepted value for "currency"/, wrong.currency, "Wrong currency"],
+        [/both sent and named in "clear"/, wrong.both, "Both"],
+        [/Nothing to change/, wrong.nothing, "Nothing"],
+        [/"service" is required/, undefined, undefined],
+        [/does not start with a field/, undefined, undefined],
+      ];
+      for (const [index, [reason, serviceId, name]] of reasons.entries()) {
+        const entry = answer.services[index];
+        assert.ok(entry.status === "refused", `entry ${index}: ${JSON.stringify(entry)}`);
+        assert.match(entry.reason, reason);
+        assert.equal(entry.serviceId, serviceId, `entry ${index}`);
+        assert.equal(entry.name, name, `entry ${index}`);
+      }
+      const repeated = answer.services[11];
+      assert.ok(repeated.status === "refused");
+      assert.match(repeated.reason, /same service as the entry at index 10/);
+
+      assert.equal((await stored("A")).cost, "7.00", "the first of the two entries is the one written");
+      assert.equal((await stored("B")).cost, "7.10");
+      const untouched = await prisma.carrierService.findMany({
+        where: { id: { in: [theirs.id, ...Object.values(wrong)] } },
+      });
+      assert.equal(untouched.length, 7);
+      assert.ok(untouched.every((s) => !s.priority), "a refused entry writes nothing of itself");
+    });
+
+    it("refuses a call with no entries, or with more than 100", async () => {
+      const none = await refused(token, "PATCH", PATH, { updates: [] });
+      assert.match(none.error.message, /at least one service/);
+      const many = await refused(token, "PATCH", PATH, {
+        updates: Array.from({ length: 101 }, () => `service=${ids.get("A")}\ncost=9.99`),
+      });
+      assert.match(many.error.message, /at most 100/);
+      assert.equal((await stored("A")).cost, "7.00");
+    });
+  });
+
   describe("the boundary", () => {
     it("refuses a read-only token on every writing operation", async () => {
       const serviceId = poczta.services[0].serviceId;
@@ -478,6 +689,7 @@ describe("shipping and packing data through the agent API (#1910)", () => {
         ["PATCH", `/carriers/${poczta.carrierId}`, { name: "x" }],
         ["POST", `/carriers/${poczta.carrierId}/services`, { name: "x", cost: "1.00" }],
         ["PATCH", `/carrier-services/${serviceId}`, { cost: "1.00" }],
+        ["PATCH", "/carrier-services", { updates: [`service=${serviceId}\ncost=1.00`] }],
         ["POST", "/shipping-options", { platform: "Allegro", name: "x", price: "1.00" }],
         ["PATCH", `/shipping-options/${option.optionId}`, { price: "1.00" }],
         ["POST", "/packing-supplies", { name: "x" }],
@@ -507,6 +719,7 @@ describe("shipping and packing data through the agent API (#1910)", () => {
         "GET /packing-supplies list_packing_supplies false",
         "GET /packing-supplies/{supplyId}/history get_packing_supply_history false",
         "GET /shipping-options list_shipping_options false",
+        "PATCH /carrier-services update_carrier_services true",
         "PATCH /carrier-services/{serviceId} update_carrier_service true",
         "PATCH /carriers/{carrierId} update_carrier true",
         "PATCH /packing-supplies/{supplyId} update_packing_supply true",

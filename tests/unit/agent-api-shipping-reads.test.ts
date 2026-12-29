@@ -8,10 +8,12 @@ import {
   parseMoney,
   parseSupplyEntry,
   resolveNamedRow,
+  serviceChanges,
   serviceRows,
   shippingOption,
   supplyRows,
   supplyUse,
+  type ServiceState,
 } from "../../src/lib/agent-api/shipping-reads";
 
 // The pure half of #1910: the money and supply-entry grammars, naming a supply or a carrier service,
@@ -27,6 +29,43 @@ function refusal(run: () => unknown): ApiError {
   }
   assert.fail("expected a refusal");
 }
+
+describe("serviceChanges (#3752)", () => {
+  const envelope = { supplyId: "p1", name: "C6 envelope", quantity: 1 };
+  const card = { supplyId: "p2", name: "Transport card", quantity: 2 };
+  const before: ServiceState = {
+    name: "Letter",
+    cost: "3.30",
+    currency: "PLN",
+    priority: false,
+    stampLetter: null,
+    supplies: [envelope, card],
+  };
+
+  it("names only what differs, before and after", () => {
+    assert.deepEqual(serviceChanges(before, { ...before, cost: "3.60", priority: true, stampLetter: "domestic" }), {
+      cost: { before: "3.30", after: "3.60" },
+      priority: { before: false, after: true },
+      stampLetter: { before: null, after: "domestic" },
+    });
+    assert.deepEqual(serviceChanges(before, { ...before, name: "Letter S", currency: "EUR" }), {
+      name: { before: "Letter", after: "Letter S" },
+      currency: { before: "PLN", after: "EUR" },
+    });
+  });
+
+  it("compares the supplies as a whole list, whatever their order", () => {
+    assert.deepEqual(serviceChanges(before, { ...before, supplies: [card, envelope] }), {});
+    for (const supplies of [[], [envelope], [envelope, { ...card, quantity: 3 }], [envelope, { ...card, supplyId: "p3" }]]) {
+      assert.deepEqual(serviceChanges(before, { ...before, supplies }), {
+        supplies: {
+          before: ["C6 envelope: 1", "Transport card: 2"],
+          after: supplies.map((s) => `${s.name}: ${s.quantity}`),
+        },
+      });
+    }
+  });
+});
 
 describe("parseMoney (#1910)", () => {
   it("takes an amount to the cent and answers it as the domain stores it", () => {
