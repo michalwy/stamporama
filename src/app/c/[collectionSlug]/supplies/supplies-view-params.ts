@@ -8,10 +8,10 @@
 
 import { isSupplyMovementKind, type SupplyMovementKind } from "@/lib/supply-register-rules";
 
-export type SuppliesTab = "summary" | "register";
+export type SuppliesTab = "summary" | "register" | "stamps";
 
 export function suppliesTabOf(raw: string | null): SuppliesTab {
-  return raw === "register" ? "register" : "summary";
+  return raw === "register" || raw === "stamps" ? raw : "summary";
 }
 
 /** Everything the two toolbars decide. */

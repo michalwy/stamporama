@@ -749,6 +749,32 @@ on no card. A set [moved to another sale](#moving-sold-sets-to-another-sale) sta
 card behind, and when you [merge two sales](#merging-two-sales) the other sale's cards come along,
 numbered after the ones already there.
 
+### Franking the letter
+
+If you frank letters with postage stamps, enter the ones you have once under **Selling → Packing supplies →
+[Postage stamps](purchases.md#postage-stamps)**, and say in [Settings → Carriers](collections.md#carriers) which
+services take stamps. A sale then has a **Franking** card, under its packing supplies and at the end of
+[Packing mode](#packing-mode), that says what to stick on.
+
+- **What is due** is the cost of the service the sale is [sent as](#sent-as). The pencil changes it for this
+  letter.
+- **The suggestion** never pays less than is due. It overpays by as little as it can, with the fewest stamps, and
+  between equal choices it takes the stamps you have most of. The chip says *exact*, or how much is over.
+- **Fewer stamps** is a second choice where one costs only a little more. **Use this** takes it.
+- **Change stamps** lets you put the letter together yourself: − and + on every value you have, with what is still
+  missing. **Fill the rest for me** completes what you began. Too little cannot be recorded.
+
+Press **Stuck on** when the stamps are on the envelope. They leave your stock, and **what they are worth together
+becomes the sale's postage**, an overpayment included, so *− Postage* says what the letter really cost you. **Undo**
+puts the stamps back in stock and the postage back to what it was, unless you typed another one since.
+
+A stamp without a printed value is suggested on letters within the country only, unless you said that it may also
+go abroad. By hand you can choose it for any letter.
+
+When you [cancel](#cancelling-a-sale-the-buyer-never-paid-for) or [delete](#deleting) a sale whose letter has stamps
+on it, the window asks whether they go back to stock. Two sales [merged](#merging-two-sales) keep the stamps of
+both. The buyer never sees any of this: it is on no packing list, summary or buyer's page.
+
 ### Addressing the envelope
 
 **Print → Envelope…** at the top of the sale, or **Envelope…** at the end of [Packing mode](#packing-mode),
@@ -1600,7 +1626,8 @@ sale.
 Cancelling releases exactly what deleting does:
 
 - the sale's **copies** are no longer sold, and can be sold again;
-- its **packing supplies** go back to stock;
+- its **packing supplies** go back to stock, and so do the [postage stamps](#franking-the-letter) on its
+  letter, unless you untick them;
 - an offer back to active is open again — on Facebook its lot is open in its post — and is marked
   **out of step** with its listing, so you remember to put the quantity back; its listing photos are
   made again if they had been cleaned up. A withdrawn offer is closed, as any withdrawn offer.
@@ -1625,7 +1652,8 @@ them out, and with no chip they are shown with the rest.
 
 From a list row's **⋮** menu you can **delete** a sale — that removes the record, makes its copies
 available again, returns any offers it marked sold to **Active**, returns its packing supplies
-to stock, and deletes its [attachments](#attachments). It leaves **no trace**, so it is for a sale
+to stock, and deletes its [attachments](#attachments). Where [postage stamps](#franking-the-letter) were stuck on,
+it asks whether they go back to stock too. It leaves **no trace**, so it is for a sale
 recorded by mistake; a buyer who never paid is better [cancelled](#cancelling-a-sale-the-buyer-never-paid-for).
 Deleting a cancelled sale removes its record, and the buyer's count of cancelled sales with it.
 

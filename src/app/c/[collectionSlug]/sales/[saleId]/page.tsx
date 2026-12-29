@@ -11,6 +11,7 @@ import { getIssueHeadersByIds, type IssueHeader } from "@/lib/issues";
 import { readIncludeSpecialised } from "@/lib/specialised-checklists-preference";
 import { getCarriers } from "@/lib/carriers";
 import { listPackingSuppliesOnHand } from "@/lib/packing-supplies";
+import { listPostageStamps } from "@/lib/postage-stamps";
 import { readEnvelopeSettings } from "@/lib/envelope-settings";
 import { readSuppliesOnSale } from "@/lib/sales/packing-cards";
 import { readSaleBuyerMessage } from "@/lib/sale-buyer-message";
@@ -51,7 +52,7 @@ export default async function SaleDetailPage({ params }: SaleDetailPageProps) {
 
   // Supporting data for the sold-unit copy rows (packing view). Copies themselves stream in per
   // unit via client queries, so the page only preloads the small, shared lookups.
-  const [areas, locations, issueIds, carriers, packingSupplies, buyerMessage, attachments, envelopeSettings, suppliesOnSale] = await Promise.all([
+  const [areas, locations, issueIds, carriers, packingSupplies, buyerMessage, attachments, envelopeSettings, suppliesOnSale, postageStamps] = await Promise.all([
     getCollectionAreas(session.user.id, collection.id),
     getLocations(session.user.id, collection.id),
     getSaleIssueIds(collection.id, saleId),
@@ -67,6 +68,8 @@ export default async function SaleDetailPage({ params }: SaleDetailPageProps) {
     // What the *Envelope* dialog prints with (#3722), and whether the sale has its envelope already.
     readEnvelopeSettings(session.user.id, collection.id),
     readSuppliesOnSale(session.user.id, collection.id, saleId),
+    // What the *Franking* card suggests from (#3746): a short list.
+    listPostageStamps(session.user.id, collection.id),
   ]);
   const issueHeaders = await getIssueHeadersByIds(
     session.user.id,
@@ -98,6 +101,7 @@ export default async function SaleDetailPage({ params }: SaleDetailPageProps) {
           packingSupplies={packingSupplies}
           envelopeSettings={envelopeSettings}
           suppliesOnSale={suppliesOnSale}
+          postageStamps={postageStamps}
           buyerMessage={buyerMessage}
           areas={areas}
           locations={locations}

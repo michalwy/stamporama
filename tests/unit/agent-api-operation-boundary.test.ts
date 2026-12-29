@@ -1408,6 +1408,50 @@ describe("the agent API's operation modules (#1910)", () => {
 });
 
 /**
+ * **The franking writes the agent may make** (#3746), all in `operations/franking.ts`: what is on hand, and
+ * the stamps on a sale's letter through the writers that mark the sale *to review*. The screen's own two
+ * leave no mark, so no operation reaches them, and deleting a kind of stamp stays in the app (#1910).
+ */
+const FRANKING_WRITES = new Map<string, string>([
+  ["addPostageStamps", "src/lib/postage-stamps.ts"],
+  ["setPostageStampCount", "src/lib/postage-stamps.ts"],
+  ["updatePostageStamp", "src/lib/postage-stamps.ts"],
+  ["recordFrankingThroughApi", "src/lib/sales/franking.ts"],
+  ["undoFrankingThroughApi", "src/lib/sales/franking.ts"],
+]);
+
+const FRANKING_CLOSED = new Map<string, string>([
+  ["deletePostageStamp", "src/lib/postage-stamps.ts"],
+  ["recordFranking", "src/lib/sales/franking.ts"],
+  ["undoFranking", "src/lib/sales/franking.ts"],
+]);
+
+describe("the agent API's operation modules (#3746)", () => {
+  it("write postage stamps only in operations/franking.ts, and only as allowed", () => {
+    const breaches: string[] = [];
+    for (const file of operationModules()) {
+      const relative = path.relative(AGENT_API, file);
+      for (const { name, from } of importedBindings(file)) {
+        if (FRANKING_CLOSED.has(name) || (FRANKING_WRITES.has(name) && relative !== "operations/franking.ts")) {
+          breaches.push(`${path.relative(ROOT, file)} imports \`${name}\` from "${from}"`);
+        }
+      }
+    }
+    assert.deepEqual(breaches, []);
+  });
+
+  it("names only real exports", () => {
+    for (const [name, module] of [...FRANKING_WRITES, ...FRANKING_CLOSED]) {
+      assert.match(
+        readFileSync(path.join(ROOT, module), "utf8"),
+        new RegExp(`export async function ${name}\\(`),
+        `\`${name}\` is not an export of ${module} any more`
+      );
+    }
+  });
+});
+
+/**
  * **The sale writes the agent may make, and the one module that may make them** (#1949). The
  * collector opened recording a sale — *Sell* and *Sell set*, into a sale already there or a new one —
  * and finding or adding its buyer, and kept everything else about a sale in the app: **no deleting,

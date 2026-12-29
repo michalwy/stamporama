@@ -199,6 +199,9 @@ describe("a sale's Sent as", () => {
       serviceName: "Registered letter",
       carrierName: "Poczta Polska",
       priority: false,
+      cost: "9.50",
+      currency: "PLN",
+      stampLetter: null,
     });
     assert.equal(detail.sentAsDiffers, false);
     assert.equal(detail.carrierId, postId);

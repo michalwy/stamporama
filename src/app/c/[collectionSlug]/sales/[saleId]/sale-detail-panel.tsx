@@ -14,6 +14,7 @@ import type { LocationData } from "@/lib/locations";
 import type { IssueHeader } from "@/lib/issues";
 import type { SaleCopyRef, SaleDetail, SaleSuppliesData } from "@/lib/sales/sale-core";
 import type { PackingSupplyOnHand } from "@/lib/packing-supplies";
+import type { PostageStampData } from "@/lib/postage-stamps";
 import type { EnvelopeSettingsData } from "@/lib/envelope-settings";
 import { describeUncostedSupplies } from "@/lib/supply-stock";
 import type { SaleBuyerMessage } from "@/lib/sale-buyer-message";
@@ -51,6 +52,7 @@ import { UnpackedCopiesDialog } from "./unpacked-copies-dialog";
 import { PackingModeDialog } from "./packing-mode-dialog";
 import { EnvelopeDialog } from "./envelope-dialog";
 import { SaleSuppliesCard } from "./sale-supplies-card";
+import { FrankingCard } from "./franking-card";
 import { SaleAttachmentsCard } from "./sale-attachments-card";
 import { SaleNoteCard } from "./sale-note-card";
 import { RateBuyerViaAssistant, RatingOutcomeNotice, useAssistantRating } from "./rate-buyer-via-assistant";
@@ -201,6 +203,8 @@ interface SaleDetailPanelProps {
   /** How the collection's envelopes are printed (#3722), and the supplies the sale has a unit of. */
   envelopeSettings: EnvelopeSettingsData;
   suppliesOnSale: string[];
+  /** The postage stamps letters are franked with (#3746), those that ran out too. */
+  postageStamps: PostageStampData[];
   /** The message to the buyer rendered for this sale (#1815), or null when its platform has no
    *  template — and then there is no *Message to buyer* at all. */
   buyerMessage: SaleBuyerMessage | null;
@@ -218,6 +222,7 @@ export function SaleDetailPanel({
   packingSupplies,
   envelopeSettings,
   suppliesOnSale,
+  postageStamps,
   buyerMessage,
   areas,
   locations,
@@ -439,6 +444,18 @@ export function SaleDetailPanel({
       myShippingBase={sale.myShippingBase}
       baseCurrency={sale.baseCurrency}
       dictionary={packingSupplies}
+      isPending={isPending}
+      error={error}
+      run={run}
+      clearError={() => setError(undefined)}
+    />
+  );
+  // The stamps for the letter (#3746), in the same two places: they go on once it is weighed and closed.
+  const frankingCard = (
+    <FrankingCard
+      collectionId={collectionId}
+      sale={sale}
+      stamps={postageStamps}
       isPending={isPending}
       error={error}
       run={run}
@@ -1138,6 +1155,7 @@ export function SaleDetailPanel({
 
       {/* The parcel's packing supplies (#1898): with the postage, what my shipping is. */}
       {suppliesCard}
+      {frankingCard}
 
       {/* The sale's own files (#2198): shipment photos, the posting receipt. Drawn once there is
           one; mounted regardless, because the header's *Add attachments* opens its file input. */}
@@ -1282,6 +1300,7 @@ export function SaleDetailPanel({
           saleNo={sale.saleNo}
           lines={sale.lines}
           closedOfferIds={sale.closedOfferIds}
+          stampsStuckOn={sale.franking?.kind === "stock" ? sale.franking.stamps : 0}
           isPending={isPending}
           error={error}
           onClose={() => {
@@ -1290,11 +1309,11 @@ export function SaleDetailPanel({
               setError(undefined);
             }
           }}
-          onConfirm={(reason, outcomes) =>
+          onConfirm={(reason, outcomes, returnStamps) =>
             run(
               async () => {
                 const { cancelSaleAction } = await import("@/app/actions/sales");
-                return cancelSaleAction(collectionId, sale.id, reason, outcomes);
+                return cancelSaleAction(collectionId, sale.id, reason, outcomes, { returnStamps });
               },
               () => {
                 setDialog({ kind: "none" });
@@ -1446,7 +1465,12 @@ export function SaleDetailPanel({
           saleId={sale.id}
           saleNo={sale.saleNo}
           packingListHref={`/c/${params.collectionSlug}/sales/${sale.id}/packing-list`}
-          supplies={suppliesCard}
+          supplies={
+            <>
+              {suppliesCard}
+              {frankingCard}
+            </>
+          }
           canMarkPacked={statusIdx >= 0 && statusIdx < packedIdx}
           onMarkPacked={(left) => {
             // Asked about as from the header (#973) when copies were left behind.

@@ -459,7 +459,8 @@ the supplies are counted on the card and on the Packing supplies screen.
 
 #### The Packing supplies screen
 
-**Selling → Packing supplies** has two tabs: **Stock**, which it opens on, and **Register**.
+**Selling → Packing supplies** has three tabs: **Stock**, which it opens on, **Register** and
+[**Postage stamps**](#postage-stamps).
 
 **Stock** is one row per supply, by name, with the quantity **on hand** and its **value** at FIFO
 cost in your base currency — *C6 envelope · 499*, *C5 envelope · 503* — and **Use…**. The total of
@@ -515,6 +516,25 @@ from.
 - **A batch lowered or deleted later can leave a use short**, as it can a sale: the use is marked
   *incomplete* and the supply says how many units are missing, until a purchase covers them. You can
   still correct its note, date or a lower quantity, or delete it.
+
+#### Postage stamps
+
+The **Postage stamps** tab holds the stamps you frank letters with: each value, how many you have, and what they
+are worth together. These are postage, and have nothing to do with the stamps of your collection. A sale's
+[Franking](sales.md#franking-the-letter) card suggests from them, and takes them when you stick them on.
+
+**+ Add stamps** opens on **Printed value**: a value and how many, several at once. A value you already have is
+added to. **Without a printed value** is for a stamp that says a letter or a word instead, such as Poland's *A* or
+Britain's *1st*. Say what is on it and what it is **worth**: an amount, or as much as one of your
+[carrier services](collections.md#carriers) costs, and then it follows that service when the rate changes. **Also
+suggest it on letters abroad** is off until you tick it, since the rules differ from country to country.
+
+Enter only stamps that still pay postage. Old ones may not: in Poland, for example, those in old złoty and nearly
+all of 1995 to 1997 were withdrawn. Your post office publishes the list
+([Poland's](https://www.poczta-polska.pl/wp-content/uploads/2026/05/znaczki-wycofane-z-obiegu.pdf), in Polish).
+
+The **⋮** menu corrects a **count**, edits a stamp without a printed value, and deletes one that is on no letter. A
+stamp that ran out stays listed at 0, ready for the next time you buy it.
 
 **What the order cost.** (An opening balance opens with its opening value instead — see
 [The values bar on an opening balance](#the-values-bar-on-an-opening-balance).) The values bar at

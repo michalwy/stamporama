@@ -1,6 +1,8 @@
 import "server-only";
 import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
+import { isStampLetter, type StampLetter } from "./franking-rules";
+import { keepPostageStampWorthTx } from "./postage-stamps";
 import type { SupplyQuantity } from "./service-supplies";
 import { NotFoundError } from "./platform/not-found";
 
@@ -36,6 +38,9 @@ export interface CarrierServiceData {
   currency: string;
   /** Whether it is a priority service, so that its envelopes get the priority mark (#3744). */
   priority: boolean;
+  /** Whether its letters are franked with postage stamps, and where they go (#3746); null for a service
+   * paid at the counter. */
+  stampLetter: StampLetter | null;
   /** The packing supplies a parcel sent this way usually takes (#1899), by supply name. Filled in as
    * a sale's supply lines when an option linked here is chosen on it. */
   supplies: CarrierServiceSupplyData[];
@@ -92,6 +97,7 @@ export async function getCarriers(ownerId: string, collectionId: string): Promis
           cost: true,
           currency: true,
           priority: true,
+          stampLetter: true,
           supplies: {
             orderBy: { supply: { name: "asc" } },
             select: { supplyId: true, quantity: true, supply: { select: { name: true } } },
@@ -111,6 +117,7 @@ export async function getCarriers(ownerId: string, collectionId: string): Promis
       cost: s.cost.toFixed(2),
       currency: s.currency,
       priority: s.priority,
+      stampLetter: isStampLetter(s.stampLetter) ? s.stampLetter : null,
       supplies: s.supplies.map((x) => ({ supplyId: x.supplyId, name: x.supply.name, quantity: x.quantity })),
     })),
   }));
@@ -199,6 +206,8 @@ export interface CarrierServiceInput {
   currency: string;
   /** Left out, an update keeps it and a new service is none (#3744). */
   priority?: boolean;
+  /** Left out, an update keeps it and a new service takes no stamps (#3746). */
+  stampLetter?: StampLetter | null;
   /** The supplies a parcel sent this way usually takes (#1899) — the whole list, replacing what the
    * service had; left out, an update keeps the list and a new service has none. Each supply at most
    * once, each quantity a whole number of at least 1. */
@@ -254,6 +263,7 @@ export async function createCarrierService(
       cost: input.cost,
       currency: input.currency,
       priority: input.priority,
+      stampLetter: input.stampLetter,
       supplies: { create: supplies },
     },
   });
@@ -276,6 +286,7 @@ export async function updateCarrierService(
       cost: input.cost,
       currency: input.currency,
       priority: input.priority,
+      stampLetter: input.stampLetter,
       ...(supplies ? { supplies: { deleteMany: {}, create: supplies } } : {}),
     },
   });
@@ -303,6 +314,7 @@ export async function deleteCarrierService(
     const optionCount = await tx.shippingOption.count({ where: { serviceId } });
     const saleCount = await tx.sale.count({ where: { sentAsServiceId: serviceId } });
     if (optionCount > 0 || saleCount > 0) throw new CarrierServiceInUseError(optionCount, saleCount);
+    await keepPostageStampWorthTx(tx, serviceId);
     await tx.carrierService.delete({ where: { id: serviceId, collectionId } });
   });
 }

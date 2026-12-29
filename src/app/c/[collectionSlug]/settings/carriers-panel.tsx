@@ -363,6 +363,27 @@ function ServiceFields({
         Priority service
         <InfoHint>The envelope of a sale sent by it is printed with the priority mark.</InfoHint>
       </label>
+      <div style={{ maxWidth: "18.75rem" }}>
+        <LabelWithError htmlFor="f-service-stamps">
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "0.375rem" }}>
+            Postage stamps
+            <InfoHint>
+              Whether you frank its letters with postage stamps. The sale then says which to stick on, from
+              those in Packing supplies.
+            </InfoHint>
+          </span>
+        </LabelWithError>
+        <select
+          id="f-service-stamps"
+          name="stampLetter"
+          defaultValue={service?.stampLetter ?? ""}
+          style={{ ...INPUT_STYLE, cursor: "pointer" }}
+        >
+          <option value="">Not used</option>
+          <option value="domestic">On letters within the country</option>
+          <option value="abroad">On letters abroad</option>
+        </select>
+      </div>
       {packingSupplies.length > 0 && (
         <SuppliesField supplies={supplies} setSupplies={setSupplies} packingSupplies={packingSupplies} />
       )}

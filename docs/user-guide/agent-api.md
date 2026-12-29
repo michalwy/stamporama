@@ -571,6 +571,19 @@ has it. Changing a rate or a buyer price never changes a sale you already record
 **It cannot delete anything here** — no carrier, service, shipping option, packing supply or use —
 and it never touches a sale's own packing supplies. Those stay on their screens.
 
+On **franking letters**, it works with your [postage stamps](purchases.md#postage-stamps). It can:
+
+- **read which stamps you have** and how many, and **suggest what to stick on** the letter of a sale, or for any
+  amount you name. A **read only** token can do this much;
+- **add stamps you bought**, several values in one call, **correct a count**, and change what a stamp without a
+  printed value is worth or whether it may go abroad;
+- **record the stamps stuck on a sale's letter**, as [**Stuck on**](sales.md#franking-the-letter) does: they leave the
+  stock and their worth becomes the sale's postage. It can take that back too. Either way the sale waits for your
+  review;
+- set **which of your carrier services take stamps**, as in Settings → Carriers.
+
+It cannot delete a stamp; it can set its count to 0. A sale it reads says which stamps are on its letter.
+
 On **what a copy is**, it can say which stamp one of your copies is — or, when that cannot be told
 from the piece, which stamps it **might** be: *Mi 123aI or 123bI* when the type is clear and the
 colour is not, or *Mi 85 or Mi 101* when the watermark that decides between two issues cannot be read

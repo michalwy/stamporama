@@ -74,6 +74,15 @@ import {
   saleSuppliesCostOf,
   type SaleSupplyCostRow,
 } from "../sale-supplies";
+import { isStampLetter, type StampLetter } from "../franking-rules";
+import {
+  frankingMergeRefusalTx,
+  mergeFrankingTx,
+  saleFrankingOf,
+  SALE_FRANKING_SELECT,
+  takeFrankingOffTx,
+  type SaleFrankingData,
+} from "../sale-franking";
 import { suppliesCostIncomplete, type SuppliesCost } from "../supply-stock";
 import {
   CONFIRMED_SALE_API_REVIEW,
@@ -178,7 +187,10 @@ export type SaleBlockReason =
   /** A change to a cancelled sale's sold sets or status (#2500) — it is a record now. */
   | "sale-cancelled"
   /** A packing card asked for something it cannot do (#3718): one with copies on it is not removed. */
-  | "packing-card";
+  | "packing-card"
+  /** Stamps that cannot be stuck on, or taken off (#3746): too few on hand, less than is due, or the
+   *  letter is franked already. */
+  | "franking";
 
 /** Raised when a sale action is refused by a domain guard. `message` is user-facing; the server
  * action maps it to an `{ status: "error" }` response. */
@@ -350,7 +362,7 @@ export interface SaleLineDraft {
 
 /** Freeze the base-currency FX rate at save time (same behaviour as purchases, #119). Returns
  * null when the sale is already in the base currency or no rate is available. */
-async function freezeFxRate(
+export async function freezeFxRate(
   collectionId: string,
   currency: string,
   baseCurrency: string
@@ -2204,6 +2216,9 @@ const SENT_AS_SERVICE_SELECT = {
   id: true,
   name: true,
   priority: true,
+  cost: true,
+  currency: true,
+  stampLetter: true,
   carrier: { select: { id: true, name: true, trackingUrlTemplate: true } },
 } as const;
 
@@ -2512,6 +2527,19 @@ export interface SaleSuppliesData {
   incomplete: boolean;
 }
 
+/** The service a sale's parcel goes by, as {@link SaleDetail.sentAs} names it. */
+export interface SaleServiceInForce {
+  serviceId: string;
+  serviceName: string;
+  carrierName: string;
+  priority: boolean;
+  /** What sending by it costs now: what a letter's stamps have to pay (#3746). */
+  cost: string;
+  currency: string;
+  /** Where its letters go, on a service that takes postage stamps (#3746); null on one that does not. */
+  stampLetter: StampLetter | null;
+}
+
 export interface SaleDetail {
   id: string;
   /** Short per-collection sale number (#432) — the collection's own name for this transaction, as
@@ -2579,7 +2607,7 @@ export interface SaleDetail {
   sentAsServiceId: string | null;
   /** The service in force — {@link sentAsServiceId}'s, else the one the option is linked to — with
    * its carrier's name, or null when neither says. */
-  sentAs: { serviceId: string; serviceName: string; carrierName: string; priority: boolean } | null;
+  sentAs: SaleServiceInForce | null;
   /** Whether {@link sentAs} is not the option's own service: the only case the screen names it, so a
    * parcel sent as the buyer chose stays quiet. */
   sentAsDiffers: boolean;
@@ -2596,6 +2624,9 @@ export interface SaleDetail {
   /** The packing supplies the parcel used (#1898), each costed from stock FIFO. Empty on a sale
    * recorded before them, whose {@link shippingCost} is then the whole of its shipping. */
   supplies: SaleSuppliesData;
+  /** The postage stamps on its letter (#3746), or null where none are recorded — which says nothing of
+   * how it was paid. The collector's own: no printout, share link or message reads it. */
+  franking: SaleFrankingData | null;
   /** My shipping in the base currency (#1898): the postage ({@link shippingBase}, nothing when it
    * has no rate) plus {@link supplies}' cost. What the net subtracts. */
   myShippingBase: string;
@@ -2692,6 +2723,9 @@ interface ServiceInForce {
   id: string;
   name: string;
   priority: boolean;
+  cost: Prisma.Decimal;
+  currency: string;
+  stampLetter: string | null;
   carrier: { id: string; name: string; trackingUrlTemplate: string | null };
 }
 
@@ -2758,6 +2792,7 @@ export async function getSaleDetail(
           supply: { select: { name: true } },
         },
       },
+      franking: { select: SALE_FRANKING_SELECT },
       trackingCode: true,
       ...PARCEL_IN_FORCE_SELECT,
       commission: true,
@@ -3002,6 +3037,9 @@ export async function getSaleDetail(
       serviceName: sentAs.name,
       carrierName: sentAs.carrier.name,
       priority: sentAs.priority,
+      cost: sentAs.cost.toFixed(2),
+      currency: sentAs.currency,
+      stampLetter: isStampLetter(sentAs.stampLetter) ? sentAs.stampLetter : null,
     },
     sentAsDiffers,
     shippingCost: money(sale.shippingCost),
@@ -3026,6 +3064,7 @@ export async function getSaleDetail(
       unratedUnits: resolved.supplies.unratedUnits,
       incomplete: suppliesCostIncomplete(resolved.supplies),
     },
+    franking: saleFrankingOf(sale.franking),
     myShippingBase: shippingBase.toFixed(2),
     trackingCode: sale.trackingCode,
     carrierId: carrier?.id ?? null,
@@ -3137,12 +3176,14 @@ export async function confirmSaleReview(
  * again (their sold state is derived), and its packing-supply lines, which return to stock (#1898).
  * Offers the sale marked `sold` revert to `active`, and those whose generated images the sweep had
  * cleaned up have them queued again (#2317). Its own files (#2198) go with it: the cascade drops
- * their rows, and their bytes are deleted once the delete went through. Returns how many image runs
- * were queued, so the caller can nudge the worker. */
+ * their rows, and their bytes are deleted once the delete went through. Postage stamps stuck on it
+ * (#3746) go back to stock, unless `returnStamps` is false: they left with the letter. Returns how many
+ * image runs were queued, so the caller can nudge the worker. */
 export async function deleteSale(
   ownerId: string,
   collectionId: string,
-  saleId: string
+  saleId: string,
+  { returnStamps = true }: { returnStamps?: boolean } = {}
 ): Promise<number> {
   const sale = await collectionDb(collectionId).sale.findUnique({
     where: { id: saleId, collectionId },
@@ -3159,6 +3200,7 @@ export async function deleteSale(
   const attachments = await saleAttachmentRefs(collectionId, { saleId });
 
   await collectionDb(collectionId).$transaction(async (tx) => {
+    if (returnStamps) await takeFrankingOffTx(tx, saleId);
     await tx.sale.delete({ where: { id: saleId, collectionId } });
     // The packing supplies it used go back to stock — to the batches they came from — and cover
     // any other sale still short of them (#1898).
@@ -3186,6 +3228,9 @@ export interface CancelSaleInput {
   reason: string | null;
   /** Per offer the sale closed: back on sale or withdrawn. An offer not named goes back to active. */
   offerOutcomes: Readonly<Record<string, CancelOfferOutcome>>;
+  /** Whether postage stamps stuck on its letter (#3746) go back to stock. Left out, they do; false keeps
+   *  them on the cancelled sale, used up. */
+  returnStamps?: boolean;
 }
 
 /** What {@link cancelSale} did, for the caller's toast and the worker nudge. */
@@ -3206,6 +3251,7 @@ export interface CancelSaleResult {
  *   `UNIQUE` on `sale_line_item.itemId`) and their sets; each is kept as a `SaleCancelledLine`, worded
  *   as the sale's screen named it, so the record still says what the buyer had bought.
  * - Its packing supplies go back to stock, to the batches they came from.
+ * - Postage stamps stuck on its letter (#3746) go back too, unless `returnStamps` says they are used up.
  * - Each offer the sale **closed** (left `sold`) goes back to active — reopened, marked out of step
  *   with its listing, its cleaned-up generated images queued again — or is withdrawn, as
  *   `offerOutcomes` says. An offer it did not close (it still had sets to sell) only gets its set
@@ -3326,6 +3372,7 @@ async function cancelSaleIn(
       tx,
       sale.supplyLines.map((l) => l.supplyId)
     );
+    if (input.returnStamps !== false) await takeFrankingOffTx(tx, saleId);
     // The buyer's link goes with the order; its visits stay, under a link marked withdrawn (#2557).
     await recordShareLinkWithdrawn(tx, { collectionId, kind: "sale", subjectId: saleId });
     await tx.saleShareToken.deleteMany({ where: { saleId } });
@@ -3563,7 +3610,8 @@ export interface SaleMergeInput {
  * twice and no offer changes state: every set that was sold is still sold, on the remaining sale. The
  * supply lines move with the units they took, and are settled again because the remaining sale's
  * date is the one their first-in-first-out order now reads. The other sale's own files (#2198) move
- * too. The other sale's buyer link (#699), if it had one, goes with it.
+ * too, and the postage stamps on its letter (#3746) join the remaining sale's. The other sale's buyer
+ * link (#699), if it had one, goes with it.
  *
  * Both sales are locked first and read again, so what is checked is what is merged.
  */
@@ -3601,7 +3649,11 @@ export async function mergeSales(
       (choices.postage === "sum" ? postageSumRefusal(remaining, other) : null);
     if (refusal) throw new SaleActionBlockedError("cannot-merge", refusal);
 
+    const stampsRefusal = await frankingMergeRefusalTx(tx, [remainingSaleId, otherSaleId]);
+    if (stampsRefusal) throw new SaleActionBlockedError("cannot-merge", stampsRefusal);
+
     await movePackingCards(tx, otherSaleId, remainingSaleId);
+    await mergeFrankingTx(tx, otherSaleId, remainingSaleId);
     await tx.saleLine.updateMany({ where: { saleId: otherSaleId }, data: { saleId: remainingSaleId } });
     await tx.saleSupplyLine.updateMany({
       where: { saleId: otherSaleId },
@@ -3788,7 +3840,7 @@ export interface SaleMoveResult {
  * back to stock and no offer changes state.
  *
  * **The sale's own amounts stay on the source** — buyer handling or total paid, commission, postage,
- * shipping option, packing supplies — since they belong to its parcel, and so do its files, its
+ * shipping option, packing supplies, postage stamps — since they belong to its parcel, and so do its files, its
  * conversation (#2149) and its buyer link (#699). A new sale starts with none of them: the source's
  * buyer, platform, currency, order number, date and frozen rate, status *Ordered*. A source whose
  * buyer handling is worked out from a total paid re-settles on read, exactly as when a set is removed.

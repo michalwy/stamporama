@@ -189,6 +189,8 @@ describe("the sale operations (#1949)", () => {
     // one status it reaches is *Cancelled* — nothing is deleted and nothing moves through payment or
     // shipping. A sixth gives copies away with the sale (#2532): they join its free-extras line at 0,
     // as the sale screen's *Add free extras* does — a line added, nothing deleted, no status or amount.
+    // A seventh and an eighth stick postage stamps on its letter and take them off again (#3746): they set
+    // what the sale's own postage cost the collector and no amount the buyer pays, no line and no status.
     const LEAVES_SALES_STANDING = [
       "add_sale_attachments",
       "move_sale_sets",
@@ -196,6 +198,8 @@ describe("the sale operations (#1949)", () => {
       "set_sale_note",
       "cancel_sale",
       "add_free_extras",
+      "record_franking",
+      "undo_franking",
     ];
     const offenders = OPERATIONS.filter((operation) => {
       if (LEAVES_SALES_STANDING.includes(operation.name)) return false;

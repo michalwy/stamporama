@@ -57,7 +57,8 @@
 // is entered: is it already here, who sold it, the purchase, its lots, what is in them (#2551), its
 // expenses, its packing supplies (#1910) — then the shipping and packing data (#1910), in the order it is set up: the
 // carriers and their rate lists, the platforms' options that link to them, the supplies with their
-// stock and history, and the uses without a sale — then the
+// stock and history, and the uses without a sale — then the postage stamps letters are franked with
+// (#3746): what is on hand, what to stick on, and what is on — then the
 // catalogue (#1438), in the order a catalogue page is entered: the issue, the stamps added to it,
 // their variants, the corrections, and last the Colnect ID a stamp is known by there (#1445), each
 // batch form beside its single call (#2173, #2174, #2175) — then
@@ -126,6 +127,7 @@ import { priceObservationsOperations } from "./operations/price-observations";
 import { purchaseCostsOperations, purchasesOperations } from "./operations/purchases";
 import { lotCopiesOperations } from "./operations/lot-copies";
 import { shippingOperations } from "./operations/shipping";
+import { frankingOperations } from "./operations/franking";
 import { catalogEditsOperations } from "./operations/catalog-edits";
 import { subtypesOperations } from "./operations/subtypes";
 import { issueFormatsOperations } from "./operations/issue-formats";
@@ -189,6 +191,7 @@ const OPERATION_LISTS: readonly (readonly Operation[])[] = [
   lotCopiesOperations,
   purchaseCostsOperations,
   shippingOperations,
+  frankingOperations,
   catalogEditsOperations,
   subtypesOperations,
   // The issue-format dictionary and the stamp list (#2445).

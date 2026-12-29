@@ -736,14 +736,22 @@ export async function markSaleCopiesPackedAction(
   }
 }
 
+/** What becomes of the postage stamps on the letter (#3746) when its sale goes: back in stock, or used.
+ *  A page of a version before does not send it, and then they go back. */
+interface ReturnStampsOption {
+  returnStamps?: boolean;
+}
+
 export async function deleteSaleAction(
   collectionId: string,
-  saleId: string
+  saleId: string,
+  options?: ReturnStampsOption
 ): Promise<SaleActionState> {
   const session = await getSession();
   try {
     // An offer back on sale may have had its cleaned-up images queued again (#2317).
-    if ((await deleteSale(session.user.id, collectionId, saleId)) > 0) kickOfferPhotoWorker();
+    const returnStamps = options?.returnStamps ?? true;
+    if ((await deleteSale(session.user.id, collectionId, saleId, { returnStamps })) > 0) kickOfferPhotoWorker();
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to delete the sale.");
@@ -759,7 +767,8 @@ export async function cancelSaleAction(
   collectionId: string,
   saleId: string,
   reason: string,
-  offerOutcomes: Record<string, string>
+  offerOutcomes: Record<string, string>,
+  options?: ReturnStampsOption
 ): Promise<SaleActionState> {
   const session = await getSession();
   const outcomes: Record<string, CancelOfferOutcome> = {};
@@ -767,7 +776,11 @@ export async function cancelSaleAction(
     if (isCancelOfferOutcome(outcome)) outcomes[offerId] = outcome;
   }
   try {
-    const result = await cancelSale(session.user.id, collectionId, saleId, { reason, offerOutcomes: outcomes });
+    const result = await cancelSale(session.user.id, collectionId, saleId, {
+      reason,
+      offerOutcomes: outcomes,
+      returnStamps: options?.returnStamps ?? true,
+    });
     // An offer back on sale may have had its cleaned-up images queued again (#2317).
     if (result.photoRuns > 0) kickOfferPhotoWorker();
     return { status: "success" };

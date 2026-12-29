@@ -179,6 +179,7 @@ function sale(status: string, follow: Partial<AgentSaleFollowUp> = {}, overrides
     commission: null,
     shippingCost: null,
     shippingCurrency: null,
+    stampsStuckOn: null,
     net: "60.50",
     cancelled: null,
     toReview: null,

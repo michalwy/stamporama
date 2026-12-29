@@ -18,7 +18,10 @@ import { clickIsTheRows, ROW_OPEN_STYLE } from "@/app/c/[collectionSlug]/shared/
 import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { INPUT_STYLE } from "@/app/c/[collectionSlug]/shared/intake-condition-dialog";
+import type { CarrierData } from "@/lib/carriers";
 import type { SuppliesStock, SupplyStockData } from "@/lib/packing-supplies";
+import type { PostageStampData } from "@/lib/postage-stamps";
+import { PostageStampsTab } from "./postage-stamps-tab";
 import { CARD, CELL, HEAD, NUM, TABLE, type OwnUse } from "./supplies-shared";
 import { SupplyDetailDialog, SupplyUseButton } from "./supply-detail-dialog";
 import { SupplyRegister } from "./supply-register";
@@ -28,6 +31,7 @@ import { useSuppliesView } from "./use-supplies-view";
 // The Packing supplies screen (#1897, ADR-0068). It opens on a **summary** — one row per supply with
 // what is on hand and its value at FIFO cost (#2195) — whose row opens that supply's batches and uses
 // in a dialog, and its **register** tab lists every movement, in and out, for all supplies (#2196).
+// The third tab is what letters are franked with (#3746), which has no batches and no register.
 // Uses without a sale (#1900) are recorded here with *Use…*, and corrected from either tab's ⋮.
 
 type Dialog =
@@ -39,17 +43,21 @@ type Dialog =
 const TABS: { key: SuppliesTab; label: string }[] = [
   { key: "summary", label: "Stock" },
   { key: "register", label: "Register" },
+  { key: "stamps", label: "Postage stamps" },
 ];
 
 interface SuppliesPanelProps {
   collectionId: string;
   collectionSlug: string;
   stock: SuppliesStock;
+  /** What letters are franked with (#3746), and the carriers whose rates such a stamp can follow. */
+  postageStamps: PostageStampData[];
+  carriers: CarrierData[];
   /** Today (yyyy-mm-dd), from the server: a use's default date. */
   today: string;
 }
 
-export function SuppliesPanel({ collectionId, collectionSlug, stock, today }: SuppliesPanelProps) {
+export function SuppliesPanel({ collectionId, collectionSlug, stock, postageStamps, carriers, today }: SuppliesPanelProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [dialog, setDialog] = useState<Dialog>({ kind: "none" });
@@ -103,82 +111,87 @@ export function SuppliesPanel({ collectionId, collectionSlug, stock, today }: Su
           </span>
         )}
       </div>
-      <p style={{ margin: "0 0 1rem", fontSize: "0.9375rem", color: "var(--color-text-muted)", lineHeight: 1.6 }}>
-        Each supply line of a purchase order is a batch, costed at its price plus its share of the
-        order&apos;s shipping. Supplies leave stock oldest batch first — on a sale, or with{" "}
-        <em>Use…</em> when they go elsewhere.{" "}
-        <Link href={`${base}/settings?tab=packing-supplies`}>Name your supplies in Settings</Link>.
-      </p>
+      {tab !== "stamps" && (
+        <p style={{ margin: "0 0 1rem", fontSize: "0.9375rem", color: "var(--color-text-muted)", lineHeight: 1.6 }}>
+          Each supply line of a purchase order is a batch, costed at its price plus its share of the
+          order&apos;s shipping. Supplies leave stock oldest batch first — on a sale, or with{" "}
+          <em>Use…</em> when they go elsewhere.{" "}
+          <Link href={`${base}/settings?tab=packing-supplies`}>Name your supplies in Settings</Link>.
+        </p>
+      )}
 
-      {stock.supplies.length === 0 ? (
-        <p style={{ color: "var(--color-text-muted)" }}>No packing supplies yet.</p>
-      ) : (
-        <>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "0.75rem",
-              borderBottom: "1px solid var(--color-border)",
-              marginBottom: "1rem",
-            }}
-          >
-          <div role="tablist" aria-label="Packing supplies" style={{ display: "flex", flex: "1 1 auto" }}>
-            {TABS.map((t) => {
-              const active = t.key === tab;
-              return (
-                <button
-                  key={t.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setTab(t.key)}
-                  style={{
-                    padding: "0.625rem 1rem",
-                    fontSize: "0.875rem",
-                    fontWeight: active ? 600 : 400,
-                    color: active ? "var(--color-accent)" : "var(--color-text-secondary)",
-                    background: "transparent",
-                    border: "none",
-                    borderBottom: active ? "2px solid var(--color-accent)" : "2px solid transparent",
-                    cursor: "pointer",
-                    marginBottom: "-1px",
-                  }}
-                >
-                  {t.label}
-                </button>
-              );
-            })}
-          </div>
-          {/* The presets hold both tabs' filters (#2487), so the control is the screen's, not a tab's. */}
-          <ListPresetsControl collectionId={collectionId} spec={SUPPLIES_VIEW} />
-          </div>
-          {tab === "summary" ? (
-            <SupplySummary
-              stock={stock}
-              name={view.name}
-              onHandOnly={view.onHand}
-              onName={(name) => setView({ name })}
-              onOnHandOnly={(onHand) => setView({ onHand })}
-              isPending={isPending}
-              onOpen={(id) => setDetailId(id)}
-              onUse={(id) => open({ kind: "use", supplyId: id })}
-            />
-          ) : (
-            <SupplyRegister
-              stock={stock}
-              base={base}
-              view={view}
-              setView={setView}
-              clearRegister={() => {
-                detachPreset();
-                clearRegister();
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: "0.75rem",
+          borderBottom: "1px solid var(--color-border)",
+          marginBottom: "1rem",
+        }}
+      >
+      <div role="tablist" aria-label="Packing supplies" style={{ display: "flex", flex: "1 1 auto" }}>
+        {TABS.map((t) => {
+          const active = t.key === tab;
+          return (
+            <button
+              key={t.key}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setTab(t.key)}
+              style={{
+                padding: "0.625rem 1rem",
+                fontSize: "0.875rem",
+                fontWeight: active ? 600 : 400,
+                color: active ? "var(--color-accent)" : "var(--color-text-secondary)",
+                background: "transparent",
+                border: "none",
+                borderBottom: active ? "2px solid var(--color-accent)" : "2px solid transparent",
+                cursor: "pointer",
+                marginBottom: "-1px",
               }}
-              onEdit={(use) => open({ kind: "edit", use })}
-              onDelete={(use, supplyName) => open({ kind: "delete", use, supplyName })}
-            />
-          )}
-        </>
+            >
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+      {/* The presets hold the first two tabs' filters (#2487), so the control is the screen's, not a tab's. */}
+      {tab !== "stamps" && <ListPresetsControl collectionId={collectionId} spec={SUPPLIES_VIEW} />}
+      </div>
+      {tab === "stamps" ? (
+        <PostageStampsTab
+          collectionId={collectionId}
+          stamps={postageStamps}
+          carriers={carriers}
+          baseCurrency={stock.baseCurrency}
+        />
+      ) : stock.supplies.length === 0 ? (
+        <p style={{ color: "var(--color-text-muted)" }}>No packing supplies yet.</p>
+      ) : tab === "summary" ? (
+        <SupplySummary
+          stock={stock}
+          name={view.name}
+          onHandOnly={view.onHand}
+          onName={(name) => setView({ name })}
+          onOnHandOnly={(onHand) => setView({ onHand })}
+          isPending={isPending}
+          onOpen={(id) => setDetailId(id)}
+          onUse={(id) => open({ kind: "use", supplyId: id })}
+        />
+      ) : (
+        <SupplyRegister
+          stock={stock}
+          base={base}
+          view={view}
+          setView={setView}
+          clearRegister={() => {
+            detachPreset();
+            clearRegister();
+          }}
+          onEdit={(use) => open({ kind: "edit", use })}
+          onDelete={(use, supplyName) => open({ kind: "delete", use, supplyName })}
+        />
       )}
 
       {detail && (

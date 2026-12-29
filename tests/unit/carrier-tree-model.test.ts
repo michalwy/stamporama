@@ -17,6 +17,7 @@ const service = (id: string, carrierId: string, name: string) => ({
   cost: "9.50",
   currency: "PLN",
   priority: false,
+  stampLetter: null,
   supplies: [],
 });
 

@@ -110,6 +110,27 @@ export const sellingActions: readonly ActionList[] = [
     },
   },
   {
+    file: "postage-stamps",
+    entries: {
+      addPostageStampsAction: ({ id }) => [
+        id("collection"),
+        [
+          { mark: null, value: "5.00", currency: "EUR", count: 2 },
+          { mark: TYPED, worth: { serviceId: id("carrier_service") }, count: 3 },
+        ],
+      ],
+      setPostageStampCountAction: ({ id }) => [id("collection"), id("postage_stamp"), 7],
+      updatePostageStampAction: ({ id }) => [
+        id("collection"),
+        id("postage_stamp.mark"),
+        { mark: TYPED, worth: { serviceId: id("carrier_service.unused") }, abroad: true },
+      ],
+      deletePostageStampAction: ids("collection", "postage_stamp.unused"),
+      recordFrankingAction: ({ id }) => [id("collection"), id("sale.second"), [{ stampId: id("postage_stamp"), quantity: 1 }], "5"],
+      undoFrankingAction: ids("collection", "sale"),
+    },
+  },
+  {
     file: "carriers",
     entries: {
       getCarriersAction: collection,

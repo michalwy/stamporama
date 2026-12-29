@@ -122,6 +122,20 @@ export function saleFreeExtrasAddedAction(copyNos: readonly string[]): string {
   return `added ${copyNos.length === 1 ? "free extra" : "free extras"} ${copyNos.join(", ")}`;
 }
 
+/** What sticking postage stamps on says (#3746): *stuck on 3 stamps, 15.00 PLN*. */
+export function saleFrankedAction(franking: { stamps: number; total: string; currency: string | null }): string {
+  return `stuck on ${frankingWords(franking)}`;
+}
+
+/** What taking them off says: *took off 3 stamps, 15.00 PLN*. */
+export function saleFrankingUndoneAction(franking: { stamps: number; total: string; currency: string | null }): string {
+  return `took off ${frankingWords(franking)}`;
+}
+
+function frankingWords(franking: { stamps: number; total: string; currency: string | null }): string {
+  return `${franking.stamps} ${franking.stamps === 1 ? "stamp" : "stamps"}, ${franking.total} ${franking.currency}`;
+}
+
 /**
  * What cancelling a sale through the API says (#2500): *cancelled the sale — 2 offers back to
  * active, 1 withdrawn*, the offers named only where the cancel moved any.

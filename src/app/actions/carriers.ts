@@ -18,6 +18,7 @@ import {
   CarrierServiceSuppliesError,
   type CarrierData,
 } from "@/lib/carriers";
+import { isStampLetter, type StampLetter } from "@/lib/franking-rules";
 import { parseTrackingUrlTemplate } from "@/lib/tracking-rules";
 import { parseAmount } from "@/lib/sale-rules";
 import type { SupplyQuantity } from "@/lib/service-supplies";
@@ -138,7 +139,15 @@ function serviceInUseMessage(e: CarrierServiceInUseError): string {
 function parseServiceFields(
   formData: FormData
 ):
-  | { ok: true; name: string; cost: string; currency: string; priority: boolean; supplies?: SupplyQuantity[] }
+  | {
+      ok: true;
+      name: string;
+      cost: string;
+      currency: string;
+      priority: boolean;
+      stampLetter?: StampLetter | null;
+      supplies?: SupplyQuantity[];
+    }
   | { ok: false; message: string } {
   const name = ((formData.get("name") as string | null) ?? "").trim();
   if (!name) return { ok: false, message: "Name is required." };
@@ -152,7 +161,11 @@ function parseServiceFields(
     return { ok: false, message: "Each supply needs a whole number of at least 1." };
   }
   // An unticked box is not sent, so a form without it says *not a priority service*.
-  return { ok: true, name, cost: cost.value, currency, priority: formData.get("priority") !== null, supplies };
+  const priority = formData.get("priority") !== null;
+  // A page opened before #3746 has no such field, and leaves the answer as it is.
+  const letter = formData.get("stampLetter");
+  const stampLetter = letter === null ? undefined : isStampLetter(letter) ? letter : null;
+  return { ok: true, name, cost: cost.value, currency, priority, stampLetter, supplies };
 }
 
 /** The service's usual supplies (#1899), sent as JSON `[{ supplyId, quantity }]`. Absent leaves the
