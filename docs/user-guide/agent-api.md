@@ -556,7 +556,10 @@ On **shipping and packing**, it can set up the data you would otherwise type in 
 - **add a carrier and correct one** — its name and the address its parcels are tracked at, with
   `{code}` where the tracking number goes, exactly as Settings asks for it;
 - **add a service to a carrier's rate list and correct one** — its name, its cost, its currency and
-  its usual packing supplies, each with how many a parcel takes;
+  its usual packing supplies, each with how many a parcel takes — or **correct up to 100 services in
+  one step**, of one carrier or several: a new year's prices, or which services are priority and which
+  take postage stamps. It is told what changed in each; one that cannot be changed is named with the
+  reason, and the others still are;
 - **add a shipping option to a platform and correct one** — its name, what the buyer pays, its
   currency and the carrier service it is sent by, or none;
 - **add a packing supply and rename one**;

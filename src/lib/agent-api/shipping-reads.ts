@@ -209,6 +209,61 @@ export function carrier(
   };
 }
 
+// ── Changing many services at once (#3752) ───────────────────────────────────
+
+/** The most services one `update_carrier_services` call changes — `update_stamps`' figure. */
+export const MAX_SERVICE_UPDATES = 100;
+
+/** How an `update_carrier_services` entry is written: the service, then the fields of
+ *  `update_carrier_service`, a line each. */
+export const SERVICE_UPDATE_EXAMPLE =
+  "`service=<serviceId>`, `cost=9.50` and `stamp_letter=domestic` on lines of their own, one `supplies=C6 envelope: 1` line per packing supply";
+
+/** What an edit of a service may change, as it stands or as it is to be. */
+export interface ServiceState {
+  readonly name: string;
+  readonly cost: string;
+  readonly currency: string;
+  readonly priority: boolean;
+  readonly stampLetter: StampLetter | null;
+  readonly supplies: readonly AgentServiceSupply[];
+}
+
+interface Change<T> {
+  readonly before: T;
+  readonly after: T;
+}
+
+/** The fields an edit changed, before and after, and no other. */
+export interface AgentServiceChanges {
+  readonly name?: Change<string>;
+  readonly cost?: Change<string>;
+  readonly currency?: Change<string>;
+  readonly priority?: Change<boolean>;
+  readonly stampLetter?: Change<StampLetter | null>;
+  /** Each list as `supplies` takes it, `"C6 envelope: 1"`, so the former one can be sent back. */
+  readonly supplies?: Change<readonly string[]>;
+}
+
+/** What differs between a service as it stands and as an edit leaves it. The order of the supplies
+ *  is no difference: a service's list has none. */
+export function serviceChanges(before: ServiceState, after: ServiceState): AgentServiceChanges {
+  const change = <T>(key: string, from: T, to: T) => (from === to ? {} : { [key]: { before: from, after: to } });
+  const quantities = new Map(before.supplies.map((s) => [s.supplyId, s.quantity]));
+  const sameSupplies =
+    before.supplies.length === after.supplies.length &&
+    after.supplies.every((s) => quantities.get(s.supplyId) === s.quantity);
+  const entries = (state: ServiceState) => state.supplies.map((s) => `${s.name}: ${s.quantity}`);
+  return {
+    ...change("name", before.name, after.name),
+    ...change("cost", before.cost, after.cost),
+    ...change("currency", before.currency, after.currency),
+    ...change("priority", before.priority, after.priority),
+    ...change("stampLetter", before.stampLetter, after.stampLetter),
+    ...(sameSupplies ? {} : { supplies: { before: entries(before), after: entries(after) } }),
+  };
+}
+
 // ── Shipping options ─────────────────────────────────────────────────────────
 
 export interface AgentShippingOption {

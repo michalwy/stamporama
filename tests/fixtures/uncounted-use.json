@@ -230,6 +230,7 @@
     "operation update_area",
     "operation update_carrier",
     "operation update_carrier_service",
+    "operation update_carrier_services",
     "operation update_certificate_requirements",
     "operation update_condition_priority",
     "operation update_contact",
