@@ -1,5 +1,4 @@
 import "server-only";
-import { Prisma } from "@/generated/prisma/client";
 import type { DbTransaction } from "./db";
 import { collectionDb } from "./db-handles";
 import { getOrFetchRate } from "./exchange-rates";
@@ -307,7 +306,7 @@ export async function buildDescendantMap(
     WITH RECURSIVE subtree AS (
       SELECT s."id" AS root, s."id" AS id
       FROM "stamp" s
-      WHERE s."id" IN (${Prisma.join([...ancestorIds])})
+      WHERE s."id" = ANY(${[...ancestorIds]})
         AND s."collectionId" = ${collectionId}
       UNION ALL
       SELECT st.root, c."id"

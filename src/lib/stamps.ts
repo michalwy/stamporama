@@ -1057,10 +1057,10 @@ async function readBulkQuickCatalogPrices(
   if (stamps.length === 0) throw new NotFoundError("Stamp not found.");
 
   /** The stamp's primary (or only) area link — the one every other read resolves catalogs on. */
-  const linkOf = (stampId: string) => {
-    const stamp = stamps.find((s) => s.id === stampId);
-    return stamp?.stampAreaLinks.find((l) => l.isPrimary) ?? stamp?.stampAreaLinks[0] ?? null;
-  };
+  const linkByStamp = new Map(
+    stamps.map((s) => [s.id, s.stampAreaLinks.find((l) => l.isPrimary) ?? s.stampAreaLinks[0] ?? null])
+  );
+  const linkOf = (stampId: string) => linkByStamp.get(stampId) ?? null;
 
   const primaryByArea = await buildEffectivePrimaryCatalogMap(collectionId, tx);
   const booksByArea = await buildEffectiveAreaCatalogMap(collectionId, tx);

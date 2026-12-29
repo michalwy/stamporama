@@ -15,7 +15,6 @@ import { goalFilterCopyWhere } from "../collecting-goal-filter";
 import { speakingGoalScopes } from "../collecting-goal-facet-where";
 import { stampInScope } from "../collecting-goal-scope-rules";
 import type { GoalFilter } from "../collecting-goal-mark-rules";
-import { COUNTING_CHECKLIST_MEMBER } from "../issue-format-series";
 import type { ApiReviewMark } from "../auction-review";
 import { readCopyApiReview } from "../copy-review";
 import { Prisma } from "@/generated/prisma/client";
@@ -91,7 +90,7 @@ import type { CopySearchField } from "../copy-search-fields";
 import { searchTextFilter } from "../search-fields";
 import { nameSearchClauses } from "../search-fold";
 import { UNAVAILABLE_DELIVERY_STATES } from "../delivery-state";
-import { asChecklistKind, shownChecklistWhere, type ChecklistKind } from "../checklist-kind";
+import { asChecklistKind, CHECKLIST_KINDS, shownChecklistWhere, type ChecklistKind } from "../checklist-kind";
 import { DEFAULT_GROUP_AXES, type CopyGroupAxes } from "../copy-groups";
 import { NO_LOCATION, NO_LOCATION_REF } from "../location-groups";
 import { NO_ISSUE } from "../issue-groups";
@@ -100,9 +99,9 @@ import {
   type ConditionCompletenessCount,
 } from "../checklist-completeness-rules";
 import { countsByStamp, loadChecklistVariantRollup, rollUpCounts } from "../checklist-variant-rollup";
+import { readSeriesMembers } from "../checklist-series-members";
 import { issueMatchesCompleteness, type CompletenessFilter } from "../completeness-filter";
 import { heldStackKeys, inHeldStack, type HeldFilter } from "../held-filter";
-import { CHECKLIST_STAMP_ORDER } from "../checklists";
 import { HOLDING_STATES, type HoldingState } from "../copy-card-states";
 import { issueFormatItemWhere } from "../issue-format-filter";
 import { selectableMatchingIds, type SelectableCandidate } from "../select-all";
@@ -1835,7 +1834,7 @@ async function withCostEstimates(
  * Exported rather than reimplemented because the availability question alone is four clauses (#259,
  * #334, the in-hand states, #506) and a second copy of them would drift the day one of them changes.
  *
- * Ownership is the caller's to assert, as it is on {@link getHoldingsValuationForItems}: this
+ * Ownership is the caller's to assert, as it is on {@link getHoldingsValuationByGroup}: this
  * builds a `where`, it does not run one. The location subtree and the derived "unpriced" narrowing
  * are resolved here, so a caller cannot forget either.
  */
@@ -2258,24 +2257,25 @@ export async function readIssueGroupCompleteness(
 ): Promise<IssueGroupCompleteness> {
   if (ids.length === 0) return {};
 
-  const checklists = await collectionDb(collectionId).checklist.findMany({
-    where: { collectionId, issueId: { in: ids }, ...shownChecklistWhere(includeSpecialised) },
-    orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
-    select: {
-      id: true,
-      issueId: true,
-      name: true,
-      kind: true,
-      // The stamps a set is still missing are named in the order the set reads (#764).
-      stamps: { where: COUNTING_CHECKLIST_MEMBER, select: { stampId: true }, orderBy: [...CHECKLIST_STAMP_ORDER] },
-    },
-  });
+  const [checklists, series] = await collectionDb(collectionId).$transaction(async (tx) => [
+    await tx.checklist.findMany({
+      where: { collectionId, issueId: { in: ids }, ...shownChecklistWhere(includeSpecialised) },
+      orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+      select: { id: true, issueId: true, name: true, kind: true },
+    }),
+    // The stamps a set is still missing are named in the order the set reads (#764).
+    await readSeriesMembers(tx, collectionId, {
+      kinds: includeSpecialised ? CHECKLIST_KINDS : ["standard"],
+      issueIds: ids,
+    }),
+  ]);
   const byIssue: IssueGroupCompleteness = Object.fromEntries(ids.map((id) => [id, []]));
   if (checklists.length === 0) return byIssue;
 
   // One `groupBy` for every checklist on screen, however many issues they span — the overlap
   // between a basic set and its specialized counterpart must not be counted twice.
-  const stampIds = [...new Set(checklists.flatMap((c) => c.stamps.map((s) => s.stampId)))];
+  const membersOf = new Map(series.map((s) => [s.checklistId, new Set(s.stampIds)]));
+  const stampIds = [...new Set(series.flatMap((s) => s.stampIds))];
   // A copy filed under a variant of a listed stamp is a copy of it (#661), so the read reaches
   // below the membership and each row is attributed back to the member it answers for.
   const rollup = await loadChecklistVariantRollup(collectionId, stampIds);
@@ -2319,7 +2319,7 @@ export async function readIssueGroupCompleteness(
     if (!checklist.issueId) continue;
     // Attributed per checklist: the same variant copy answers as its umbrella on the basic list
     // and as itself on the specialized one (#661).
-    const members = new Set(checklist.stamps.map((s) => s.stampId));
+    const members = membersOf.get(checklist.id) ?? new Set<string>();
     const result = computeConditionCompleteness(
       [...members],
       rollUpCounts(counts, rollup, members),

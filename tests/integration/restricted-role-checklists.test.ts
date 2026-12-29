@@ -7,6 +7,7 @@ runsAsTheRestrictedRole("checklists", [
   "agent-api-checklist-updates.test.ts",
   "agent-api-checklists.test.ts",
   "checklist-follows-issue-order.test.ts",
+  "checklist-series-members.test.ts",
   "checklist-stamp-order.test.ts",
   "checklist-variant-rollup.test.ts",
   "issue-format-series.test.ts",

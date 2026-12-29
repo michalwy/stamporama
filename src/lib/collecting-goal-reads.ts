@@ -3,7 +3,7 @@ import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
 import { collectionDb } from "./db-handles";
 import { anyHeldCopiesWhere } from "./copy-counts";
-import { asChecklistKind, type ChecklistKind } from "./checklist-kind";
+import type { ChecklistKind } from "./checklist-kind";
 import { loadVariantChains } from "./checklist-variant-rollup";
 import type { VariantChain } from "./checklist-completeness-rules";
 import {
@@ -61,7 +61,8 @@ import { GOAL_SELECT, goalLadderRows, goalScope } from "./collecting-goals";
 import type { GapFilter } from "./collecting-goal-gap-rules";
 import { goalAlbumStampIds } from "./album-goal";
 import { presetRanking } from "./condition-presets";
-import { COUNTING_CHECKLIST_MEMBER, COUNTS_TOWARDS_SERIES_STAMP } from "./issue-format-series";
+import { readSeriesMembers } from "./checklist-series-members";
+import { COUNTS_TOWARDS_SERIES_STAMP } from "./issue-format-series";
 import { pickCatalogCellFor, type RawCatalogPrice } from "./catalog-price";
 import { buildDescendantMap, getCollectionBaseCurrency, safeRateMap } from "./pricing";
 import { closeMootReplacements } from "./replacements";
@@ -213,20 +214,15 @@ async function loadScopeStamps(
 ): Promise<Map<string, ScopeStamp>> {
   const ids = [...new Set(stampIds)];
   if (ids.length === 0) return new Map();
-  const rows = await db.stamp.findMany({
-    where: { collectionId, id: { in: ids } },
-    select: {
-      id: true,
-      issuedYear: true,
-      stampAreaLinks: { select: { collectionAreaId: true } },
-    },
-  });
-  return new Map(
-    rows.map((r) => [
-      r.id,
-      { areaIds: r.stampAreaLinks.map((l) => l.collectionAreaId), issuedYear: r.issuedYear },
-    ])
-  );
+  // As one JSON text: a goal's scope is asked about tens of thousands of stamps (#3760).
+  const [{ stamps }] = await db.$queryRaw<[{ stamps: [string, number | null, string[]][] }]>`
+    SELECT coalesce(json_agg(json_build_array(s."id", s."issuedYear", (
+      SELECT coalesce(json_agg(a."collectionAreaId"), '[]'::json)
+      FROM "stamp_collection_area" a WHERE a."stampId" = s."id"))), '[]'::json) AS "stamps"
+    FROM "stamp" s
+    WHERE s."collectionId" = ${collectionId} AND s."id" = ANY(${ids})
+  `;
+  return new Map(stamps.map(([id, issuedYear, areaIds]) => [id, { areaIds, issuedYear }]));
 }
 
 const NOWHERE: ScopeStamp = { areaIds: [], issuedYear: null };
@@ -300,22 +296,15 @@ async function loadAnswers(
   const kinds = new Set<ChecklistKind>();
   for (const goal of goals) for (const kind of scopeChecklistKinds(goal.scope)) kinds.add(kind);
 
-  const { chains, memberships, stamps } = await collectionDb(collectionId).$transaction(async (tx) => {
+  const { chains, lists, stamps } = await collectionDb(collectionId).$transaction(async (tx) => {
     const chains = await loadVariantChains(collectionId, asked, tx);
     const chainIds = new Set<string>();
     for (const chain of chains.values()) for (const id of chain) chainIds.add(id);
-    const memberships =
+    const lists =
       kinds.size === 0
         ? []
-        : await tx.checklistStamp.findMany({
-            where: {
-              stampId: { in: [...chainIds] },
-              checklist: { collectionId, kind: { in: [...kinds] } },
-              ...COUNTING_CHECKLIST_MEMBER,
-            },
-            select: { checklistId: true, stampId: true, checklist: { select: { kind: true } } },
-          });
-    return { chains, memberships, stamps: await loadScopeStamps(collectionId, chainIds, tx) };
+        : await readSeriesMembers(tx, collectionId, { kinds: [...kinds], stampIds: [...chainIds] });
+    return { chains, lists, stamps: await loadScopeStamps(collectionId, chainIds, tx) };
   });
 
   // Each checklist with the members it has along the chains — all `satisfiedMember` can reach —
@@ -323,16 +312,13 @@ async function loadAnswers(
   // answer it rather than every checklist of the collection.
   const checklists = new Map<string, { id: string; kind: ChecklistKind; members: Set<string> }>();
   const naming = new Map<string, Set<string>>();
-  for (const m of memberships) {
-    let checklist = checklists.get(m.checklistId);
-    if (!checklist) {
-      checklist = { id: m.checklistId, kind: asChecklistKind(m.checklist.kind), members: new Set() };
-      checklists.set(m.checklistId, checklist);
+  for (const { checklistId, kind, stampIds } of lists) {
+    checklists.set(checklistId, { id: checklistId, kind, members: new Set(stampIds) });
+    for (const stampId of stampIds) {
+      const of = naming.get(stampId);
+      if (of) of.add(checklistId);
+      else naming.set(stampId, new Set([checklistId]));
     }
-    checklist.members.add(m.stampId);
-    const of = naming.get(m.stampId);
-    if (of) of.add(m.checklistId);
-    else naming.set(m.stampId, new Set([m.checklistId]));
   }
 
   /** The checklists naming any stamp of a chain. */
@@ -1155,70 +1141,39 @@ async function loadPositionsOfScopes(
 
   const kinds = [...new Set(asked.flatMap((reach) => [...reach.kinds]))];
   const areaIds = [...new Set(asked.flatMap((reach) => [...reach.areaIds]))];
-  const memberships = await collectionDb(collectionId).checklistStamp.findMany({
-    where: {
-      checklist: { collectionId, kind: { in: kinds } },
-      stamp: {
-        AND: [
-          COUNTS_TOWARDS_SERIES_STAMP,
-          { collectionId, stampAreaLinks: { some: { collectionAreaId: { in: areaIds } } } },
-        ],
-      },
-    },
-    select: {
-      checklistId: true,
-      stampId: true,
-      checklist: { select: { kind: true } },
-      stamp: {
-        select: { issuedYear: true, stampAreaLinks: { select: { collectionAreaId: true } } },
-      },
-    },
-    orderBy: [{ checklistId: "asc" }, { sortOrder: "asc" }, { stampId: "asc" }],
+  const { lists, stamps } = await collectionDb(collectionId).$transaction(async (tx) => {
+    const lists = await readSeriesMembers(tx, collectionId, { kinds, areaIds });
+    return {
+      lists,
+      stamps: await loadScopeStamps(collectionId, lists.flatMap((list) => list.stampIds), tx),
+    };
   });
-  return reaches.map(({ scope, kinds, areaIds }) =>
-    positionsOfScope(
+  return reaches.map(({ scope, kinds, areaIds }) => {
+    const reached = new Set<string>();
+    for (const [id, stamp] of stamps) if (stamp.areaIds.some((area) => areaIds.has(area))) reached.add(id);
+    return positionsOfScope(
       scope,
-      memberships.filter(
-        (m) =>
-          kinds.has(m.checklist.kind) &&
-          m.stamp.stampAreaLinks.some((link) => areaIds.has(link.collectionAreaId))
-      )
-    )
-  );
+      lists
+        .filter((list) => kinds.has(list.kind))
+        .map(({ checklistId, kind, stampIds }) => ({
+          id: checklistId,
+          kind,
+          members: new Set(stampIds.filter((id) => reached.has(id))),
+        })),
+      stamps
+    );
+  });
 }
 
-/** One checklist naming one stamp, with what a goal's scope reads of both. */
-interface ScopeMembership {
-  checklistId: string;
-  stampId: string;
-  checklist: { kind: string };
-  stamp: { issuedYear: number | null; stampAreaLinks: { collectionAreaId: string }[] };
-}
-
-/** The positions of one scope, out of the memberships its areas and kinds reach. */
+/** The positions of one scope, out of the checklists its areas and kinds reach. */
 function positionsOfScope(
   scope: ResolvedGoalScope,
-  memberships: readonly ScopeMembership[]
+  checklists: readonly CountedChecklist[],
+  stamps: ReadonlyMap<string, ScopeStamp>
 ): Map<string, PositionEntry> {
-  const stamps = new Map<string, ScopeStamp>();
-  const checklists = new Map<string, { id: string; kind: ChecklistKind; members: Set<string> }>();
-  for (const m of memberships) {
-    if (!stamps.has(m.stampId)) {
-      stamps.set(m.stampId, {
-        areaIds: m.stamp.stampAreaLinks.map((l) => l.collectionAreaId),
-        issuedYear: m.stamp.issuedYear,
-      });
-    }
-    let checklist = checklists.get(m.checklistId);
-    if (!checklist) {
-      checklist = { id: m.checklistId, kind: asChecklistKind(m.checklist.kind), members: new Set() };
-      checklists.set(m.checklistId, checklist);
-    }
-    checklist.members.add(m.stampId);
-  }
   const rowsOf = rowsOfIn(scope, stamps);
   const out = new Map<string, PositionEntry>();
-  for (const [stampId, checklistIds] of goalPositions([...checklists.values()], kindsOfIn(scope, stamps))) {
+  for (const [stampId, checklistIds] of goalPositions(checklists, kindsOfIn(scope, stamps))) {
     out.set(stampId, { checklistIds, rows: rowsOf(stampId) });
   }
   return out;
