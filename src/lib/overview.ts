@@ -6,7 +6,7 @@ import { countItems } from "./holdings/copy-list";
 import { getHoldingsValuation, getHoldingsValuationOutsideAreas } from "./holdings/value-summaries";
 import { listIssueGroupCompleteness } from "./holdings/copy-list-groups";
 import type { HoldingsSummary } from "./valuation";
-import { offersSummary } from "./offers/summary";
+import { offersAskingSummary } from "./offers/summary";
 import { auctionLotExposure } from "./auctions";
 import { realizedProceedsByGroup, realizedProfit } from "./sales/sale-profit";
 import type { ProfitFigures } from "./sale-profit";
@@ -117,7 +117,7 @@ export async function getOverviewValue(
     getHoldingsValuation(ownerId, collectionId, { excludeGone: true }),
     // Active listings only — the tile claims money *on the market*, and it links to
     // `/offers?state=active`, so the figure must range over exactly those rows.
-    offersSummary(ownerId, collectionId, { states: ["active"] }),
+    offersAskingSummary(ownerId, collectionId, { states: ["active"] }),
     // The watchlist's own default scope (open lots), for the same entry-point reason.
     auctionLotExposure(ownerId, collectionId, {}),
     realizedProfit(collectionId, baseCurrency),
@@ -160,37 +160,42 @@ async function purchaseRecoup(
   // that money really was spent — and never-delivered copies left out, carrying no cost basis.
   // Purchases only: an opening balance spent nothing, so it has no cost to have returned (#1324),
   // and its opening value must not sit in the tile's *spent* total.
-  const rows = await collectionDb(collectionId).item.findMany({
-    where: {
-      collectionId,
-      lotId: { not: null },
-      lot: { purchase: { kind: "purchase" } },
-      deliveryState: { not: "not_delivered" },
-    },
-    select: {
-      id: true,
-      costBasis: true,
-      lotId: true,
-      lot: { select: { status: true, price: true, purchaseId: true } },
-    },
+  const { rows, lots } = await collectionDb(collectionId).$transaction(async (tx) => {
+    const rows = await tx.item.findMany({
+      where: {
+        collectionId,
+        lotId: { not: null },
+        lot: { purchase: { kind: "purchase" } },
+        deliveryState: { not: "not_delivered" },
+      },
+      select: { id: true, costBasis: true, lotId: true },
+    });
+    const lots = await tx.purchaseLot.findMany({
+      where: { purchase: { collectionId, kind: "purchase" } },
+      select: { id: true, status: true, price: true, purchaseId: true },
+    });
+    return { rows, lots: new Map(lots.map((lot) => [lot.id, lot])) };
   });
+  const lotOf = (row: (typeof rows)[number]) => (row.lotId === null ? undefined : lots.get(row.lotId));
 
   const groupOf = new Map<string, string>();
   for (const row of rows) {
-    if (row.lot?.purchaseId) groupOf.set(row.id, row.lot.purchaseId);
+    const lot = lotOf(row);
+    if (lot) groupOf.set(row.id, lot.purchaseId);
   }
   const proceedsByPurchase = await realizedProceedsByGroup(collectionId, groupOf);
 
   const copiesByPurchase = new Map<string, PurchaseReturnCopy[]>();
   for (const row of rows) {
-    const purchaseId = row.lot?.purchaseId;
-    if (!purchaseId) continue;
+    const lot = lotOf(row);
+    if (!lot) continue;
+    const { purchaseId } = lot;
     const proceeds = proceedsByPurchase.get(purchaseId)!;
     const copy: PurchaseReturnCopy = {
       id: row.id,
       costBasis: row.costBasis == null ? null : row.costBasis.toFixed(2),
       lotId: row.lotId,
-      ...lotCostInputs(row.lot),
+      ...lotCostInputs(lot),
       sold: proceeds.resolved.has(row.id) || proceeds.unresolved.has(row.id),
       proceedsResolved: proceeds.resolved.has(row.id),
     };
