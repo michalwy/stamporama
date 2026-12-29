@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   blockBox,
+  ENVELOPE_TEXT_SIZES,
   ENVELOPE_FORMATS,
   ENVELOPE_PLACES,
   envelopeLayout,
@@ -20,6 +21,7 @@ import {
   roughMeasure as measure,
   SHEET,
   testEnvelopeLayout,
+  textSizePoints,
   TEST_CROSS,
   type EnvelopeAddresses,
   type EnvelopePlaces,
@@ -29,7 +31,7 @@ import {
 
 // Every name and address here is made up.
 
-const settings = { textSize: "normal" as const, ...ENVELOPE_PLACES };
+const settings = { textSize: "normal" as const, senderTextSize: "normal" as const, ...ENVELOPE_PLACES };
 const exact = { offsetXMm: 0, offsetYMm: 0 };
 const abroad: EnvelopeAddresses = {
   recipient: "Hans Muster\nMusterstraße 12\n10115 Berlin",
@@ -129,9 +131,36 @@ describe("an addressed envelope", () => {
     assert.ok(Math.abs(part("C5") - part("C6")) < 0.005);
   });
 
-  it("follows the text size", () => {
-    const large = envelopeLayout(format("C5"), abroad, { ...settings, textSize: "large" });
-    assert.ok(block(large, "recipient")!.fontMm > block(envelopeLayout(format("C5"), abroad, settings), "recipient")!.fontMm);
+  it("follows the text size of each address, and leaves the other alone (#3742)", () => {
+    const font = (layout: PrintLayout, key: string) => block(layout, key)!.fontMm;
+    for (const print of [
+      (change: object) => envelopeLayout(format("C5"), abroad, { ...settings, ...change }),
+      (change: object) => labelLayout(labelSheet("4"), 1, home, { ...settings, ...change }, measure),
+    ]) {
+      const usual = print({});
+      for (const { key, scale } of ENVELOPE_TEXT_SIZES) {
+        const to = print({ textSize: key });
+        near(font(to, "recipient") / font(usual, "recipient"), scale, key);
+        assert.equal(font(to, "sender"), font(usual, "sender"));
+        const from = print({ senderTextSize: key });
+        near(font(from, "sender") / font(usual, "sender"), scale, key);
+        assert.equal(font(from, "recipient"), font(usual, "recipient"));
+      }
+    }
+  });
+
+  it("has five text sizes, said in points on a C6", () => {
+    const points = (who: "recipient" | "sender") => ENVELOPE_TEXT_SIZES.map((s) => textSizePoints(who, s.key));
+    assert.deepEqual(points("recipient"), [10, 12, 14, 17, 21]);
+    assert.deepEqual(points("sender"), [8, 9, 11, 14, 16]);
+  });
+
+  it("has room for a usual address at the largest text size, on every envelope and label", () => {
+    const largest = { ...settings, textSize: "largest" as const, senderTextSize: "largest" as const };
+    for (const size of printed) assert.deepEqual(layoutWarnings(envelopeLayout(size, abroad, largest), measure), [], size.key);
+    for (const sheet of LABEL_SHEETS) {
+      assert.deepEqual(layoutWarnings(labelLayout(sheet, 1, abroad, largest, measure), measure), [], sheet.key);
+    }
   });
 });
 

@@ -77,8 +77,9 @@ model EnvelopeSettings {
   // ISO 3166-1 alpha-2; null is the collection's `homeMarket`.
   senderCountry String?
   printSender   Boolean @default(true)
-  // `small`, `normal` or `large` — a key of `ENVELOPE_TEXT_SIZES`.
-  textSize      String  @default("normal")
+  // Keys of `ENVELOPE_TEXT_SIZES`: the recipient's text, and the sender's (#3742).
+  textSize       String @default("normal")
+  senderTextSize String @default("normal")
   // Where the addresses stand on an envelope, in millimetres from the corner each is anchored in (#3730);
   // the defaults are `ENVELOPE_PLACES` too.
   recipientRightMm  Decimal @default(15) @db.Decimal(4, 1)

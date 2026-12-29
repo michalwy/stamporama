@@ -10,7 +10,7 @@ import {
   labelSheet,
   LABEL_SHEETS,
   type EnvelopePlaces,
-  type EnvelopeTextSize,
+  type EnvelopeTextSizes,
   type LabelSheetKey,
   type PrinterCorrection,
 } from "./envelope-layout";
@@ -22,14 +22,13 @@ import { NotFoundError } from "./platform/not-found";
 // **No buyer's address passes through here**, nor through any other module on the server (the owner,
 // 2026-12-28): it is pasted for one print, and the browser lays it out and prints it.
 
-export interface EnvelopeSettingsData extends EnvelopePlaces, PrinterCorrection {
+export interface EnvelopeSettingsData extends EnvelopePlaces, EnvelopeTextSizes, PrinterCorrection {
   /** The sender's lines without the country; null where none was typed. */
   senderAddress: string | null;
   /** The country chosen, or the collection's home market. */
   senderCountry: string;
   /** Whether the sender is printed, where there is one. */
   printSender: boolean;
-  textSize: EnvelopeTextSize;
   labelSheet: LabelSheetKey;
   /** The places labels were already printed on, on the sheet in use, counted from 1. */
   usedLabels: number[];
@@ -54,6 +53,7 @@ export async function readEnvelopeSettings(ownerId: string, collectionId: string
     senderCountry: row?.senderCountry ?? collection.homeMarket,
     printSender: row?.printSender ?? true,
     textSize: envelopeTextSize(row?.textSize ?? ""),
+    senderTextSize: envelopeTextSize(row?.senderTextSize ?? ""),
     recipientRightMm: Number(row?.recipientRightMm ?? ENVELOPE_PLACES.recipientRightMm),
     recipientBottomMm: Number(row?.recipientBottomMm ?? ENVELOPE_PLACES.recipientBottomMm),
     senderLeftMm: Number(row?.senderLeftMm ?? ENVELOPE_PLACES.senderLeftMm),
@@ -95,8 +95,10 @@ export async function saveEnvelopeSettings(
   if (change.senderCountry !== undefined && !isCountryCode(change.senderCountry)) {
     throw new Error("Choose a country from the list.");
   }
-  if (change.textSize !== undefined && !ENVELOPE_TEXT_SIZES.some((s) => s.key === change.textSize)) {
-    throw new Error("Choose a text size from the list.");
+  for (const size of [change.textSize, change.senderTextSize]) {
+    if (size !== undefined && !ENVELOPE_TEXT_SIZES.some((s) => s.key === size)) {
+      throw new Error("Choose a text size from the list.");
+    }
   }
   if (change.labelSheet !== undefined && !LABEL_SHEETS.some((s) => s.key === change.labelSheet)) {
     throw new Error("Choose a sheet of labels from the list.");
@@ -106,6 +108,7 @@ export async function saveEnvelopeSettings(
     ...(change.senderCountry !== undefined ? { senderCountry: change.senderCountry } : {}),
     ...(change.printSender !== undefined ? { printSender: change.printSender } : {}),
     ...(change.textSize !== undefined ? { textSize: change.textSize } : {}),
+    ...(change.senderTextSize !== undefined ? { senderTextSize: change.senderTextSize } : {}),
     ...(change.recipientRightMm !== undefined ? { recipientRightMm: distance(change.recipientRightMm) } : {}),
     ...(change.recipientBottomMm !== undefined ? { recipientBottomMm: distance(change.recipientBottomMm) } : {}),
     ...(change.senderLeftMm !== undefined ? { senderLeftMm: distance(change.senderLeftMm) } : {}),

@@ -18,14 +18,16 @@ import {
   ENVELOPE_FORMATS,
   ENVELOPE_TEXT_SIZES,
   envelopeSizeLabel,
+  envelopeTextSize,
   LABEL_SHEETS,
   labelSheet,
   needsLabel,
   printDocumentHtml,
   TEST_CROSS,
   testEnvelopeLayout,
+  textSizePoints,
   type EnvelopePlaces,
-  type EnvelopeTextSize,
+  type EnvelopeTextSizes,
   type PrinterCorrection,
 } from "@/lib/envelope-layout";
 import type { EnvelopeSettingsChange, EnvelopeSettingsData } from "@/lib/envelope-settings";
@@ -77,6 +79,24 @@ export function EnvelopesPanel({ collectionId, initial }: { collectionId: string
       onSave={(value) => save(field, { [name]: value })}
       onInvalid={() => setError({ field, message: "Enter a number of millimetres." })}
     />
+  );
+
+  const textSize = (name: keyof EnvelopeTextSizes, who: "recipient" | "sender", label: string) => (
+    <label style={LENGTH}>
+      {label}
+      <select
+        value={saved[name]}
+        disabled={isPending}
+        onChange={(e) => save("textSize", { [name]: envelopeTextSize(e.target.value) })}
+        style={SETTINGS_FIELD_SELECT_STYLE}
+      >
+        {ENVELOPE_TEXT_SIZES.map((s) => (
+          <option key={s.key} value={s.key}>
+            {s.label} · {textSizePoints(who, s.key)} pt
+          </option>
+        ))}
+      </select>
+    </label>
   );
 
   const testSize = PRINTABLE.find((f) => f.key === testFormat) ?? PRINTABLE[0];
@@ -168,13 +188,15 @@ export function EnvelopesPanel({ collectionId, initial }: { collectionId: string
         </div>
       </SettingsFieldCard>
 
-      <SettingsFieldCard label="Text size" error={errorOf("textSize")}>
-        <Segmented<EnvelopeTextSize>
-          label="Text size"
-          value={saved.textSize}
-          onChange={(textSize) => save("textSize", { textSize })}
-          options={ENVELOPE_TEXT_SIZES.map((s) => ({ value: s.key, label: s.label }))}
-        />
+      <SettingsFieldCard
+        label="Text size"
+        hint="In points on a C6; it grows with the envelope."
+        error={errorOf("textSize")}
+      >
+        <div style={LENGTHS}>
+          {textSize("textSize", "recipient", "buyer’s address")}
+          {textSize("senderTextSize", "sender", "my address")}
+        </div>
       </SettingsFieldCard>
 
       <SettingsFieldCard

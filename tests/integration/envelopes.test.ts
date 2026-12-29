@@ -91,6 +91,7 @@ describe("envelopes (#3722)", () => {
         senderCountry: "PL",
         printSender: true,
         textSize: "normal",
+        senderTextSize: "normal",
         recipientRightMm: 15,
         recipientBottomMm: 20,
         senderLeftMm: 10,
@@ -109,6 +110,10 @@ describe("envelopes (#3722)", () => {
       assert.equal(saved.senderAddress, "Jan Przykładowy\nul. Przykładowa 5");
       assert.equal(saved.senderCountry, "DE");
       assert.equal(saved.textSize, "large");
+      assert.equal(saved.senderTextSize, "normal", "each address has its own (#3742)");
+      await saveEnvelopeSettings(userId, collectionId, { senderTextSize: "largest" });
+      const both = await readEnvelopeSettings(userId, collectionId);
+      assert.deepEqual([both.textSize, both.senderTextSize], ["large", "largest"]);
       assert.ok(Math.abs(saved.offsetXMm + 1.2) < 0.11);
       await saveEnvelopeSettings(userId, collectionId, { senderAddress: "  " });
       assert.equal((await readEnvelopeSettings(userId, collectionId)).senderAddress, null);
@@ -136,6 +141,7 @@ describe("envelopes (#3722)", () => {
       const refused = (change: object) => assert.rejects(saveEnvelopeSettings(userId, collectionId, change));
       await refused({ senderCountry: "ZZ" });
       await refused({ textSize: "huge" });
+      await refused({ senderTextSize: "huge" });
       await refused({ labelSheet: "7" });
       await refused({ offsetYMm: 51 });
       await refused({ offsetYMm: Number.NaN });
