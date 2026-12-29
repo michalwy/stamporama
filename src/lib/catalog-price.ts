@@ -43,7 +43,7 @@ export interface IssuePriceTotal extends MoneyDisplay {
 /** Raw catalog price shape needed to pick the main-catalog price. */
 export interface RawCatalogPrice {
   /** Null exactly when {@link mark} is set (#1615). */
-  price: Decimal | null;
+  price: Decimal | number | null;
   /** The catalogue gives no price on purpose — `nonexistent` (—) or `undeterminable` (?). Required
    *  rather than optional for the reason `formatId` is: a producer that forgot to select it would
    *  read a marked row as a missing price. */
