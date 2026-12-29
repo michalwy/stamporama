@@ -2296,6 +2296,10 @@ The **catalogue value** field is the one thing it does not fill, and does not ne
 a fact about the stamp, so the field already shows what you recorded for this stamp in this condition
 the first time round.
 
+**You can open the next tile straight away.** Once a tile is saved its window closes and the strip
+shows it as identified. The order's figures and its lots, and the bell, catch up a moment after you
+close the last tile, so that the next tile's picture does not wait for them.
+
 **The piece stays on screen for the whole of identifying it.** Choosing *Identify as a new copy*
 used to leave the picture behind on this dialog: the browse popup, any issue or stamp you created
 inside it, and the step that followed all showed nothing of the tile, so *used or mint?*

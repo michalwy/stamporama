@@ -3,6 +3,7 @@
 import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import type { ScanningSetup } from "@/lib/scanning-profile";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { flushSync } from "react-dom";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { lookalikeText } from "@/lib/perceptual-hash";
@@ -337,6 +338,11 @@ interface Props {
    * that re-answers that copy instead of creating one. */
   onReidentifyTile: (piece: IdentifiedPiece, copy: NonNullable<ScanTileData["item"]>) => void;
   onChanged: () => void;
+  /** An outcome given in the tile window (#3758): the page behind it is the panel's to read again, once
+   *  no window is open. `touchedCopy` as `refresh` has it. */
+  onTileOutcome: (touchedCopy: boolean) => void;
+  /** Whether the tile window is open, for the same. */
+  onTileWindow: (open: boolean) => void;
   /** How far down the viewport the tile selection bar pins (#606): the height of whatever the page
    *  keeps pinned above this card — the purchase order's header and value summary (#1410). */
   stickyTop: number;
@@ -389,6 +395,8 @@ export function ScansCard({
   onReidentifyTile,
   onRepeatIdentification,
   onChanged,
+  onTileOutcome,
+  onTileWindow,
   stickyTop,
 }: Props) {
   /** The card's own view state, remembered per order so an identification pass resumes where it
@@ -477,7 +485,7 @@ export function ScansCard({
     filterUrlRef.current(filter);
   }, [filter, filterInUrl]);
   const { data, isLoading, isError, refetch } = useScans(collectionId, purchaseId, open);
-  const { invalidateScans } = useInvalidateScans();
+  const { invalidateScans, invalidateScansQuietly } = useInvalidateScans();
   /** The owner as the server actions name it. Built once here so the batch-level writes cannot each
    * spell it differently. */
   const owner = { collectionId, purchaseId };
@@ -781,6 +789,14 @@ export function ScansCard({
     }
     onChanged();
   };
+  /** The same after an outcome of the tile window (#3758): the strip at once, the rest when the
+   *  collector has stopped going from tile to tile. The window is closed **before** anything is read
+   *  again, or it would read itself again on its way out. */
+  const settleOutcome = (touchedCopy: boolean, close: boolean) => {
+    if (close) flushSync(closeDialog);
+    void invalidateScansQuietly(collectionId);
+    onTileOutcome(touchedCopy);
+  };
 
   const { toast } = useToast();
   /**
@@ -873,6 +889,9 @@ export function ScansCard({
     setTileId(null);
     setSelectionOpen(false);
   };
+
+  const tileWindowOpen = dialogTiles.length > 0;
+  useEffect(() => onTileWindow(tileWindowOpen), [onTileWindow, tileWindowOpen]);
 
   /** *Identify as the set…* on the card's AI band (#3412): the group's tiles are ticked in card
    * order — the order the band lists them in — and handed on as the dialog would hand them, opening
@@ -2088,14 +2107,11 @@ export function ScansCard({
             closeDialog();
             onRepeatIdentification(answers, pieces);
           }}
-          onDone={(touchedCopy) => {
-            closeDialog();
-            refresh(touchedCopy);
-          }}
+          onDone={(touchedCopy) => settleOutcome(touchedCopy, true)}
           // Parking and its note (#597) leave the dialog where it is: the tiles are re-derived from
           // the refetch, so they come back parked with the note box already in front of the
           // collector who has the doubt in mind this second.
-          onChanged={(touchedCopy) => refresh(touchedCopy)}
+          onChanged={(touchedCopy) => settleOutcome(touchedCopy, false)}
           onClose={closeDialog}
         />
       )}

@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ScansData, TileAiReadsRow } from "@/lib/scan-sheets";
 import { FOLLOW_AI_READS_MS, patchTileAiReads } from "@/lib/ai-suggestions/follow-reads";
 import { isScanUploadPending } from "@/lib/scan-upload-status-rules";
+import { invalidateWithoutActionItems } from "@/app/c/[collectionSlug]/action-items-refresh";
 import { purchaseKeys } from "@/app/c/[collectionSlug]/purchases/use-purchases-query";
 
 /** How often the section asks again while a scan of the order is waiting or being prepared (#1567).
@@ -106,6 +107,13 @@ export function useInvalidateScans() {
       Promise.all([
         queryClient.invalidateQueries({ queryKey: scansKeys.all(collectionId) }),
         queryClient.invalidateQueries({ queryKey: purchaseKeys.lists(collectionId) }),
+      ]),
+    /** The same, without the notification centre reading itself again now — for a tile's outcome, whose
+     *  screen has it read again once the collector stops (#3758). */
+    invalidateScansQuietly: (collectionId: string) =>
+      Promise.all([
+        invalidateWithoutActionItems(queryClient, { queryKey: scansKeys.all(collectionId) }),
+        invalidateWithoutActionItems(queryClient, { queryKey: purchaseKeys.lists(collectionId) }),
       ]),
   };
 }
