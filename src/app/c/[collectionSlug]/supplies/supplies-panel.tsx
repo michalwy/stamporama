@@ -20,7 +20,7 @@ import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { INPUT_STYLE } from "@/app/c/[collectionSlug]/shared/intake-condition-dialog";
 import type { CarrierData } from "@/lib/carriers";
 import type { SuppliesStock, SupplyStockData } from "@/lib/packing-supplies";
-import type { PostageStampData } from "@/lib/postage-stamps";
+import type { PastLetter, PostageStampUse } from "@/lib/sales/letters";
 import { PostageStampsTab } from "./postage-stamps-tab";
 import { CARD, CELL, HEAD, NUM, TABLE, type OwnUse } from "./supplies-shared";
 import { SupplyDetailDialog, SupplyUseButton } from "./supply-detail-dialog";
@@ -51,13 +51,15 @@ interface SuppliesPanelProps {
   collectionSlug: string;
   stock: SuppliesStock;
   /** What letters are franked with (#3746), and the carriers whose rates such a stamp can follow. */
-  postageStamps: PostageStampData[];
+  postageStamps: PostageStampUse;
+  /** Letters sent before their stamps were recorded (#3747). */
+  pastLetters: PastLetter[];
   carriers: CarrierData[];
   /** Today (yyyy-mm-dd), from the server: a use's default date. */
   today: string;
 }
 
-export function SuppliesPanel({ collectionId, collectionSlug, stock, postageStamps, carriers, today }: SuppliesPanelProps) {
+export function SuppliesPanel({ collectionId, collectionSlug, stock, postageStamps, pastLetters, carriers, today }: SuppliesPanelProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [dialog, setDialog] = useState<Dialog>({ kind: "none" });
@@ -162,7 +164,8 @@ export function SuppliesPanel({ collectionId, collectionSlug, stock, postageStam
       {tab === "stamps" ? (
         <PostageStampsTab
           collectionId={collectionId}
-          stamps={postageStamps}
+          use={postageStamps}
+          pastLetters={pastLetters}
           carriers={carriers}
           baseCurrency={stock.baseCurrency}
         />

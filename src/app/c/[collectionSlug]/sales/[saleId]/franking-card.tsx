@@ -24,6 +24,7 @@ import {
   type FrankingPick,
 } from "@/lib/franking-rules";
 import type { PostageStampData } from "@/lib/postage-stamps";
+import { isSaleSent } from "@/lib/sale-status";
 import type { SaleDetail } from "@/lib/sales/sale-core";
 
 // **Franking** (#3746): which postage stamps to stick on the sale's letter, from what is on hand. The
@@ -38,7 +39,7 @@ interface FrankingCardProps {
   collectionId: string;
   sale: Pick<
     SaleDetail,
-    "id" | "franking" | "sentAs" | "shippingCost" | "shippingCurrency" | "baseCurrency"
+    "id" | "status" | "franking" | "sentAs" | "shippingCost" | "shippingCurrency" | "baseCurrency"
   >;
   stamps: readonly PostageStampData[];
   isPending: boolean;
@@ -247,6 +248,12 @@ export function FrankingCard({ collectionId, sale, stamps, isPending, error, run
             </>
           )
         )}
+        {!franking && takesStamps && isSaleSent(sale.status) && (
+          <span style={MUTED}>
+            Was it sent before you entered your stamps? Fill it in under{" "}
+            <Link href={`/c/${collectionSlug}/supplies?tab=stamps`}>Past letters</Link>, and nothing leaves your stock.
+          </span>
+        )}
         {asked && !changing && error && (
           <span role="alert" style={{ fontSize: "0.8125rem", color: "var(--color-error)" }}>
             {error}
@@ -295,20 +302,35 @@ function Franked({
   isPending: boolean;
   onUndo: () => void;
 }) {
+  // Filled in or marked under *Past letters* (#3747): it took nothing from stock.
+  const afterwards = franking.kind !== "stock";
   const over = franking.over === null ? 0 : toCents(franking.over);
-  const postageDiffers = sale.shippingCost !== franking.total || sale.shippingCurrency !== franking.currency;
+  const postageDiffers = !afterwards && (sale.shippingCost !== franking.total || sale.shippingCurrency !== franking.currency);
   return (
     <>
       <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
-        <Tiles lines={franking.lines} byId={new Map(franking.lines.map((l) => [l.stampId, l]))} />
-        <span style={TOTAL}>
-          {franking.total} {franking.currency}
-        </span>
-        <span style={MUTED}>
-          {stampsText(franking.stamps)} stuck on{over > 0 && `, ${fromCents(over)} over`}
-        </span>
+        {franking.kind === "unknown" ? (
+          <span style={MUTED}>You marked this letter as one whose stamps you don&apos;t remember.</span>
+        ) : (
+          <>
+            <Tiles lines={franking.lines} byId={new Map(franking.lines.map((l) => [l.stampId, l]))} />
+            <span style={TOTAL}>
+              {franking.total} {franking.currency}
+            </span>
+            <span style={MUTED}>
+              {stampsText(franking.stamps)} {afterwards ? "filled in afterwards" : "stuck on"}
+              {over > 0 && `, ${fromCents(over)} over`}
+            </span>
+          </>
+        )}
         <span style={{ flex: 1 }} />
-        <Tooltip content="Put the stamps back in stock, and the postage back to what it was">
+        <Tooltip
+          content={
+            afterwards
+              ? "Take this record off; nothing goes to your stock"
+              : "Put the stamps back in stock, and the postage back to what it was"
+          }
+        >
           <DialogSecondaryButton disabled={isPending} onClick={onUndo}>
             <Icon name="revert" size="sm" />
             &nbsp;Undo

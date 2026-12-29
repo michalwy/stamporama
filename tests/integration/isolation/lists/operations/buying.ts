@@ -50,6 +50,9 @@ export const buyingOperations: OperationList = {
   suggest_franking: ({ id }) => ({ sale_id: id("sale.second"), amount: "6.00" }),
   record_franking: ({ id }) => ({ saleId: id("sale.second"), stamps: [`${id("postage_stamp")}: 1`], due: "5.00" }),
   undo_franking: ({ id }) => ({ saleId: id("sale") }),
+  set_postage_stamp_warning: () => ({ weeks: 6 }),
+  list_past_letters: () => ({}),
+  record_past_franking: ({ id }) => ({ sale_ids: [id("sale.sent")], stamps: [`${id("postage_stamp")}: 1`], set_postage: true }),
 
   list_auction_watchlist: () => ({}),
   summarize_auction_exposure: () => ({}),

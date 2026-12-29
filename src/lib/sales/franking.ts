@@ -14,7 +14,7 @@ import { NotFoundError } from "../platform/not-found";
 import { POSTAGE_STAMP_SELECT, postageStampOf } from "../postage-stamps";
 import { saleFrankingOf, SALE_FRANKING_SELECT, takeFrankingOffTx, type SaleFrankingData } from "../sale-franking";
 import { saleFrankedAction, saleFrankingUndoneAction } from "../sale-review";
-import { isSaleCancelled } from "../sale-status";
+import { isSaleCancelled, isSaleSent } from "../sale-status";
 import { freezeFxRate, markSaleWrittenByApi, SaleActionBlockedError } from "./sale-core";
 
 // Sticking postage stamps on a sale's letter, and *Undo* (#3746). The stamps leave the stock and **the
@@ -169,7 +169,8 @@ async function recordFrankingIn(
 }
 
 /** *Undo*: the stamps go back to stock and the postage is what it was before them. Whether it was put
- *  back: a postage typed since stays. */
+ *  back: a postage typed since stays. A letter filled in afterwards, or marked as not remembered, is one to
+ *  fill in again (#3747). */
 export async function undoFranking(
   ownerId: string,
   collectionId: string,
@@ -184,22 +185,140 @@ export async function undoFrankingThroughApi(
   collectionId: string,
   saleId: string
 ): Promise<{ postageRestored: boolean }> {
-  return undoFrankingIn(ownerId, collectionId, saleId, (tx, franking) =>
-    markSaleWrittenByApi(tx, saleId, { kind: "changed", actions: [saleFrankingUndoneAction(franking)] })
-  );
+  return undoFrankingIn(ownerId, collectionId, saleId, async (tx, { franking, postageRestored }) => {
+    // Taking back what was only a note of a past letter changes nothing to review.
+    if (franking.kind === "stock" || postageRestored) {
+      await markSaleWrittenByApi(tx, saleId, { kind: "changed", actions: [saleFrankingUndoneAction(franking)] });
+    }
+  });
 }
 
 async function undoFrankingIn(
   ownerId: string,
   collectionId: string,
   saleId: string,
-  alsoInTransaction?: (tx: DbTransaction, franking: SaleFrankingData) => Promise<unknown>
+  alsoInTransaction?: (
+    tx: DbTransaction,
+    taken: { franking: SaleFrankingData; postageRestored: boolean }
+  ) => Promise<unknown>
 ): Promise<{ postageRestored: boolean }> {
   return collectionDb(collectionId).$transaction(async (tx) => {
     await lockSale(tx, ownerId, collectionId, saleId);
-    const taken = await takeFrankingOffTx(tx, saleId);
-    if (!taken) throw blocked("No stamps are stuck on this letter.");
-    await alsoInTransaction?.(tx, taken.franking);
+    const taken = await takeFrankingOffTx(tx, saleId, { recordsToo: true });
+    if (!taken) throw blocked("No stamps are recorded on this letter.");
+    await alsoInTransaction?.(tx, taken);
     return { postageRestored: taken.postageRestored };
+  });
+}
+
+// ── Past letters (#3747) ─────────────────────────────────────────────────────
+
+/** The most sales one call fills in. */
+export const MAX_PAST_LETTERS = 200;
+
+export interface PastFrankingInput {
+  /** What was on each letter; null when the collector does not remember. */
+  lines: readonly FrankingPick[] | null;
+  /** Also make each sale's postage what the stamps are worth. Off, the sale stays as it is. */
+  setPostage?: boolean;
+}
+
+/**
+ * Fill in what past letters were franked with, the same on each: a record for reading how fast the stamps go.
+ * **It takes nothing from stock**, since those stamps were gone before the collector counted, and leaves the
+ * postage alone unless `setPostage`. With `lines` null the letters are marked as not remembered, and are not
+ * asked about again. All or none; one marked as not remembered can still be filled in.
+ *
+ * Unlike *Stuck on*, stamps that pay less than the service costs are taken: the rate was another then.
+ */
+export async function recordPastFranking(
+  ownerId: string,
+  collectionId: string,
+  saleIds: readonly string[],
+  input: PastFrankingInput
+): Promise<void> {
+  await recordPastFrankingIn(ownerId, collectionId, saleIds, input);
+}
+
+/** {@link recordPastFranking} for the agent API. A sale whose postage it sets is marked *to review* (#1948);
+ *  one where only the history is filled in is not, since there is nothing on it to check. */
+export async function recordPastFrankingThroughApi(
+  ownerId: string,
+  collectionId: string,
+  saleIds: readonly string[],
+  input: PastFrankingInput
+): Promise<void> {
+  await recordPastFrankingIn(ownerId, collectionId, saleIds, input, (tx, saleId, franking) =>
+    markSaleWrittenByApi(tx, saleId, { kind: "changed", actions: [saleFrankedAction(franking)] })
+  );
+}
+
+async function recordPastFrankingIn(
+  ownerId: string,
+  collectionId: string,
+  saleIds: readonly string[],
+  { lines, setPostage = false }: PastFrankingInput,
+  onPostageSet?: (tx: DbTransaction, saleId: string, franking: SaleFrankingData) => Promise<unknown>
+): Promise<void> {
+  const ids = [...new Set(saleIds)].sort();
+  if (ids.length === 0) throw blocked("Choose at least one letter.");
+  if (ids.length > MAX_PAST_LETTERS) throw blocked(`At most ${MAX_PAST_LETTERS} letters at once.`);
+  const picks = lines === null ? [] : picksOf(lines);
+  const db = collectionDb(collectionId);
+  const collection = await db.collection.findUnique({
+    where: { id: collectionId },
+    select: { baseCurrency: true, ownerId: true },
+  });
+  if (collection?.ownerId !== ownerId) throw new NotFoundError("Collection not found or access denied.");
+  const stamps = (
+    await db.postageStamp.findMany({
+      where: { id: { in: picks.map((p) => p.stampId) }, collectionId },
+      select: POSTAGE_STAMP_SELECT,
+    })
+  ).map(postageStampOf);
+  if (stamps.length !== picks.length) throw new NotFoundError("Postage stamp not found.");
+  const currency = stamps[0]?.currency ?? null;
+  if (stamps.some((s) => s.currency !== currency)) throw blocked("The stamps on one letter are all in one currency.");
+  const value = new Map(stamps.map((s) => [s.id, s.value]));
+  const setsPostage = setPostage && currency !== null;
+  const rate = setsPostage ? await freezeFxRate(collectionId, currency, collection.baseCurrency) : null;
+
+  await db.$transaction(async (tx) => {
+    for (const saleId of ids) {
+      const sale = await lockSale(tx, ownerId, collectionId, saleId);
+      if (!isSaleSent(sale.status)) {
+        throw blocked("Only the letter of a sale already sent is filled in this way.");
+      }
+      if (sale.franking && sale.franking.kind !== "unknown") {
+        throw blocked("One of these letters has its stamps recorded already. Undo them first.");
+      }
+      if (sale.franking && lines === null) continue;
+      if (sale.franking) await tx.saleFranking.delete({ where: { saleId } });
+      const service = sale.sentAs ?? sale.shippingOption?.service ?? null;
+      const row = await tx.saleFranking.create({
+        data: {
+          saleId,
+          kind: lines === null ? "unknown" : "past",
+          due: service && (currency === null || service.currency === currency) ? service.cost : null,
+          currency: currency ?? service?.currency ?? null,
+          ...(setsPostage && {
+            previousCost: sale.shippingCost,
+            // Said even where there was no postage, which is how *Undo* knows that it was set here.
+            previousCurrency: sale.shippingCurrency ?? currency,
+            previousFxRateToBase: sale.shippingFxRateToBase,
+          }),
+          lines: { create: picks.map((p) => ({ ...p, value: value.get(p.stampId)! })) },
+        },
+        select: SALE_FRANKING_SELECT,
+      });
+      if (setsPostage) {
+        const franking = saleFrankingOf(row)!;
+        await tx.sale.update({
+          where: { id: saleId, collectionId },
+          data: { shippingCost: franking.total, shippingCurrency: currency, shippingFxRateToBase: rate },
+        });
+        await onPostageSet?.(tx, saleId, franking);
+      }
+    }
   });
 }

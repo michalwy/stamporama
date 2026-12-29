@@ -16,7 +16,8 @@ export interface SaleFrankingLineData {
 }
 
 export interface SaleFrankingData {
-  /** `stock`: the stamps left the stock and are the sale's postage. The others are #3747's. */
+  /** `stock`: the stamps left the stock and are the sale's postage. `past`: filled in afterwards, which took
+   *  nothing from stock. `unknown`: the collector does not remember, so there are no lines (#3747). */
   kind: string;
   lines: SaleFrankingLineData[];
   stamps: number;
@@ -72,12 +73,16 @@ export function postageIsStamps(
 
 /**
  * Take the stamps off a letter: they go back to stock, the record goes, and the sale's postage is what it
- * was before them — unless somebody has typed another since, which stays. Only stamps that were taken from
- * stock are given back. Null where the sale has none such. The caller holds the sale's row.
+ * was before them — unless somebody has typed another since, which stays. Null where there are none.
+ *
+ * Only stamps taken **from stock** are taken off, unless `recordsToo`: then what was filled in afterwards,
+ * or marked as not remembered, goes too (#3747). It gives nothing to stock, and restores the postage only
+ * where filling it in had set it. The caller holds the sale's row.
  */
 export async function takeFrankingOffTx(
   tx: DbTransaction,
-  saleId: string
+  saleId: string,
+  { recordsToo = false }: { recordsToo?: boolean } = {}
 ): Promise<{ franking: SaleFrankingData; postageRestored: boolean } | null> {
   const row = await tx.saleFranking.findUnique({
     where: { saleId },
@@ -89,20 +94,23 @@ export async function takeFrankingOffTx(
       sale: { select: { shippingCost: true, shippingCurrency: true } },
     },
   });
-  if (!row || row.kind !== "stock") return null;
+  if (!row || (row.kind !== "stock" && !recordsToo)) return null;
   const franking = saleFrankingOf(row)!;
   // In one order, as they are taken, so two sales with the same stamps never wait for each other.
-  for (const line of [...row.lines].sort((a, b) => (a.stampId < b.stampId ? -1 : 1))) {
+  const fromStock = row.kind === "stock" ? row.lines : [];
+  for (const line of [...fromStock].sort((a, b) => (a.stampId < b.stampId ? -1 : 1))) {
     await tx.postageStamp.update({ where: { id: line.stampId }, data: { onHand: { increment: line.quantity } } });
   }
   await tx.saleFranking.delete({ where: { saleId } });
-  const postageRestored = postageIsStamps(row.sale, franking);
+  // A past letter that set the postage kept a currency even where there was no postage before.
+  const setPostage = row.kind === "stock" || row.previousCurrency !== null;
+  const postageRestored = setPostage && postageIsStamps(row.sale, franking);
   if (postageRestored) {
     await tx.sale.update({
       where: { id: saleId },
       data: {
         shippingCost: row.previousCost,
-        shippingCurrency: row.previousCurrency,
+        shippingCurrency: row.previousCost && row.previousCurrency,
         shippingFxRateToBase: row.previousFxRateToBase,
       },
     });
@@ -124,8 +132,12 @@ export async function frankingMergeRefusalTx(
     : null;
 }
 
+const KINDS = ["unknown", "past", "stock"];
+
 /** The other sale's stamps onto the remaining one, before the other is deleted: its record where the
- *  remaining sale has none, else both together. What *Undo* puts back is then both earlier postages. */
+ *  remaining sale has none, else both together. What *Undo* puts back is then both earlier postages. Of two
+ *  records of different kinds the one that says more stays alone: stamps from stock before those filled in
+ *  afterwards, and either before *not remembered* (#3747). */
 export async function mergeFrankingTx(tx: DbTransaction, otherSaleId: string, remainingSaleId: string): Promise<void> {
   const select = {
     kind: true,
@@ -133,15 +145,18 @@ export async function mergeFrankingTx(tx: DbTransaction, otherSaleId: string, re
     previousCost: true,
     previousCurrency: true,
     previousFxRateToBase: true,
+    currency: true,
     lines: { select: { stampId: true, quantity: true, value: true } },
   } as const;
   const other = await tx.saleFranking.findUnique({ where: { saleId: otherSaleId }, select });
   if (!other) return;
   const remaining = await tx.saleFranking.findUnique({ where: { saleId: remainingSaleId }, select });
-  if (!remaining) {
+  if (!remaining || KINDS.indexOf(other.kind) > KINDS.indexOf(remaining.kind)) {
+    if (remaining) await tx.saleFranking.delete({ where: { saleId: remainingSaleId } });
     await tx.saleFranking.update({ where: { saleId: otherSaleId }, data: { saleId: remainingSaleId } });
     return;
   }
+  if (other.kind !== remaining.kind || other.currency !== remaining.currency) return;
   for (const line of other.lines) {
     // One row per stamp: where the rate changed between the two, at what the remaining sale's was worth.
     await tx.saleFrankingLine.upsert({

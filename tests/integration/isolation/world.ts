@@ -451,6 +451,7 @@ export function rowsOf(world: World): Record<string, Row> {
     "sale.second": { ...sale(2), buyerId: id("contact") },
     "sale.colnect": { ...sale(3), platformId: id("platform"), buyerId: id("contact"), externalRef: `${mark}-order` },
     "sale.delcampe": { ...sale(4), platformId: id("platform.delcampe"), buyerId: id("contact"), externalRef: `${mark}-order` },
+    "sale.sent": { ...sale(5), status: "sent" },
     sale_line: { saleId: id("sale"), offerId: id("offer.sold"), offerSetId: id("offer_set.sold"), price: 6 },
     "sale_line.second": { saleId: id("sale.second"), offerId: id("offer.sold2"), offerSetId: id("offer_set.sold2"), price: 6 },
     "sale_line.choice": { saleId: id("sale"), offerId: id("offer.choice"), offerSetId: id("offer_set.choice"), price: 6, setChoicePending: true },

@@ -84,6 +84,9 @@ operational dashboard*; read the ADR before changing what the screen is.
   order feed the phone's *Sales to do* (#2007, `phone.md`), which is why it also returns each sale's
   parcel and unpacked count.
 
+  A fifth group, *Postage stamps running low* (#3747), reads `getPostageStampUse`, the *Postage stamps* tab's own
+  derivation, what runs out first at the top; **absent**, not empty, for a collector who keeps none.
+
 - **Incoming purchases** (#1810) — four groups in `src/lib/dashboard-incoming-rules.ts` (pure:
   group specs, row wording) filled by four providers in `dashboard.ts`. *Started on the phone, to
   complete* (#2006) comes first: the list's reader under `toComplete: true`, sorted and aged by

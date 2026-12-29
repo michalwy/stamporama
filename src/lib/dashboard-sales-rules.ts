@@ -1,4 +1,6 @@
 import type { DashboardGroup, DashboardItem } from "./dashboard-rules";
+import { postageStampLabel } from "./franking-rules";
+import { lastsText, type StampOutlook } from "./postage-stamp-use";
 import { formatEntityNo } from "./quick-jump";
 import type { SaleStatus } from "./sale-status";
 
@@ -83,4 +85,32 @@ export function salesDashboardGroups(sales: readonly SaleAwaitingFulfilment[]): 
       href: `sales?status=${status}`,
     };
   });
+}
+
+interface StampRunningLow extends StampOutlook {
+  id: string;
+  mark: string | null;
+  value: string;
+  currency: string;
+  onHand: number;
+}
+
+/** *Postage stamps running low* (#3747): those the tab marks, what runs out first at the top. */
+export function postageStampsLowGroup(stamps: readonly StampRunningLow[]): DashboardGroup {
+  const low = stamps
+    .filter((s) => s.runningLow)
+    .sort((a, b) => (a.lastsWeeks ?? 0) - (b.lastsWeeks ?? 0) || b.went - a.went);
+  return {
+    id: "postage-stamps-low",
+    title: "Postage stamps running low",
+    count: low.length,
+    items: low.map((stamp) => ({
+      key: stamp.id,
+      label: postageStampLabel(stamp),
+      detail: `${stamp.onHand === 0 ? "none left" : `${stamp.onHand} left, for ${lastsText(stamp)}`} · buy ${stamp.toBuy}`,
+      at: null,
+      href: "supplies?tab=stamps",
+    })),
+    href: "supplies?tab=stamps",
+  };
 }

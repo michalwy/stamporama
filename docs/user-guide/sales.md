@@ -768,6 +768,9 @@ Press **Stuck on** when the stamps are on the envelope. They leave your stock, a
 becomes the sale's postage**, an overpayment included, so *− Postage* says what the letter really cost you. **Undo**
 puts the stamps back in stock and the postage back to what it was, unless you typed another one since.
 
+A letter you sent before you entered your stamps is better filled in under
+[Past letters](purchases.md#postage-stamps): **Stuck on** would take its stamps from the ones you have now.
+
 A stamp without a printed value is suggested on letters within the country only, unless you said that it may also
 go abroad. By hand you can choose it for any letter.
 
