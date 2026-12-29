@@ -61,7 +61,7 @@ preset in use are their own errors); the server actions are `actions/condition-p
   always wins. Checklist kinds: the line's own or the goal's; several matching lines add up.
 - **Positions.** A position is a stamp a counted checklist names, in scope. **Count exactly as
   Completeness does**: ask each checklist with its whole counting membership
-  (`COUNTING_CHECKLIST_MEMBER`), take `satisfiedMember` along the copy's variant chain, and only then
+  (`COUNTING_CHECKLIST_MEMBER`, over very many `readSeriesMembers`), take `satisfiedMember` along the copy's variant chain, and only then
   ask the goal whether that checklist counts for that stamp. Never narrow a membership to the goal
   before `satisfiedMember` — it would let a copy fill a stamp above a member the checklist names.
   One stamp on several counted checklists is one position; a stamp on none has none and is never

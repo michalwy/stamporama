@@ -186,6 +186,15 @@ The collection Overview at `/c/[collectionSlug]` — the holdings, financial and
   the stamps under **one checklist's** members, never the copies counted: walking those per checklist
   was seconds of processor time, in which the process answered no other request.
 
+- **A figure values only the copies it needs, and reads very many rows as JSON** (#3760). The tiles read
+  every copy, stamp and checklist membership there is, so what each read asks per row is what the screen
+  costs. What is asked for offers takes `offersAskingSummary`, never the summary that also values the
+  copies; proceeds value only the lines that mix purchases (`realizedProceedsByGroup`); *Other* values
+  only the copies outside the chosen areas. Lots and variant flags are read once each, not joined to
+  every copy (`makeHoldingsSummarizer`, `readUnknownVariants`), and memberships through
+  `readSeriesMembers`. How such a read is written:
+  [`platform-prisma.md`](platform-prisma.md) § *Reading very many rows*.
+
 - **The *Open wants* tile is gone** (#3133; ADR-0088), with the want list. Nothing replaced it: what
   a goal is still missing is read on the Goals screen.
 
