@@ -124,23 +124,33 @@ export interface EnvelopeAddresses {
   sender: string | null;
   /** Where the letter is posted: the sender's country, printed or not. */
   senderCountry: string;
+  /** Whether the priority mark is printed. */
+  priority?: boolean;
 }
 
-/** Where the two addresses stand on every envelope: from the edges of the corner each is anchored in. */
+/** Where the two addresses and the priority mark stand: from the edges of the corner each is anchored in. */
 export interface EnvelopePlaces {
   recipientRightMm: number;
   recipientBottomMm: number;
   senderLeftMm: number;
   senderTopMm: number;
+  priorityLeftMm: number;
+  priorityTopMm: number;
 }
 
-/** Low on the right, and as far off the 15 mm kept clear as a printer may be off. */
+/** The recipient low on the right, as far off the 15 mm kept clear as a printer may be off; the priority
+ *  mark on the left, under the sender. */
 export const ENVELOPE_PLACES: EnvelopePlaces = {
   recipientRightMm: 15,
   recipientBottomMm: 20,
   senderLeftMm: 10,
   senderTopMm: 10,
+  priorityLeftMm: 10,
+  priorityTopMm: 45,
 };
+
+/** Further than this from its corner no address is on an envelope a printer takes. */
+export const ENVELOPE_PLACE_MAX_MM = 300;
 
 /** How far this printer has to be corrected: right and down. */
 export interface PrinterCorrection {
@@ -148,9 +158,12 @@ export interface PrinterCorrection {
   offsetYMm: number;
 }
 
+/** What on an envelope has a place in the settings. */
+export type PlacedBlock = "sender" | "recipient" | "priority";
+
 /** Lines of text that are never broken, anchored in a corner of the page. */
 export interface TextBlock {
-  key: "sender" | "recipient" | "note";
+  key: PlacedBlock | "note";
   corner: "top-left" | "bottom-right";
   /** From the left edge, or from the right one. */
   xMm: number;
@@ -158,6 +171,8 @@ export interface TextBlock {
   yMm: number;
   fontMm: number;
   lines: { text: string; strong?: boolean }[];
+  /** In a frame, in {@link PRIORITY_BLUE}. */
+  framed?: true;
 }
 
 /** A thin printed line: one of its two sides is no thicker than the line itself. */
@@ -208,10 +223,17 @@ function fittingFont(
   return Math.max(SMALLEST_FONT_MM, Math.min(wantedMm, Math.floor(fits * 100) / 100));
 }
 
+/** The post's own sticker is blue; dark enough to be read in black and white. */
+export const PRIORITY_BLUE = "#0b3d91";
+/** A frame's line and the space inside it, in parts of the text's height. */
+export const FRAME = { line: 0.12, acrossPad: 0.5, downPad: 0.2 };
+
 /** The place a block takes on the page. */
 export function blockBox(page: EnvelopeSize, block: TextBlock, measure: TextMeasure): PrintedRule {
-  const widthMm = widest(block.lines, measure) * block.fontMm;
-  const heightMm = block.lines.length * block.fontMm * LINE_HEIGHT;
+  const across = block.framed ? 2 * (FRAME.line + FRAME.acrossPad) : 0;
+  const down = block.framed ? 2 * (FRAME.line + FRAME.downPad) : 0;
+  const widthMm = (widest(block.lines, measure) + across) * block.fontMm;
+  const heightMm = (block.lines.length * LINE_HEIGHT + down) * block.fontMm;
   const fromFar = block.corner === "bottom-right";
   return {
     leftMm: fromFar ? page.widthMm - block.xMm - widthMm : block.xMm,
@@ -219,6 +241,46 @@ export function blockBox(page: EnvelopeSize, block: TextBlock, measure: TextMeas
     widthMm,
     heightMm,
   };
+}
+
+/** The step an address moves in when it is dragged. */
+const DRAG_STEP_MM = 0.5;
+
+/**
+ * Where a block stands once it is dragged `right` and `down` (#3744, the owner, 2026-12-29): still counted
+ * from its own corner, so a longer address grows from there. It stays on the page, whose size less the
+ * block's own is `free`.
+ */
+export function draggedPlace(
+  block: Pick<TextBlock, "corner" | "xMm" | "yMm">,
+  by: { rightMm: number; downMm: number },
+  free: { widthMm: number; heightMm: number }
+): { xMm: number; yMm: number } {
+  const sign = block.corner === "top-left" ? 1 : -1;
+  const place = (mm: number, most: number) => {
+    const step = Math.round(mm / DRAG_STEP_MM) * DRAG_STEP_MM;
+    // A block at the far edge stands at what is left there, not at the nearest step beyond it.
+    return Math.max(0, Math.min(step, Math.floor(most * 10) / 10, ENVELOPE_PLACE_MAX_MM));
+  };
+  return {
+    xMm: place(block.xMm + sign * by.rightMm, free.widthMm),
+    yMm: place(block.yMm + sign * by.downMm, free.heightMm),
+  };
+}
+
+/** The settings that hold the place of a block. */
+export function placeSettings(
+  what: PlacedBlock,
+  at: { xMm: number; yMm: number }
+): Partial<EnvelopePlaces> {
+  switch (what) {
+    case "recipient":
+      return { recipientRightMm: at.xMm, recipientBottomMm: at.yMm };
+    case "sender":
+      return { senderLeftMm: at.xMm, senderTopMm: at.yMm };
+    case "priority":
+      return { priorityLeftMm: at.xMm, priorityTopMm: at.yMm };
+  }
 }
 
 /** Touching is not reaching. */
@@ -250,13 +312,17 @@ export function layoutWarnings(layout: PrintLayout, measure: TextMeasure): strin
   };
   const recipient = box("recipient");
   const sender = box("sender");
+  const priority = box("priority");
   const warnings: string[] = [];
-  for (const [name, at] of [["The buyer’s address", recipient], ["Your address", sender]] as const) {
+  for (const [name, at] of [["The buyer’s address", recipient], ["Your address", sender], ["The priority mark", priority]] as const) {
     if (!at) continue;
     if (!inside(at, layout.area)) warnings.push(`${name} does not fit on the ${layout.area.name}.`);
     else for (const guide of layout.guides) if (overlap(at, guide)) warnings.push(`${name} reaches ${guide.name}.`);
   }
   if (recipient && sender && overlap(recipient, sender)) warnings.push("The two addresses overlap.");
+  if (priority && ((recipient && overlap(priority, recipient)) || (sender && overlap(priority, sender)))) {
+    warnings.push("The priority mark overlaps an address.");
+  }
   return warnings;
 }
 
@@ -265,20 +331,23 @@ function goesAbroad(addresses: EnvelopeAddresses): boolean {
   return addresses.country !== addresses.senderCountry;
 }
 
-function recipientLines(addresses: EnvelopeAddresses): TextBlock["lines"] {
+function recipientLines(addresses: EnvelopeAddresses, words: EnvelopeCountryNames): TextBlock["lines"] {
   return [
     ...addressLines(addresses.recipient).map((text) => ({ text })),
     ...(goesAbroad(addresses)
-      ? countryLines(addresses.country, addresses.senderCountry).map((text) => ({ text, strong: true }))
+      ? countryLines(addresses.country, addresses.senderCountry, words.countryInTwoLanguages).map((text) => ({
+          text,
+          strong: true,
+        }))
       : []),
   ];
 }
 
-function senderLines(addresses: EnvelopeAddresses): string[] {
+function senderLines(addresses: EnvelopeAddresses, words: EnvelopeCountryNames): string[] {
   const lines = addressLines(addresses.sender ?? "");
   if (lines.length === 0) return [];
   return goesAbroad(addresses)
-    ? [...lines, ...countryLines(addresses.senderCountry, addresses.senderCountry)]
+    ? [...lines, ...countryLines(addresses.senderCountry, addresses.senderCountry, words.countryInTwoLanguages)]
     : lines;
 }
 
@@ -289,17 +358,90 @@ export interface EnvelopeTextSizes {
   senderTextSize: EnvelopeTextSize;
 }
 
+/** How the countries of a letter abroad are said (#3744, the owner, 2026-12-29). */
+export interface EnvelopeCountryNames {
+  /** In the sender's language and in English; otherwise in English alone. */
+  countryInTwoLanguages: boolean;
+}
+
+/** How the priority mark is worded (#3744): Poczta Polska's rules ask for these two words on the side of the
+ *  address, on its blue sticker or written on. The French one is what every post reads. */
+function priorityWords(postedIn: string): string[] {
+  return [postedIn === "PL" ? "PRIORYTET" : "PRIORITY", "PRIORITAIRE"];
+}
+
+/** When the priority mark is printed. */
+export const PRIORITY_MARKS = [
+  { key: "service", label: "For a priority service" },
+  { key: "always", label: "Always" },
+  { key: "never", label: "Never" },
+] as const;
+export type PriorityMark = (typeof PRIORITY_MARKS)[number]["key"];
+
+export function priorityMark(value: string): PriorityMark {
+  return PRIORITY_MARKS.find((m) => m.key === value)?.key ?? "service";
+}
+
+/** Whether a parcel gets the mark: `byPriority` says that the service it is sent by is a priority one. */
+export function printsPriority(mark: PriorityMark, byPriority: boolean): boolean {
+  return mark === "always" || (mark === "service" && byPriority);
+}
+
+/** What of the settings a single print can change and hand on to its size of envelope. */
+export interface EnvelopeLook extends EnvelopePlaces, EnvelopeTextSizes, EnvelopeCountryNames {
+  printSender: boolean;
+}
+
+/**
+ * What every size of envelope can have for itself (#3744, the owner, 2026-12-29): the common settings hold,
+ * over them those of the size, and over them what is changed for one print.
+ */
+export interface EnvelopeStyle extends EnvelopeLook, PrinterCorrection {
+  priorityMark: PriorityMark;
+}
+
+/** The settings of one size, only those it has of its own. */
+export type EnvelopeTypeStyle = EnvelopeSize & Partial<EnvelopeStyle>;
+
+export const sameSize = (a: EnvelopeSize, b: EnvelopeSize) => a.widthMm === b.widthMm && a.heightMm === b.heightMm;
+
+/** What a size of envelope has of its own. */
+export function ownStyle(types: readonly EnvelopeTypeStyle[], size: EnvelopeSize): Partial<EnvelopeStyle> {
+  const own: Partial<EnvelopeTypeStyle> = { ...types.find((t) => sameSize(t, size)) };
+  delete own.widthMm;
+  delete own.heightMm;
+  return own;
+}
+
+/** The settings an envelope of `size` is printed with: the common ones under its own. */
+export function styleOf<T extends EnvelopeStyle & { types: readonly EnvelopeTypeStyle[] }>(settings: T, size: EnvelopeSize): T {
+  return { ...settings, ...ownStyle(settings.types, size) };
+}
+
+/** What of `changes` is other than the settings already say. */
+export function realChanges(settings: EnvelopeLook, changes: Partial<EnvelopeLook>): Partial<EnvelopeLook> {
+  return Object.fromEntries(
+    Object.entries(changes).filter(([key, value]) => settings[key as keyof EnvelopeLook] !== value)
+  );
+}
+
 const scaleOf = (textSize: EnvelopeTextSize) => ENVELOPE_TEXT_SIZES.find((s) => s.key === textSize)!.scale;
 
 /** The height of the text on a C6, the envelope the others are measured against. */
 const RECIPIENT_FONT_MM = 4.2;
 const SENDER_FONT_MM = 3.3;
+const PRIORITY_FONT_MM = 3.6;
 
 const POINT_MM = 25.4 / 72;
 
-/** A size of the recipient's text or the sender's in points, as it is on a C6. */
-export function textSizePoints(who: "recipient" | "sender", textSize: EnvelopeTextSize): number {
-  return Math.round(((who === "recipient" ? RECIPIENT_FONT_MM : SENDER_FONT_MM) * scaleOf(textSize)) / POINT_MM);
+/** A size of the recipient's text or the sender's in points, on an envelope of `size`. */
+export function textSizePoints(
+  who: "recipient" | "sender",
+  textSize: EnvelopeTextSize,
+  size: EnvelopeSize = ENVELOPE_FORMATS[0]
+): number {
+  const usualMm = who === "recipient" ? RECIPIENT_FONT_MM : SENDER_FONT_MM;
+  return Math.round((usualMm * scaleOf(textSize) * envelopeTextScale(size)) / POINT_MM);
 }
 
 /**
@@ -316,13 +458,13 @@ export function envelopeTextScale(size: EnvelopeSize): number {
 export function envelopeLayout(
   size: EnvelopeSize,
   addresses: EnvelopeAddresses,
-  settings: EnvelopePlaces & EnvelopeTextSizes
+  settings: EnvelopePlaces & EnvelopeTextSizes & EnvelopeCountryNames
 ): PrintLayout {
   const scale = envelopeTextScale(size);
   const small = Math.min(1, size.widthMm / 200);
   const postage = { widthMm: 62 * small, heightMm: 38 * small };
   const blocks: TextBlock[] = [];
-  const sender = senderLines(addresses);
+  const sender = senderLines(addresses, settings);
   if (sender.length > 0) {
     blocks.push({
       key: "sender",
@@ -339,8 +481,19 @@ export function envelopeLayout(
     xMm: settings.recipientRightMm,
     yMm: settings.recipientBottomMm,
     fontMm: RECIPIENT_FONT_MM * scaleOf(settings.textSize) * scale,
-    lines: recipientLines(addresses),
+    lines: recipientLines(addresses, settings),
   });
+  if (addresses.priority) {
+    blocks.push({
+      key: "priority",
+      corner: "top-left",
+      xMm: settings.priorityLeftMm,
+      yMm: settings.priorityTopMm,
+      fontMm: PRIORITY_FONT_MM * scale,
+      lines: priorityWords(addresses.senderCountry).map((text) => ({ text, strong: true })),
+      framed: true,
+    });
+  }
   return {
     page: size,
     area: { name: "envelope", leftMm: 0, topMm: 0, ...size },
@@ -402,7 +555,7 @@ export function labelLayout(
   sheet: LabelSheet,
   place: number,
   addresses: EnvelopeAddresses,
-  settings: EnvelopeTextSizes,
+  settings: EnvelopeTextSizes & EnvelopeCountryNames,
   measure: TextMeasure
 ): PrintLayout {
   const at = labelPlace(sheet, place);
@@ -411,7 +564,7 @@ export function labelLayout(
   const xMm = at.leftMm + inset;
   const blocks: TextBlock[] = [];
   let top = inset;
-  const sender = senderLines(addresses);
+  const sender = senderLines(addresses, settings);
   if (sender.length > 0) {
     const wantedMm = 2.8 * scaleOf(settings.senderTextSize);
     const lines = senderRows(sender, widthMm, wantedMm, measure).map((text) => ({ text }));
@@ -419,9 +572,26 @@ export function labelLayout(
     blocks.push({ key: "sender", corner: "top-left", xMm, yMm: at.topMm + top, fontMm, lines });
     top += lines.length * fontMm * LINE_HEIGHT + 2;
   }
-  const lines = recipientLines(addresses);
+  let bottom = inset;
+  if (addresses.priority) {
+    // One line along the bottom of the label, where no address is.
+    const fontMm = 3;
+    const mark: TextBlock = {
+      key: "priority",
+      corner: "top-left",
+      xMm,
+      yMm: 0,
+      fontMm,
+      lines: [{ text: priorityWords(addresses.senderCountry).join(" / "), strong: true }],
+      framed: true,
+    };
+    const { heightMm } = blockBox(SHEET, mark, measure);
+    blocks.push({ ...mark, yMm: at.topMm + sheet.heightMm - bottom - heightMm });
+    bottom += heightMm + 2;
+  }
+  const lines = recipientLines(addresses, settings);
   if (lines.length > 0) {
-    const heightMm = sheet.heightMm - top - inset;
+    const heightMm = sheet.heightMm - top - bottom;
     const fontMm = fittingFont(lines, 4.6 * scaleOf(settings.textSize), { widthMm, heightMm }, measure);
     const free = Math.max(0, heightMm - lines.length * fontMm * LINE_HEIGHT);
     blocks.push({ key: "recipient", corner: "top-left", xMm, yMm: at.topMm + top + free / 2, fontMm, lines });
@@ -443,7 +613,7 @@ export const TEST_CROSS = { leftMm: 30, topMm: 80 };
 export function testEnvelopeLayout(
   size: EnvelopeSize,
   sender: { address: string | null; country: string },
-  settings: EnvelopePlaces & EnvelopeTextSizes
+  settings: EnvelopeStyle
 ): PrintLayout {
   const layout = envelopeLayout(
     size,
@@ -452,6 +622,7 @@ export function testEnvelopeLayout(
       country: sender.country,
       sender: sender.address,
       senderCountry: sender.country,
+      priority: settings.priorityMark !== "never",
     },
     settings
   );
@@ -501,7 +672,7 @@ export function printDocumentHtml(layout: PrintLayout, title: string, correction
     const lines = block.lines.map(
       (line) => `<div${line.strong ? ' class="s"' : ""}>${escapeHtml(line.text)}</div>`
     );
-    return `<div class="b" style="${at};font-size:${mm(block.fontMm)}">${lines.join("")}</div>`;
+    return `<div class="b${block.framed ? " f" : ""}" style="${at};font-size:${mm(block.fontMm)}">${lines.join("")}</div>`;
   });
   const { widthMm, heightMm } = layout.page;
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>
@@ -510,6 +681,7 @@ html,body{margin:0;padding:0;background:#fff;color:#000}
 .p{position:relative;overflow:hidden;width:${mm(widthMm)};height:${mm(heightMm - TRIM_MM)};break-after:avoid;font-family:${ENVELOPE_FONT};line-height:${LINE_HEIGHT}}
 .b{position:absolute;white-space:nowrap}
 .s{font-weight:700}
+.f{border:${FRAME.line}em solid;border-radius:0.2em;padding:${FRAME.downPad}em ${FRAME.acrossPad}em;color:${PRIORITY_BLUE};text-align:center;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .r{position:absolute;background:#999;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 </style></head><body><div class="p">${rules.join("")}${blocks.join("")}</div></body></html>`;
 }

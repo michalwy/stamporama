@@ -34,6 +34,8 @@ export interface CarrierServiceData {
    * option linked to it is chosen, never read back into one already recorded. */
   cost: string;
   currency: string;
+  /** Whether it is a priority service, so that its envelopes get the priority mark (#3744). */
+  priority: boolean;
   /** The packing supplies a parcel sent this way usually takes (#1899), by supply name. Filled in as
    * a sale's supply lines when an option linked here is chosen on it. */
   supplies: CarrierServiceSupplyData[];
@@ -89,6 +91,7 @@ export async function getCarriers(ownerId: string, collectionId: string): Promis
           name: true,
           cost: true,
           currency: true,
+          priority: true,
           supplies: {
             orderBy: { supply: { name: "asc" } },
             select: { supplyId: true, quantity: true, supply: { select: { name: true } } },
@@ -107,6 +110,7 @@ export async function getCarriers(ownerId: string, collectionId: string): Promis
       name: s.name,
       cost: s.cost.toFixed(2),
       currency: s.currency,
+      priority: s.priority,
       supplies: s.supplies.map((x) => ({ supplyId: x.supplyId, name: x.supply.name, quantity: x.quantity })),
     })),
   }));
@@ -193,6 +197,8 @@ export interface CarrierServiceInput {
    * amount it exists to replace. */
   cost: string;
   currency: string;
+  /** Left out, an update keeps it and a new service is none (#3744). */
+  priority?: boolean;
   /** The supplies a parcel sent this way usually takes (#1899) — the whole list, replacing what the
    * service had; left out, an update keeps the list and a new service has none. Each supply at most
    * once, each quantity a whole number of at least 1. */
@@ -247,6 +253,7 @@ export async function createCarrierService(
       name: input.name,
       cost: input.cost,
       currency: input.currency,
+      priority: input.priority,
       supplies: { create: supplies },
     },
   });
@@ -268,6 +275,7 @@ export async function updateCarrierService(
       name: input.name,
       cost: input.cost,
       currency: input.currency,
+      priority: input.priority,
       ...(supplies ? { supplies: { deleteMany: {}, create: supplies } } : {}),
     },
   });

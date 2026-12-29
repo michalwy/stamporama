@@ -152,6 +152,8 @@ export interface AgentCarrierService {
   /** What sending by it costs the collector now, to the cent. */
   readonly cost: string;
   readonly currency: string;
+  /** Whether the collector marked it a priority service: its envelopes are printed with the priority mark. */
+  readonly priority: boolean;
   /** The packing supplies a parcel sent this way usually takes. */
   readonly supplies: readonly AgentServiceSupply[];
   /** How many platform shipping options are sent by it. */
@@ -175,6 +177,7 @@ interface CarrierSource {
     readonly name: string;
     readonly cost: string;
     readonly currency: string;
+    readonly priority: boolean;
     readonly supplies: readonly { supplyId: string; name: string; quantity: number }[];
   }[];
 }
@@ -193,6 +196,7 @@ export function carrier(
       label: serviceLabel(source.name, service.name),
       cost: service.cost,
       currency: service.currency,
+      priority: service.priority,
       supplies: service.supplies.map((s) => ({ supplyId: s.supplyId, name: s.name, quantity: s.quantity })),
       optionCount: optionCounts.get(service.id) ?? 0,
     })),

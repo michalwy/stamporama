@@ -4,7 +4,13 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { auth } from "@/lib/auth";
-import { saveEnvelopeSettings, type EnvelopeSettingsChange } from "@/lib/envelope-settings";
+import type { EnvelopeSize } from "@/lib/envelope-layout";
+import {
+  saveEnvelopeSettings,
+  saveEnvelopeTypeSettings,
+  type EnvelopeSettingsChange,
+  type EnvelopeTypeSettingsChange,
+} from "@/lib/envelope-settings";
 import { takeSaleEnvelope } from "@/lib/sales/packing-cards";
 
 // Server actions for addressing envelopes (#3722). None of them takes the buyer's address: the browser
@@ -33,6 +39,21 @@ export async function saveEnvelopeSettingsAction(
     return { status: "success" };
   } catch (e) {
     return failure(e, "Failed to save the envelope settings.");
+  }
+}
+
+/** Save what one size of envelope has of its own; null hands a setting back to the common one (#3744). */
+export async function saveEnvelopeTypeSettingsAction(
+  collectionId: string,
+  size: EnvelopeSize,
+  change: EnvelopeTypeSettingsChange
+): Promise<EnvelopeActionState> {
+  const session = await getSession();
+  try {
+    await saveEnvelopeTypeSettings(session.user.id, collectionId, size, change);
+    return { status: "success" };
+  } catch (e) {
+    return failure(e, "Failed to save the settings of this envelope.");
   }
 }
 

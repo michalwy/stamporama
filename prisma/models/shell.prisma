@@ -176,6 +176,7 @@ model Collection {
   buyerInvitationTemplates BuyerInvitationTemplate[]
   // How its envelopes are printed (#3722).
   envelopeSettings EnvelopeSettings?
+  envelopeTypeSettings EnvelopeTypeSettings[]
   tags            Tag[]
   faults          Fault[]
   listPresets     ListPreset[]

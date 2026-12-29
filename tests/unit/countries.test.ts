@@ -21,6 +21,11 @@ describe("the country on an envelope", () => {
     assert.deepEqual(countryLines("PT", "DE"), ["PORTUGAL"]);
   });
 
+  it("is said in English alone where one language is wanted (#3744)", () => {
+    assert.deepEqual(countryLines("DE", "PL", false), ["GERMANY"]);
+    assert.deepEqual(countryLines("US", "PL", false), ["UNITED STATES"]);
+  });
+
   it("takes two lines where it is long", () => {
     assert.deepEqual(countryLines("US", "PL"), ["STANY ZJEDNOCZONE", "UNITED STATES"]);
   });

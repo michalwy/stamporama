@@ -31,6 +31,7 @@ import {
 import { invalidRequest, notFound } from "../errors";
 import { listResponse, parseListWindow } from "../list";
 import {
+  optionalBoolean,
   optionalString,
   requiredInteger,
   optionalInteger,
@@ -355,6 +356,15 @@ const SERVICE_SUPPLIES_PARAMETER: ParameterSpec = {
     "The packing supplies a parcel sent this way usually takes, each as \"supply name: quantity\" — [\"C6 envelope: 1\", \"Transport card A6: 2\"]; a supply's id works in place of its name. Filled in on a sale when an option sent by this service is chosen. On an update it replaces the whole list.",
 };
 
+const SERVICE_PRIORITY_PARAMETER: ParameterSpec = {
+  name: "priority",
+  in: "body",
+  type: "boolean",
+  required: false,
+  description:
+    "true for a priority service: the envelope of a sale sent by it is printed with the priority mark. A new service is none unless it says so.",
+};
+
 export async function addCarrierService(
   context: OperationContext,
   params: ParsedParams
@@ -366,7 +376,13 @@ export async function addCarrierService(
     optionalString(params, "currency") ?? (await loadCollectionHeader(context)).baseCurrency;
   const supplies = await resolveServiceSupplies(context, stringList(params, "supplies"));
   await assertServiceNameFree(context.collectionId, owner.id, name);
-  await createCarrierService(context.ownerId, context.collectionId, owner.id, { name, cost, currency, supplies });
+  await createCarrierService(context.ownerId, context.collectionId, owner.id, {
+    name,
+    cost,
+    currency,
+    priority: optionalBoolean(params, "priority") ?? undefined,
+    supplies,
+  });
   return carrierById(context, owner.id);
 }
 
@@ -382,6 +398,7 @@ export const addCarrierServiceOperation: Operation = {
     SERVICE_NAME_PARAMETER,
     SERVICE_COST_PARAMETER,
     SERVICE_CURRENCY_PARAMETER,
+    SERVICE_PRIORITY_PARAMETER,
     SERVICE_SUPPLIES_PARAMETER,
   ],
   result: { kind: "object", description: "The carrier with its rate list as it now stands, in `list_carriers`' shape." },
@@ -413,11 +430,12 @@ export async function editCarrierService(
   const name = optionalString(params, "name");
   const costRaw = optionalString(params, "cost");
   const currency = optionalString(params, "currency");
+  const priority = optionalBoolean(params, "priority");
   const sentSupplies = params.supplies !== undefined;
   const clearSupplies = stringList(params, "clear").includes("supplies");
   if (sentSupplies && clearSupplies) sentAndCleared("supplies");
-  if (name === null && costRaw === null && currency === null && !sentSupplies && !clearSupplies) {
-    nothingToChange(["name", "cost", "currency", "supplies", "clear"]);
+  if (name === null && costRaw === null && currency === null && priority === null && !sentSupplies && !clearSupplies) {
+    nothingToChange(["name", "cost", "currency", "priority", "supplies", "clear"]);
   }
   const supplies = clearSupplies
     ? []
@@ -429,6 +447,7 @@ export async function editCarrierService(
     name: name ?? current.name,
     cost: costRaw !== null ? parseMoney(costRaw, "cost") : current.cost.toFixed(2),
     currency: currency ?? current.currency,
+    priority: priority ?? undefined,
     supplies,
   });
   return carrierById(context, current.carrierId);
@@ -439,13 +458,14 @@ export const updateCarrierServiceOperation: Operation = {
   method: "PATCH",
   path: "/carrier-services/{serviceId}",
   description:
-    "Correct a carrier service: its name, its cost, its currency or its usual packing supplies. Only what is sent changes, and `supplies` replaces the whole list. Sales already recorded keep their postage and their supplies — both are defaults read when an option is chosen.",
+    "Correct a carrier service: its name, its cost, its currency, whether it is a priority service, or its usual packing supplies. Only what is sent changes, and `supplies` replaces the whole list. Sales already recorded keep their postage and their supplies — both are defaults read when an option is chosen.",
   writes: true,
   parameters: [
     SERVICE_ID_PARAMETER,
     { ...SERVICE_NAME_PARAMETER, required: false },
     { ...SERVICE_COST_PARAMETER, required: false },
     { ...SERVICE_CURRENCY_PARAMETER, description: "The currency the postage is paid in." },
+    SERVICE_PRIORITY_PARAMETER,
     SERVICE_SUPPLIES_PARAMETER,
     {
       name: "clear",

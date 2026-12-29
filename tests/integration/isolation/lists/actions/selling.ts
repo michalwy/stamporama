@@ -105,6 +105,7 @@ export const sellingActions: readonly ActionList[] = [
     file: "envelopes",
     entries: {
       saveEnvelopeSettingsAction: ({ id }) => [id("collection"), { senderAddress: TYPED, senderCountry: "DE", usedLabels: [1] }],
+      saveEnvelopeTypeSettingsAction: ({ id }) => [id("collection"), { widthMm: 162, heightMm: 114 }, { textSize: "large" }],
       takeSaleEnvelopeAction: ids("collection", "sale", "packing_supply"),
     },
   },

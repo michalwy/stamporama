@@ -107,6 +107,7 @@
     "action delcampe.ts#updateDelcampeListingProfileAction",
     "action duplicate-catalog.ts#updateDuplicateCatalogModeAction",
     "action envelopes.ts#saveEnvelopeSettingsAction",
+    "action envelopes.ts#saveEnvelopeTypeSettingsAction",
     "action facebook.ts#createFacebookGroupAction",
     "action facebook.ts#deleteFacebookGroupAction",
     "action facebook.ts#setFacebookGroupArchivedAction",

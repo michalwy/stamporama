@@ -138,7 +138,7 @@ function serviceInUseMessage(e: CarrierServiceInUseError): string {
 function parseServiceFields(
   formData: FormData
 ):
-  | { ok: true; name: string; cost: string; currency: string; supplies?: SupplyQuantity[] }
+  | { ok: true; name: string; cost: string; currency: string; priority: boolean; supplies?: SupplyQuantity[] }
   | { ok: false; message: string } {
   const name = ((formData.get("name") as string | null) ?? "").trim();
   if (!name) return { ok: false, message: "Name is required." };
@@ -151,7 +151,8 @@ function parseServiceFields(
   if (supplies === false) {
     return { ok: false, message: "Each supply needs a whole number of at least 1." };
   }
-  return { ok: true, name, cost: cost.value, currency, supplies };
+  // An unticked box is not sent, so a form without it says *not a priority service*.
+  return { ok: true, name, cost: cost.value, currency, priority: formData.get("priority") !== null, supplies };
 }
 
 /** The service's usual supplies (#1899), sent as JSON `[{ supplyId, quantity }]`. Absent leaves the
