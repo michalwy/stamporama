@@ -5,6 +5,7 @@ import { runsAsTheRestrictedRole } from "./isolation/restricted-run";
 runsAsTheRestrictedRole("purchase lots", [
   "agent-api-lot-copies.test.ts",
   "bulk-copy-identity.test.ts",
+  "intake-copy-facts.test.ts",
   "lot-attach-copies.test.ts",
   "lot-attach-copies-paging.test.ts",
   "lot-close-cost-basis.test.ts",
