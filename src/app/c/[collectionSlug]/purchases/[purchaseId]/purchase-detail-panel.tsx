@@ -114,6 +114,7 @@ import {
 import {
   PURCHASE_STATUSES,
   PURCHASE_STATUS_META,
+  arrivalAsksForLocation,
   describePurchaseWorkLeft,
   hasPurchaseArrived,
   isPurchaseWorkDone,
@@ -843,8 +844,8 @@ export function PurchaseDetailPanel({
         : null;
 
   // Apply a delivery-status transition, shared by the inline select and the quick-advance
-  // button (#159). Arriving moves copies to "to sort" and can bulk-file them, so it routes
-  // through the dedicated dialog rather than a bare status write (#141).
+  // button (#159). Arriving moves copies to "to sort" and can bulk-file them, so it goes
+  // through `startArrival` rather than a bare status write (#141).
   //
   // *Completed* (#1449) follows arrival and has its own two doors: from *Arrived* it is marked —
   // at once when nothing is left, through a dialog saying what is when something is — and from
@@ -864,7 +865,7 @@ export function PurchaseDetailPanel({
           return reopenCompletedPurchaseAction(collectionId, purchase.id);
         });
       } else {
-        setArriving(true);
+        startArrival();
       }
       return;
     }
@@ -872,6 +873,26 @@ export function PurchaseDetailPanel({
       const { setPurchaseStatusAction } = await import("@/app/actions/purchases");
       return setPurchaseStatusAction(collectionId, purchase.id, next);
     });
+  }
+
+  /** Mark the order arrived: through the location dialog when it has copies to file, at once when
+   *  it has none — an order of packing supplies alone has nothing to put anywhere. */
+  function startArrival() {
+    setError(undefined);
+    if (arrivalAsksForLocation(purchase.lots)) setArriving(true);
+    else markArrived(null);
+  }
+
+  function markArrived(locationId: string | null) {
+    const fd = new FormData();
+    if (locationId) fd.set("locationId", locationId);
+    run(
+      async () => {
+        const { markPurchaseArrivedAction } = await import("@/app/actions/purchases");
+        return markPurchaseArrivedAction(collectionId, purchase.id, fd);
+      },
+      () => setArriving(false)
+    );
   }
 
   function markCompleted() {
@@ -1223,13 +1244,16 @@ export function PurchaseDetailPanel({
           </Tooltip>
         )}
         {!openingBalance && !hasPurchaseArrived(purchase.status) && (
-          <Tooltip content="Mark the whole order arrived: its copies move to “to sort”, ready to be filed">
+          <Tooltip
+            content={
+              hasCopies
+                ? "Mark the whole order arrived: its copies move to “to sort”, ready to be filed"
+                : "Mark the whole order arrived"
+            }
+          >
             <button
               type="button"
-              onClick={() => {
-                setError(undefined);
-                setArriving(true);
-              }}
+              onClick={startArrival}
               disabled={isPending}
               style={{
                 ...INPUT_STYLE,
@@ -2067,17 +2091,7 @@ export function PurchaseDetailPanel({
               setError(undefined);
             }
           }}
-          onConfirm={(locationId) => {
-            const fd = new FormData();
-            if (locationId) fd.set("locationId", locationId);
-            run(
-              async () => {
-                const { markPurchaseArrivedAction } = await import("@/app/actions/purchases");
-                return markPurchaseArrivedAction(collectionId, purchase.id, fd);
-              },
-              () => setArriving(false)
-            );
-          }}
+          onConfirm={markArrived}
         />
       )}
 

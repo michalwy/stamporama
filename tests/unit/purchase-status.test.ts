@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   PURCHASE_STATUSES,
+  arrivalAsksForLocation,
   describePurchaseWorkLeft,
   hasPurchaseArrived,
   isPurchaseStatus,
@@ -75,5 +76,16 @@ describe("statusChangeStamp (#1810)", () => {
 
   it("adds nothing when the status written is the one stored — an edit is not a change", () => {
     assert.deepEqual(statusChangeStamp("in_transit", "in_transit", now), {});
+  });
+});
+
+describe("arrivalAsksForLocation", () => {
+  it("asks when any lot holds copies", () => {
+    assert.ok(arrivalAsksForLocation([{ itemCount: 0 }, { itemCount: 2 }]));
+  });
+
+  it("does not ask when there is nothing to file: supplies alone, or lots with no copies yet", () => {
+    assert.ok(!arrivalAsksForLocation([]));
+    assert.ok(!arrivalAsksForLocation([{ itemCount: 0 }]));
   });
 });

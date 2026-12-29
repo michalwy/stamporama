@@ -43,6 +43,12 @@ export function hasPurchaseArrived(status: string): boolean {
   return status === "arrived" || status === "completed";
 }
 
+/** Whether marking an order arrived asks where to file its copies: only when it has some. An order of
+ * packing supplies alone has nothing to file. */
+export function arrivalAsksForLocation(lots: readonly { itemCount: number }[]): boolean {
+  return lots.some((l) => l.itemCount > 0);
+}
+
 /** What still stands between an arrived order and *Completed* (#1449). */
 export interface PurchaseWorkLeft {
   /** Copies in the `to_sort` state — the toolbar's *N to sort* (#375). */
