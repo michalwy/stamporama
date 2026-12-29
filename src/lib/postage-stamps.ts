@@ -3,19 +3,21 @@ import { Prisma } from "@/generated/prisma/client";
 import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
 import { collectionDb } from "./db-handles";
-import { comparePostageStamps, fromCents, toCents, type FrankingStamp } from "./franking-rules";
+import { comparePostageStamps, fromCents, postageStampLabel, toCents, type FrankingStamp } from "./franking-rules";
 import { NotFoundError } from "./platform/not-found";
 import {
   addLoosePostageTx,
   lockPostageStampsTx,
   POSTAGE_BATCH_SELECT,
   POSTAGE_LINE_COST_SELECT,
+  postageLineCost,
   postageStockOf,
   postageUnitCostBase,
   saveBatchesTx,
 } from "./postage-batches";
 import { costOfOldest, leftOf, lowerStock, stampsCost, stampsCostBase, withoutPurchase } from "./postage-stock";
 import { intakeDocumentName, intakeDocumentRef, type PurchaseKind } from "./purchase-kind";
+import { formatUnitCost } from "./supply-stock";
 
 // The postage stamps the collector franks letters with (#3746): each kind, what one is worth, and how
 // many are on hand. Sticking them on a sale's letter is `sales/franking.ts`; what to stick on is the pure
@@ -104,6 +106,63 @@ const BATCH_LINE_SELECT = {
   },
 } as const;
 
+function documentOf(
+  purchase: Prisma.PurchaseGetPayload<{ select: typeof BATCH_LINE_SELECT.purchase.select }>
+): NonNullable<PostageBatchData["purchase"]> {
+  return {
+    id: purchase.id,
+    purchaseNo: purchase.purchaseNo,
+    kind: purchase.kind as PurchaseKind,
+    name: intakeDocumentName({
+      ...purchase,
+      contactName: purchase.contact?.name ?? null,
+      platformName: purchase.platform?.name ?? null,
+    }),
+  };
+}
+
+/** A purchase of postage stamps, as the register of the Packing supplies screen lists it (#3756). */
+export interface PostagePurchase {
+  /** The purchase's postage line. */
+  id: string;
+  /** Null for a kind that has been deleted since. */
+  stamp: { id: string; label: string } | null;
+  purchase: { id: string; purchaseNo: number; kind: PurchaseKind; name: string | null; purchasedAt: string };
+  /** As many as were bought, whatever is left of them. */
+  quantity: number;
+  recordedAt: string;
+  /** With its share of the shipping, base currency: one (4 dp) and all of them (2 dp); null without a rate. */
+  unitCostBase: string | null;
+  costBase: string | null;
+}
+
+/** Every purchase of postage stamps, an opening balance's included. */
+export async function listPostagePurchases(ownerId: string, collectionId: string): Promise<PostagePurchase[]> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const [{ baseCurrency }, lines] = await Promise.all([
+    collectionDb(collectionId).collection.findUniqueOrThrow({
+      where: { id: collectionId },
+      select: { baseCurrency: true },
+    }),
+    collectionDb(collectionId).purchasePostageLine.findMany({
+      where: { purchase: { collectionId } },
+      select: { ...BATCH_LINE_SELECT, createdAt: true, stamp: { select: POSTAGE_STAMP_SELECT } },
+    }),
+  ]);
+  return lines.map((line) => {
+    const { costBase } = postageLineCost(line, baseCurrency);
+    return {
+      id: line.id,
+      stamp: line.stamp && { id: line.stamp.id, label: postageStampLabel(postageStampOf(line.stamp)) },
+      purchase: { ...documentOf(line.purchase), purchasedAt: line.purchase.purchasedAt.toISOString().slice(0, 10) },
+      quantity: line.quantity,
+      recordedAt: line.createdAt.toISOString(),
+      unitCostBase: costBase === null ? null : formatUnitCost(costBase / line.quantity),
+      costBase: costBase?.toFixed(2) ?? null,
+    };
+  });
+}
+
 /** Every kind the collection has, the highest value first; one that ran out stays listed. */
 export async function listPostageStamps(ownerId: string, collectionId: string): Promise<PostageStampData[]> {
   await assertCollectionOwner(ownerId, collectionId);
@@ -130,18 +189,7 @@ export async function listPostageStamps(ownerId: string, collectionId: string): 
         const line = lines.get(b.id);
         return {
           id: b.id,
-          purchase: line
-            ? {
-                id: line.purchase.id,
-                purchaseNo: line.purchase.purchaseNo,
-                kind: line.purchase.kind as PurchaseKind,
-                name: intakeDocumentName({
-                  ...line.purchase,
-                  contactName: line.purchase.contact?.name ?? null,
-                  platformName: line.purchase.platform?.name ?? null,
-                }),
-              }
-            : null,
+          purchase: line ? documentOf(line.purchase) : null,
           on: b.boughtOn,
           onLetters: b.used,
           left: leftOf(b),

@@ -491,10 +491,10 @@ first.
 
 #### The Packing supplies screen
 
-**Selling → Packing supplies** has three tabs: **Stock**, which it opens on, **Register** and
-[**Postage stamps**](#postage-stamps).
+**Selling → Packing supplies** has three tabs: **Packing supplies**, which it opens on,
+[**Postage stamps**](#postage-stamps) and [**Register**](#the-register).
 
-**Stock** is one row per supply, by name, with the quantity **on hand** and its **value** at FIFO
+**Packing supplies** is one row per supply, by name, with the quantity **on hand** and its **value** at FIFO
 cost in your base currency — *C6 envelope · 499*, *C5 envelope · 503* — and **Use…**. The total of
 all supplies on hand heads the screen. A supply never bought says so in its row. A batch bought in
 another currency with **no recorded exchange rate** has no base-currency cost; its supply then states
@@ -515,16 +515,18 @@ owed, and has its own **Use…**.
 
 **Register** lists every movement of every supply in one place, newest first: each **Bought** row (a
 supply line of a purchase order or opening balance, + units), each **Used on a sale** and each **Used
-outside sales** (− units). A row gives the date, the type, the supply, the units, the unit cost and
+outside sales** (− units). Postage stamps you bought are here too, as **Postage stamps bought**. A row gives the date, the type, the supply, the units, the unit cost and
 the cost in your base currency, and the document — the purchase (*#135 NOWANO*) or the sale, as a
 link, or the note of a use outside sales, which keeps its **⋮** for correcting or deleting it.
 
-- **Filters**: one or more **supplies**, one or more **types**, a **From**/**To** date span, and a
+- **Filters**: one or more **supplies** or postage stamps, one or more **types**, a **From**/**To** date span, and a
   **search** over documents, suppliers, buyers and notes. They are remembered and kept in the
   address; while any narrows the register a band says so, with **Clear filters**.
 - **Narrowed to one supply**, a **Stock after** column shows the stock after each row, so the
   on-hand figure can be traced. Units a sale used that were not in stock take it below zero — that is
-  what the supply owes until a purchase covers it.
+  what the supply owes until a purchase covers it. A postage stamp has no such column: the register lists
+  what you bought, not the stamps you stuck on letters (each sale's *Franking* card shows those) nor the ones
+  you added without a purchase (**⋮ → Where they came from** on the *Postage stamps* tab).
 - **Totals** of what is shown head the table: how many movements, units in and their cost, units out
   and their cost. **By month** groups the rows, each month with its own totals — narrow to *Used
   outside sales* for what those uses cost each month.

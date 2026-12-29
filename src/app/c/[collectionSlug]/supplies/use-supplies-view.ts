@@ -22,6 +22,11 @@ import {
  * (#2195, #2196) — `usePostsView`'s arrangement: the address wins wherever it names a setting, the
  * remembered set fills in the rest, every press writes both, and a restored setting is written back
  * into the address (#325, #693, #844). The tab is the address's alone.
+ *
+ * **A press never asks the server** (#3756). The page holds the rows of all three tabs, and a router
+ * navigation would read every one of them again before the tab changed, which took seconds on a server
+ * that had just started. `history.pushState` keeps Back walking through the presses, and Next keeps
+ * `useSearchParams` in step with it (the Settings list's rows do the same, `useSettingsRow`).
  */
 export function useSuppliesView(
   collectionId: string,
@@ -63,15 +68,16 @@ export function useSuppliesView(
 
   const pushParams = useCallback(
     (updates: Record<string, string>) => {
-      const params = new URLSearchParams(searchParams.toString());
+      // The address rather than `searchParams`, which follows it a render later.
+      const params = new URLSearchParams(window.location.search);
       for (const [key, value] of Object.entries(updates)) {
         if (value) params.set(key, value);
         else params.delete(key);
       }
       const qs = params.toString();
-      router.push(qs ? `${basePath}?${qs}` : basePath, { scroll: false });
+      window.history.pushState(null, "", qs ? `${basePath}?${qs}` : basePath);
     },
-    [searchParams, router, basePath]
+    [basePath]
   );
 
   /** The one funnel every filter writes through, and the reason {@link remember} is called here: a
@@ -114,6 +120,9 @@ export function useSuppliesView(
   useEffect(() => {
     // The memory arrives with hydration; mirroring before it would write the defaults over it.
     if (!hydrated) return;
+    // A press has written the address and `searchParams` follows a render later. Until then the view is
+    // half of each, and mirroring it would undo the press.
+    if (new URLSearchParams(window.location.search).toString() !== searchParams.toString()) return;
     const updates = suppliesViewUrlUpdates(view, (key) => searchParams.get(key));
     if (!updates) return;
     writeToUrlRef.current(updates);

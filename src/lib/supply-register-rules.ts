@@ -3,6 +3,10 @@
 // list. Pure — no Prisma, no `server-only` — so the Supplies screen filters, totals and groups the
 // stock it already holds without asking the server again, and the rules are unit-tested.
 //
+// What was paid for postage stamps stands beside it (#3756): each purchase of them is a movement in. The
+// ones stuck on letters are not, since their sale and the Postage stamps tab have them, so a stamp has no
+// running stock here.
+//
 // It replaced the *Used outside sales* table (#1900): narrowed to that type and grouped by month,
 // the register states the same figures, each use at its units' batch costs (`supplyLineCost`) and a
 // period adding its uses up in cents, as a sale adds its lines.
@@ -13,13 +17,15 @@
 import { periodKey, periodLabel } from "./profit-and-loss-rules";
 import type { SuppliesCost } from "./supply-stock";
 
-/** What a movement is: a purchase line that brought a batch in, or a use that took units out. */
-export type SupplyMovementKind = "bought" | "sale" | "own";
+/** What a movement is: a purchase line that brought supplies or postage stamps in, or a use that took
+ *  supplies out. */
+export type SupplyMovementKind = "bought" | "postage" | "sale" | "own";
 
-export const SUPPLY_MOVEMENT_KINDS: readonly SupplyMovementKind[] = ["bought", "sale", "own"];
+export const SUPPLY_MOVEMENT_KINDS: readonly SupplyMovementKind[] = ["bought", "postage", "sale", "own"];
 
 export const SUPPLY_MOVEMENT_LABEL: Record<SupplyMovementKind, string> = {
   bought: "Bought",
+  postage: "Postage stamps bought",
   sale: "Used on a sale",
   own: "Used outside sales",
 };
@@ -28,20 +34,28 @@ export function isSupplyMovementKind(value: string): value is SupplyMovementKind
   return (SUPPLY_MOVEMENT_KINDS as readonly string[]).includes(value);
 }
 
+interface RegisterPurchaseInput {
+  id: string;
+  purchase: { id: string; purchaseNo: number; kind: string; name: string | null; purchasedAt: string };
+  quantity: number;
+  recordedAt: string;
+  /** 4 dp, base currency; null without a rate. */
+  unitCostBase: string | null;
+  /** 2 dp, base currency; null without a rate. */
+  costBase: string | null;
+}
+
+/** A purchase of postage stamps — `PostagePurchase`'s shape. */
+export interface RegisterPostageInput extends RegisterPurchaseInput {
+  /** Null for a kind that has been deleted since. */
+  stamp: { id: string; label: string } | null;
+}
+
 /** One supply as the register reads it — `SupplyStockData`'s shape, what it needs of it. */
 export interface RegisterSupplyInput {
   id: string;
   name: string;
-  batches: readonly {
-    id: string;
-    purchase: { id: string; purchaseNo: number; kind: string; name: string | null; purchasedAt: string };
-    quantity: number;
-    recordedAt: string;
-    /** 4 dp, base currency; null without a rate. */
-    unitCostBase: string | null;
-    /** 2 dp, base currency; null without a rate. */
-    costBase: string | null;
-  }[];
+  batches: readonly RegisterPurchaseInput[];
   history: readonly (
     | (SupplyUseCostInput & {
         kind: "sale";
@@ -86,11 +100,12 @@ export type SupplyMovementDocument =
 /** One row of the register. Its cost is a `SuppliesCost`, so one that leaves units out — a use not
  *  in stock, a batch bought without a rate — says so as everywhere else. */
 export interface SupplyMovement extends SuppliesCost {
-  /** `bought:<line>`, `sale:<sale line>` or `own:<use>` — unique across the register. */
+  /** `bought:<line>`, `postage:<line>`, `sale:<sale line>` or `own:<use>` — unique across the register. */
   key: string;
   kind: SupplyMovementKind;
   /** The purchase line, the sale's supply line or the use. */
   id: string;
+  /** The supply, or the kind of postage stamp; empty for a kind that has been deleted. */
   supplyId: string;
   supplyName: string;
   /** yyyy-mm-dd: the purchase's date, the sale's, or the use's. */
@@ -119,34 +134,44 @@ function newestFirst(a: SupplyMovement, b: SupplyMovement): number {
   return b.date.localeCompare(a.date) || b.recordedAt.localeCompare(a.recordedAt) || b.key.localeCompare(a.key);
 }
 
-/** Every movement of every supply, newest first. */
-export function supplyMovements(supplies: readonly RegisterSupplyInput[]): SupplyMovement[] {
-  const out: SupplyMovement[] = [];
+function movementIn(
+  kind: "bought" | "postage",
+  supply: { id: string; name: string },
+  line: RegisterPurchaseInput
+): SupplyMovement {
+  const { purchasedAt, kind: purchaseKind, ...document } = line.purchase;
+  return {
+    key: `${kind}:${line.id}`,
+    kind,
+    id: line.id,
+    supplyId: supply.id,
+    supplyName: supply.name,
+    date: purchasedAt,
+    recordedAt: line.recordedAt,
+    units: line.quantity,
+    unitCostBase: line.unitCostBase,
+    costBase: Number(line.costBase ?? 0),
+    shortUnits: 0,
+    unratedUnits: line.costBase == null ? line.quantity : 0,
+    document: { kind: "purchase", purchaseKind, ...document },
+  };
+}
+
+/** What a kind of postage stamp is called among the supplies. */
+export function postageSupplyName(stamp: { label: string } | null): string {
+  return stamp ? `Postage stamp ${stamp.label}` : "Deleted postage stamp";
+}
+
+/** Every movement of every supply and every purchase of postage stamps, newest first. */
+export function supplyMovements(
+  supplies: readonly RegisterSupplyInput[],
+  postage: readonly RegisterPostageInput[] = []
+): SupplyMovement[] {
+  const out = postage.map((line) =>
+    movementIn("postage", { id: line.stamp?.id ?? "", name: postageSupplyName(line.stamp) }, line)
+  );
   for (const supply of supplies) {
-    for (const batch of supply.batches) {
-      const costBase = batch.costBase == null ? null : Number(batch.costBase);
-      out.push({
-        key: `bought:${batch.id}`,
-        kind: "bought",
-        id: batch.id,
-        supplyId: supply.id,
-        supplyName: supply.name,
-        date: batch.purchase.purchasedAt,
-        recordedAt: batch.recordedAt,
-        units: batch.quantity,
-        unitCostBase: batch.unitCostBase,
-        costBase: costBase ?? 0,
-        shortUnits: 0,
-        unratedUnits: costBase == null ? batch.quantity : 0,
-        document: {
-          kind: "purchase",
-          id: batch.purchase.id,
-          purchaseNo: batch.purchase.purchaseNo,
-          purchaseKind: batch.purchase.kind,
-          name: batch.purchase.name,
-        },
-      });
-    }
+    for (const batch of supply.batches) out.push(movementIn("bought", supply, batch));
     for (const entry of supply.history) {
       const cost: SuppliesCost = {
         costBase: Number(entry.costBase),
