@@ -38,8 +38,8 @@ The **Sales** section holds the sales you still have to move along:
 - **Awaiting payment** — sales still *Ordered*.
 - **To pack** — sales *Paid* and not yet packed.
 - **To send** — sales *Packed* and not yet sent.
-- **Postage stamps running low** — [stamps for franking letters](purchases.md#postage-stamps) that will soon run out,
-  with how many are left and how many to buy. It is here only if you keep postage stamps.
+- **Postage stamps running low** — [stamps for franking letters](purchases.md#postage-stamps) that a letter will
+  soon need and your other stamps cannot replace, with how many are left and how many to buy. It is here only if you keep postage stamps.
 
 Each sale shows its number and buyer, its platform, what the buyer pays, and how long it has been in
 that status — the longest waiting first. Click it to open the sale. Once you move a sale on, it leaves

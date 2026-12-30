@@ -503,6 +503,7 @@
   "src/app/actions/postage-stamps.ts#recordPastFrankingAction": ["collectionId: string","saleId: string","lines: Array<{ quantity: number; stampId: string }> | null","setPostage: boolean"],
   "src/app/actions/postage-stamps.ts#setPostageStampCountAction": ["collectionId: string","stampId: string","count: number"],
   "src/app/actions/postage-stamps.ts#setPostageStampWarnWeeksAction": ["collectionId: string","weeks: number"],
+  "src/app/actions/postage-stamps.ts#setPostageStampsPerLetterAction": ["collectionId: string","mostOnLetter: number"],
   "src/app/actions/postage-stamps.ts#undoFrankingAction": ["collectionId: string","saleId: string"],
   "src/app/actions/postage-stamps.ts#updatePostageStampAction": ["collectionId: string","stampId: string","change: { abroad?: boolean; mark?: string; worth?: undefined | { currency: string; value: string } | { serviceId: string } }"],
   "src/app/actions/postage-stamps.ts#updatePurchasePostageLineAction": ["collectionId: string","lineId: string","input: { abroad?: boolean; mark: string; price: number; quantity: number; worth?: undefined | { currency: string; value: string } | { serviceId: string } } | { currency: string; mark: null; price: number; quantity: number; value: string } | { price: number; quantity: number; stampId: string }"],

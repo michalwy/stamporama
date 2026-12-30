@@ -5,7 +5,7 @@ import { createCarrier, createCarrierService } from "../../src/lib/carriers";
 import { getDashboardSection } from "../../src/lib/dashboard";
 import { addPostageStamps } from "../../src/lib/postage-stamps";
 import { recordFranking, recordPastFranking, undoFranking } from "../../src/lib/sales/franking";
-import { getPostageStampUse, listPastLetters, setPostageStampWarnWeeks } from "../../src/lib/sales/letters";
+import { getPostageStampUse, listPastLetters, setPostageStampWarning } from "../../src/lib/sales/letters";
 import { cancelSale, createSale, getSaleDetail, mergeSales, setSaleStatus } from "../../src/lib/sales/sale-core";
 import { fillLetters, listLetters, listStamps, setWarning, takeStampsOff } from "../../src/lib/agent-api/operations/franking";
 import { ApiError } from "../../src/lib/agent-api/errors";
@@ -53,7 +53,7 @@ describe("past letters (#3747)", () => {
   beforeEach(async () => {
     await prisma.sale.deleteMany({ where: { collectionId } });
     await prisma.postageStamp.deleteMany({ where: { collectionId } });
-    await prisma.collection.update({ where: { id: collectionId }, data: { postageStampWarnWeeks: 4 } });
+    await prisma.collection.update({ where: { id: collectionId }, data: { postageStampWarnWeeks: 4, postageStampsPerLetter: 5 } });
     const printed = (value: string, count: number) => ({ mark: null, value, currency: "PLN", count });
     const [five, three] = await addPostageStamps(userId, collectionId, [printed("5.00", 10), printed("3.00", 10)]);
     stamps = { five, three };
@@ -187,20 +187,37 @@ describe("past letters (#3747)", () => {
     assert.deepEqual([sale?.franking?.kind, sale?.franking?.stamps], ["stock", 3]);
   });
 
+  it("expects no more letters of a service that takes stamps no longer", async () => {
+    await recordPastFranking(userId, collectionId, [await sent(5)], { lines: fives(3) });
+    await prisma.postageStamp.updateMany({ where: { collectionId }, data: { onHand: 0 } });
+    const five = async () => (await getPostageStampUse(userId, collectionId)).stamps.find((s) => s.value === "5.00");
+    assert.deepEqual([(await five())?.went, (await five())?.toBuy], [3, 3]);
+    await prisma.carrierService.update({ where: { id: abroadId }, data: { stampLetter: null } });
+    assert.deepEqual([(await five())?.went, (await five())?.toBuy], [3, 0]);
+    await prisma.carrierService.update({ where: { id: abroadId }, data: { stampLetter: "abroad" } });
+  });
+
   it("shows what runs low on the dashboard as the tab marks it, and follows the warning", async () => {
     const group = async () =>
       (await getDashboardSection(userId, collectionId, "sales")).groups.find((g) => g.id === "postage-stamps-low");
     const ids = [await sent(5), await sent(6), await sent(7), await sent(8)];
     await recordPastFranking(userId, collectionId, ids, { lines: fives(3) });
-    // Ten on hand, twelve in twelve weeks: ten weeks.
-    assert.equal((await group())?.count, 0);
+    // Three letters at 15.00 are expected in eight weeks, now and in three and six: two fives short, which
+    // the 3.00 stand in for, five on a letter.
     await prisma.postageStamp.update({ where: { id: stamps.five }, data: { onHand: 5 } });
     assert.equal((await group())?.count, 0);
-    await setPostageStampWarnWeeks(userId, collectionId, 6);
+    // With four on a letter at most they do not, and the second letter needs a five.
+    await setPostageStampWarning(userId, collectionId, { mostOnLetter: 4 });
     const low = await group();
-    assert.deepEqual(low?.items.map((i) => [i.label, i.detail]), [["5.00 PLN", "5 left, for 5 weeks · buy 3"]]);
+    assert.deepEqual(low?.items.map((i) => [i.label, i.detail]), [["5.00 PLN", "5 left, for 3 weeks · buy 3"]]);
     assert.equal((await use())["5.00"].low, true);
-    await assert.rejects(setPostageStampWarnWeeks(userId, collectionId, 5), /weeks/);
+    // It is not low where only a later letter needs it.
+    await setPostageStampWarning(userId, collectionId, { weeks: 3 });
+    assert.equal((await group())?.count, 0);
+    assert.equal((await getPostageStampUse(userId, collectionId)).stamps.find((s) => s.value === "5.00")?.toBuy, 3);
+    await assert.rejects(setPostageStampWarning(userId, collectionId, { weeks: 5 }), /weeks/);
+    await assert.rejects(setPostageStampWarning(userId, collectionId, { mostOnLetter: 0 }), /stamps on a letter/);
+    await assert.rejects(setPostageStampWarning(otherUserId, collectionId, { mostOnLetter: 3 }));
 
     await prisma.sale.deleteMany({ where: { collectionId } });
     await prisma.postageStamp.deleteMany({ where: { collectionId } });
@@ -242,8 +259,12 @@ describe("past letters (#3747)", () => {
       assert.deepEqual(await postage(id), ["15.00", "PLN"]);
     });
 
-    it("sets the warning", async () => {
-      assert.deepEqual(await setWarning(context(), { weeks: 6 }), { weeks: 6 });
+    it("sets the warning and the stamps on a letter, and reads both", async () => {
+      assert.deepEqual(await setWarning(context(), { weeks: 6 }), { weeks: 6, mostStampsOnLetter: 5 });
+      assert.deepEqual(await setWarning(context(), { most_stamps_on_letter: 3 }), { weeks: 6, mostStampsOnLetter: 3 });
+      assert.deepEqual((await listStamps(context(), {})).warning, { weeks: 6, mostStampsOnLetter: 3 });
+      await assert.rejects(setWarning(context(), {}), (e) => e instanceof ApiError);
+      await assert.rejects(setWarning(context(), { most_stamps_on_letter: 21 }), (e) => e instanceof ApiError);
       await assert.rejects(setWarning(context(), { weeks: 5 }), (e) => e instanceof ApiError);
     });
   });

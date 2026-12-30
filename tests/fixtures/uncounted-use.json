@@ -147,6 +147,7 @@
     "action postage-stamps.ts#deletePostageStampAction",
     "action postage-stamps.ts#setPostageStampCountAction",
     "action postage-stamps.ts#setPostageStampWarnWeeksAction",
+    "action postage-stamps.ts#setPostageStampsPerLetterAction",
     "action postage-stamps.ts#updatePostageStampAction",
     "action pricing-strategies.ts#createPricingStrategyAction",
     "action pricing-strategies.ts#deletePricingStrategyAction",
