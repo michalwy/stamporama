@@ -69,6 +69,18 @@ export function postageStampLabel(stamp: Pick<FrankingStamp, "mark" | "value" | 
   return stamp.mark ?? `${stamp.value} ${stamp.currency}`;
 }
 
+/** What so many of a stamp pay: the price of a purchase line until one is given (#3764). Null in another
+ *  currency than the purchase's, which nothing here converts, and while there is no value or no count. */
+export function faceValueOf(
+  stamp: Pick<FrankingStamp, "value" | "currency">,
+  quantity: number,
+  currency: string
+): string | null {
+  const cents = toCents(stamp.value);
+  if (stamp.currency !== currency || !(cents > 0) || !(quantity > 0)) return null;
+  return fromCents(cents * quantity);
+}
+
 /** The highest value first, and at one value a printed stamp before one without. */
 export function comparePostageStamps(
   a: Pick<FrankingStamp, "mark" | "value" | "currency">,

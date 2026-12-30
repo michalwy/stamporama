@@ -1179,7 +1179,8 @@ export async function addPostageLine(
   assertEditable(ref, "adding postage stamps");
   const kind = await postageKindParam(context, params);
   const quantity = requiredInteger(params, "quantity");
-  const price = parseAmount(requiredString(params, "price"), "price");
+  const paid = optionalString(params, "price");
+  const price = paid === null ? null : parseAmount(paid, "price");
   const alreadyCounted = optionalBoolean(params, "already_counted") ?? false;
   const [lineId] = await refusing(() =>
     addPurchasePostageLines(context.ownerId, context.collectionId, purchaseId, [
@@ -1322,7 +1323,12 @@ export const addPurchasePostageLineOperation: Operation = {
     PURCHASE_ID_PARAMETER,
     POSTAGE_STAMP_PARAMETER,
     POSTAGE_QUANTITY_PARAMETER,
-    POSTAGE_PRICE_PARAMETER,
+    {
+      ...POSTAGE_PRICE_PARAMETER,
+      required: false,
+      description:
+        "What was paid for all of them, in the purchase's currency, as \"80.00\": send it whenever it is known, as stamps are often bought below what they pay. When omitted it is `quantity` times what one pays, and refused where that is in another currency than the purchase. The shipping is spread over it separately.",
+    },
     {
       name: "already_counted",
       in: "body",

@@ -403,6 +403,17 @@ describe("postage stamps bought on a purchase (#3753)", () => {
       assert.deepEqual(five.batches.map((b) => [b.purchaseId, b.date, b.left, b.unitCost]), [[purchaseId, "2026-01-10", 10, "4.0000"]]);
     });
 
+    it("works out a price that is left out, and asks for it in another currency (#3764)", async () => {
+      const purchaseId = await purchase();
+      const add = (more: object) => addPostageLine(context(), { purchaseId, quantity: 3, ...more });
+      assert.equal((await add({ stamp: "5.80" })).postageLine.price, "17.40");
+      assert.equal((await add({ stamp: "A", worth: "4.90" })).postageLine.price, "14.70");
+      assert.equal((await add({ stamp: "5.80", price: "0" })).postageLine.price, "0.00");
+      await assert.rejects(add({ stamp: "1.20", currency: "EUR" }), invalid(/what was paid.*EUR.*PLN/));
+      // Refused as a whole: the kind it would have made is not there either.
+      assert.equal((await listPostageStamps(userId, collectionId)).length, 2);
+    });
+
     it("tells what the stamps on a letter cost", async () => {
       await bought([line("5.00", 20, 80)]);
       const id = await sale();

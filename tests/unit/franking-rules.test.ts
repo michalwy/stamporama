@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   comparePostageStamps,
+  faceValueOf,
   fillFranking,
   frankingTotalCents,
   mayFrank,
@@ -121,5 +122,22 @@ describe("naming and order", () => {
   });
   it("lists the highest value first", () => {
     assert.deepEqual([...STOCK].reverse().sort(comparePostageStamps).map((s) => s.id), ["5", "2.7", "1.6", "1", "0.1"]);
+  });
+});
+
+// The price of a purchase line until one is given (#3764).
+describe("faceValueOf", () => {
+  const one = { value: "5.80", currency: "PLN" };
+
+  it("is how many times what one pays, to the cent", () => {
+    assert.equal(faceValueOf(one, 3, "PLN"), "17.40");
+    assert.equal(faceValueOf({ value: "0.10", currency: "PLN" }, 3, "PLN"), "0.30");
+  });
+
+  it("says nothing in another currency, and without a value or a count", () => {
+    assert.equal(faceValueOf(one, 3, "EUR"), null);
+    assert.equal(faceValueOf(one, 0, "PLN"), null);
+    assert.equal(faceValueOf({ value: "", currency: "PLN" }, 3, "PLN"), null);
+    assert.equal(faceValueOf({ value: "abc", currency: "PLN" }, 3, "PLN"), null);
   });
 });
