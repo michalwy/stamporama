@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { DialogActions, DialogSecondaryButton, DialogShell } from "@/app/dialog-shell";
+import { DIALOG_MAX_WIDTH, DialogActions, DialogSecondaryButton, DialogShell, PICKER_DIALOG_HEIGHT } from "@/app/dialog-shell";
 import { INPUT_STYLE } from "@/app/c/[collectionSlug]/shared/intake-condition-dialog";
 import { NumericInput } from "@/app/c/[collectionSlug]/shared/numeric-input";
 import { PostageStampTile } from "@/app/c/[collectionSlug]/shared/postage-stamp-tile";
@@ -18,6 +18,9 @@ import type { PastLetter } from "@/lib/sales/letters";
 // at a time, by clicking stamps or from the keyboard: *Enter* saves it and goes to the next, *=* takes the
 // stamps of the one before, *D* says that it is not remembered, for good. Each is saved as it is left, so
 // the window can be closed at any letter. Nothing leaves the stock.
+//
+// Nothing in it moves while it is filled in (#3768): the columns have fixed widths, the total has a column of
+// its own, and the bar of stamps keeps its height.
 
 type Answer =
   | { state: "open" }
@@ -28,6 +31,8 @@ type Answer =
 const OPEN: Answer = { state: "open" };
 const CELL: React.CSSProperties = { padding: "0.5rem 0.75rem", borderTop: "1px solid var(--color-border)", verticalAlign: "middle" };
 const HEAD: React.CSSProperties = { padding: "0.625rem 0.75rem", textAlign: "left", fontWeight: 600 };
+// *Service* takes what the others leave.
+const COLUMN_WIDTHS = ["5rem", "7.5rem", undefined, "9.5rem", "28%", "8rem", "8.5rem"];
 const MUTED: React.CSSProperties = { fontSize: "0.8125rem", color: "var(--color-text-muted)" };
 const BARE: React.CSSProperties = { border: "none", background: "none", padding: 0, cursor: "pointer", font: "inherit" };
 
@@ -63,6 +68,8 @@ export function PastLettersDialog({
   const left = letters.filter((l) => answerOf(l.saleId).state === "open").length;
   // Stamps of the letter's own currency: another one cannot have been on it.
   const usable = stamps.filter((s) => s.currency === current?.currency);
+  // Once every letter is answered the bar keeps its stamps, unseen, and so its height.
+  const offered = current ? usable : stamps.filter((s) => s.currency === letters[0]?.currency);
   const lastFits = !!last && last.every((l) => usable.some((s) => s.id === l.stampId));
 
   useEffect(() => {
@@ -187,8 +194,8 @@ export function PastLettersDialog({
     <DialogShell
       title={left > 0 ? `Past letters, ${left} to fill in` : "Past letters"}
       onClose={onClose}
-      maxWidth="62rem"
-      height="min(46rem, calc(100vh - 4rem))"
+      maxWidth={`min(92rem, ${DIALOG_MAX_WIDTH})`}
+      height={PICKER_DIALOG_HEIGHT}
     >
       <div style={{ padding: "0.75rem 1.5rem", display: "flex", flexDirection: "column", gap: "0.5rem" }}>
         <span style={MUTED}>
@@ -201,7 +208,12 @@ export function PastLettersDialog({
         </label>
       </div>
       <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "0 0.75rem" }}>
-        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.875rem" }}>
+        <table style={{ width: "100%", tableLayout: "fixed", borderCollapse: "collapse", fontSize: "0.875rem" }}>
+          <colgroup>
+            {COLUMN_WIDTHS.map((width, i) => (
+              <col key={i} style={{ width }} />
+            ))}
+          </colgroup>
           <thead style={{ position: "sticky", top: 0, background: "var(--color-bg-elevated)", zIndex: 1 }}>
             <tr style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
               <th style={HEAD}>Sale</th>
@@ -209,6 +221,7 @@ export function PastLettersDialog({
               <th style={HEAD}>Service</th>
               <th style={{ ...HEAD, textAlign: "right" }}>Due</th>
               <th style={HEAD}>Stamps</th>
+              <th style={{ ...HEAD, textAlign: "right" }}>Total</th>
               <th style={HEAD} aria-label="Answer" />
             </tr>
           </thead>
@@ -274,16 +287,16 @@ export function PastLettersDialog({
                           </span>
                         );
                       })}
-                      {shown.length > 0 && (
-                        <strong style={{ fontVariantNumeric: "tabular-nums" }}>{fromCents(total)}</strong>
-                      )}
-                      {here && lines.length > 0 && total !== toCents(letter.due) && (
-                        <span style={{ fontSize: "0.8125rem", color: "var(--color-warning)" }}>
-                          {fromCents(Math.abs(toCents(letter.due) - total))} {total < toCents(letter.due) ? "to go" : "over"}
-                        </span>
-                      )}
                       {given.state === "unknown" && <span style={MUTED}>not remembered</span>}
                     </span>
+                  </td>
+                  <td style={{ ...CELL, textAlign: "right", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
+                    {shown.length > 0 && <strong>{fromCents(total)}</strong>}
+                    {here && lines.length > 0 && total !== toCents(letter.due) && (
+                      <div style={{ fontSize: "0.75rem", color: "var(--color-warning)" }}>
+                        {fromCents(Math.abs(toCents(letter.due) - total))} {total < toCents(letter.due) ? "to go" : "over"}
+                      </div>
+                    )}
                   </td>
                   <td style={{ ...CELL, textAlign: "right", whiteSpace: "nowrap" }}>
                     {given.state === "saving" && <span style={MUTED}>saving…</span>}
@@ -317,31 +330,39 @@ export function PastLettersDialog({
           display: "flex",
           alignItems: "center",
           gap: "0.625rem",
-          flexWrap: "wrap",
           minHeight: "4.5rem",
         }}
       >
-        {current ? (
-          <>
-            <span style={MUTED}>Click a stamp to add it:</span>
-            {usable.map((stamp) => (
-              <button
-                key={stamp.id}
-                type="button"
-                aria-label={`Add one ${postageStampLabel(stamp)}`}
-                // The focus stays where it was, so that Enter goes to the next letter and adds no stamp.
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => change(stamp.id, 1)}
-                style={BARE}
-              >
-                <PostageStampTile stamp={stamp} small />
-              </button>
-            ))}
-            <OtherValue currency={current.currency} onAdd={addValue} />
-          </>
-        ) : (
-          <span style={MUTED}>Every letter here is answered.</span>
-        )}
+        <span style={{ ...MUTED, flex: "0 0 12rem" }}>
+          {current ? "Click a stamp to add it:" : "Every letter here is answered."}
+        </span>
+        <div
+          style={{
+            flex: 1,
+            minWidth: 0,
+            display: "flex",
+            alignItems: "center",
+            gap: "0.625rem",
+            flexWrap: "wrap",
+            visibility: current ? undefined : "hidden",
+          }}
+        >
+          {offered.map((stamp) => (
+            <button
+              key={stamp.id}
+              type="button"
+              aria-label={`Add one ${postageStampLabel(stamp)}`}
+              // The focus stays where it was, so that Enter goes to the next letter and adds no stamp.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => change(stamp.id, 1)}
+              style={BARE}
+            >
+              <PostageStampTile stamp={stamp} small />
+            </button>
+          ))}
+          {/* As wide with its field open as closed, so that opening it wraps nothing. */}
+          <span style={{ width: "11rem" }}>{current && <OtherValue currency={current.currency} onAdd={addValue} />}</span>
+        </div>
       </div>
       <DialogActions
         cancelLabel="Close"
