@@ -460,10 +460,10 @@ the supplies are counted on the card and on the Packing supplies screen.
 ### Postage stamps on a purchase
 
 Stamps you frank letters with are bought on a purchase too, often for less than they pay. **⋮ → Add postage
-stamps** takes several kinds at once, each in one line: the **stamp**, **how many** and the **price** you paid for all of
+stamps** takes one kind at a time: the **stamp**, **how many** and the **price** you paid for all of
 them. The price is filled in as how many × what one pays; type another if you paid something else, and it stays. Clear
 the field to have it worked out again. For a stamp in another currency than the purchase you type the price yourself.
-**Enter** in any field saves them.
+**Enter** in any field saves. For another kind, open the window again.
 **Another printed value…** and **Another without a printed value…** add one you did not have yet. The **Postage
 stamps** card under the values bar is shown only while the order has such a line. It says how many you bought, how many
 are left or on letters, and what they cost, and each line's **⋮** edits or deletes it. These are postage, not stamps of your collection: those are lots.
