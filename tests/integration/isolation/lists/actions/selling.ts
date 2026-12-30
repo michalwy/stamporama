@@ -140,6 +140,7 @@ export const sellingActions: readonly ActionList[] = [
       recordFrankingAction: ({ id }) => [id("collection"), id("sale.second"), [{ stampId: id("postage_stamp"), quantity: 1 }], "5"],
       undoFrankingAction: ids("collection", "sale"),
       setPostageStampWarnWeeksAction: ({ id }) => [id("collection"), 6],
+      setPostageStampsPerLetterAction: ({ id }) => [id("collection"), 4],
       recordPastFrankingAction: ({ id }) => [id("collection"), id("sale.sent"), [{ stampId: id("postage_stamp"), quantity: 1 }], true],
       addPastPostageStampAction: ({ id }) => [id("collection"), "0.35", "EUR"],
     },

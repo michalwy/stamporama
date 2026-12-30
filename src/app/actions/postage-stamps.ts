@@ -21,7 +21,7 @@ import {
   type PurchasePostageLineInput,
 } from "@/lib/purchase-postage";
 import { recordFranking, recordPastFranking, undoFranking } from "@/lib/sales/franking";
-import { setPostageStampWarnWeeks } from "@/lib/sales/letters";
+import { setPostageStampWarning } from "@/lib/sales/letters";
 
 // Server actions for the postage stamps letters are franked with (#3746): what is on hand, and what is
 // stuck on a sale's letter, and those bought on a purchase (#3753). Thin wrappers over `postage-stamps.ts`,
@@ -127,7 +127,16 @@ export async function undoFrankingAction(collectionId: string, saleId: string): 
 /** From how few weeks on a stamp is running low (#3747). */
 export async function setPostageStampWarnWeeksAction(collectionId: string, weeks: number): Promise<PostageStampActionState> {
   const session = await getSession();
-  return answer(() => setPostageStampWarnWeeks(session.user.id, collectionId, weeks), "Failed to save the warning.");
+  return answer(() => setPostageStampWarning(session.user.id, collectionId, { weeks }), "Failed to save the warning.");
+}
+
+/** How many stamps may go on one letter before another has to be bought (#3770). */
+export async function setPostageStampsPerLetterAction(collectionId: string, mostOnLetter: number): Promise<PostageStampActionState> {
+  const session = await getSession();
+  return answer(
+    () => setPostageStampWarning(session.user.id, collectionId, { mostOnLetter }),
+    "Failed to save the number of stamps."
+  );
 }
 
 /** A past letter filled in, or marked as not remembered with `lines` null (#3747). Takes nothing from stock. */

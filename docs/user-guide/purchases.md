@@ -584,9 +584,18 @@ and no purchase. A lower count takes the stamps without a purchase first, then t
 stays listed at 0, ready for the next time you buy it.
 
 **What to buy.** The list also says how many of each stamp you **used in 12 weeks**, how long those on hand **last**
-at that pace, and how many to **buy to last 8 weeks**. A stamp that lasts less than 4 weeks is marked **running low**,
-here and on the [Dashboard](dashboard.md#sales); choose another number of weeks above the list. The line under it
-says which letters this comes from: the sales you sent by a service that takes stamps, by what was due.
+at that pace, and how many to **buy to last 8 weeks**.
+
+You are told to buy a stamp only when your others cannot stand in for it. The app takes the letters it expects in the
+next 8 weeks, as many of each amount as you have been sending, and pays them one after another from what you have. Only
+a letter that cannot be paid exactly with **at most 5 stamps** needs one bought, and then as few as will do. So a 4.00
+that ran out is not on your shopping list while you have enough of 2.00 and 1.00. If you do not mind more stamps on an
+envelope, or want fewer, change **Stamps on a letter, at most** above the list. It decides only what to buy; what a
+sale's Franking card suggests stays the same.
+
+When such a letter is expected within 4 weeks, the stamp it needs is marked **running low**, here and on the
+[Dashboard](dashboard.md#sales); choose another number of weeks above the list. The line under the list says which
+letters all this comes from: the sales you sent by a service that takes stamps, by what was due.
 
 You need not have recorded the stamps of every letter. One with nothing recorded is **not known**, never taken for a
 letter without stamps. It counts like your other letters of the same amount, and where there are none, like the

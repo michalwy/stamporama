@@ -23,7 +23,7 @@ import { Icon } from "@/app/icons";
 import type { CarrierData } from "@/lib/carriers";
 import { normalizeDecimalInput } from "@/lib/decimal-input";
 import { fromCents, postageStampLabel, toCents } from "@/lib/franking-rules";
-import { lastsText, STAMP_BUY_WEEKS, STAMP_USE_WEEKS, STAMP_WARN_WEEKS } from "@/lib/postage-stamp-use";
+import { lastsText, MAX_STAMPS_PER_LETTER, STAMP_BUY_WEEKS, STAMP_USE_WEEKS, STAMP_WARN_WEEKS } from "@/lib/postage-stamp-use";
 import type { PostageStampAddition, PostageStampData, PostageStampWorth } from "@/lib/postage-stamps";
 import { intakeDocumentRef } from "@/lib/purchase-kind";
 import type { PastLetter, PostageStampUse } from "@/lib/sales/letters";
@@ -34,7 +34,8 @@ import { CARD, CELL, HEAD, NUM, TABLE } from "./supplies-shared";
 // The *Postage stamps* tab (#3746): what letters are franked with, how many of each are on hand, and what
 // they are worth together. A sale's *Franking* card suggests from these and takes them when they are stuck
 // on; here they are added, counted and named. How fast each goes, and which to buy, is read from the letters
-// sent (#3747), those with no stamps recorded estimated; *Past letters* fills them in. Those bought are a
+// sent (#3747), those with no stamps recorded estimated; *Past letters* fills them in. One is to be bought only
+// where the others cannot pay a letter with so many stamps as the collector allows on it (#3770). Those bought are a
 // purchase's postage line (#3753): here is what each kind on hand cost, and the batches it is made of.
 
 type Dialog =
@@ -82,7 +83,7 @@ export function PostageStampsTab({
   carriers: readonly CarrierData[];
   baseCurrency: string;
 }) {
-  const { stamps, warnWeeks } = use;
+  const { stamps, warnWeeks, mostOnLetter } = use;
   const cost = totalCost(stamps);
   const worth = fromCents(stamps.reduce((sum, s) => sum + s.onHand * toCents(s.value), 0));
   const router = useRouter();
@@ -123,7 +124,7 @@ export function PostageStampsTab({
         </span>
         {stamps.length > 0 && (
           <label style={{ ...NOTE, display: "inline-flex", alignItems: "center", gap: "0.375rem" }}>
-            Warn when a stamp lasts less than
+            Warn when a letter needs one within
             <select
               value={warnWeeks}
               disabled={isPending}
@@ -139,6 +140,29 @@ export function PostageStampsTab({
               {STAMP_WARN_WEEKS.map((weeks) => (
                 <option key={weeks} value={weeks}>
                   {weeks === 1 ? "1 week" : `${weeks} weeks`}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {stamps.length > 0 && (
+          <label style={{ ...NOTE, display: "inline-flex", alignItems: "center", gap: "0.375rem" }}>
+            Stamps on a letter, at most
+            <select
+              value={mostOnLetter}
+              disabled={isPending}
+              onChange={(e) => {
+                const most = Number(e.target.value);
+                run(async () => {
+                  const { setPostageStampsPerLetterAction } = await import("@/app/actions/postage-stamps");
+                  return setPostageStampsPerLetterAction(collectionId, most);
+                });
+              }}
+              style={{ ...INPUT_STYLE, width: "auto", padding: "0.25rem 0.5rem", cursor: "pointer" }}
+            >
+              {Array.from({ length: MAX_STAMPS_PER_LETTER }, (_, i) => i + 1).map((count) => (
+                <option key={count} value={count}>
+                  {count}
                 </option>
               ))}
             </select>
@@ -226,7 +250,15 @@ export function PostageStampsTab({
                     {stamp.runningLow && stamp.onHand > 0 && " · running low"}
                   </td>
                   <td style={{ ...CELL, ...NUM, fontWeight: stamp.toBuy > 0 ? 600 : undefined }}>
-                    {stamp.toBuy > 0 ? stamp.toBuy : <span style={{ color: "var(--color-text-muted)" }}>—</span>}
+                    {stamp.toBuy > 0 ? (
+                      stamp.toBuy
+                    ) : stamp.lastsWeeks !== null && stamp.lastsWeeks < STAMP_BUY_WEEKS ? (
+                      <Tooltip content="Your other stamps pay these letters" align="end">
+                        <span style={{ color: "var(--color-text-muted)" }}>—</span>
+                      </Tooltip>
+                    ) : (
+                      <span style={{ color: "var(--color-text-muted)" }}>—</span>
+                    )}
                   </td>
                   <td style={{ ...CELL, padding: "0.25rem 0.75rem" }}>
                     <RowActionsMenu

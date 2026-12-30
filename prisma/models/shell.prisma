@@ -22,8 +22,10 @@ model Collection {
   // warning; "block" prevents saving a stamp whose catalog identity (vendor +
   // effective area prefix + number) already exists in the collection.
   duplicateCatalogMode String @default("warn")
-  // A postage stamp that lasts fewer weeks than this is running low (#3746, #3747).
+  // A postage stamp that a letter needs sooner than in so many weeks is running low (#3746, #3747).
   postageStampWarnWeeks Int @default(4)
+  // How many postage stamps may go on one letter before another has to be bought (#3770).
+  postageStampsPerLetter Int @default(5)
   // Allocation counter for the per-collection copy numbering (#268). Handing out `Item.itemNo`
   // is an atomic bump of this column (`UPDATE ... SET next_item_no = next_item_no + n RETURNING`),
   // never `max(itemNo) + 1` — a deleted copy must not hand its number to the next one, and a bulk

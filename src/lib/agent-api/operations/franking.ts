@@ -11,7 +11,7 @@ import {
   toCents,
   type StampLetter,
 } from "../../franking-rules";
-import { STAMP_WARN_WEEKS } from "../../postage-stamp-use";
+import { MAX_STAMPS_PER_LETTER, STAMP_WARN_WEEKS } from "../../postage-stamp-use";
 import {
   addPostageStamps,
   PostageStampError,
@@ -30,7 +30,7 @@ import {
 import {
   getPostageStampUse,
   listPastLetters,
-  setPostageStampWarnWeeks,
+  setPostageStampWarning,
   type PostageStampWithUse,
 } from "../../sales/letters";
 import { getSaleDetail, SaleActionBlockedError, type SaleDetail } from "../../sales/sale-core";
@@ -48,7 +48,7 @@ import {
   type AgentPostageStamp,
 } from "../franking-reads";
 import { listResponse, parseListWindow, type ListResponse } from "../list";
-import { optionalBoolean, optionalString, requiredInteger, requiredString, stringList } from "../params";
+import { optionalBoolean, optionalInteger, optionalString, requiredInteger, requiredString, stringList } from "../params";
 import { parseMoney, resolveNamedRow, serviceRows } from "../shipping-reads";
 import type { Operation, OperationContext, ParameterSpec, ParsedParams } from "../types";
 
@@ -70,8 +70,13 @@ export async function refusing<T>(run: () => Promise<T>): Promise<T> {
 
 /** What the token's collection has, and how the answers state each. */
 async function load(context: OperationContext) {
-  const { stamps, baseCurrency } = await getPostageStampUse(context.ownerId, context.collectionId);
-  return { stamps, baseCurrency, answer: (stamp: PostageStampWithUse) => agentPostageStamp(stamp, baseCurrency) };
+  const { stamps, baseCurrency, warnWeeks, mostOnLetter } = await getPostageStampUse(context.ownerId, context.collectionId);
+  return {
+    stamps,
+    baseCurrency,
+    warning: { weeks: warnWeeks, mostStampsOnLetter: mostOnLetter },
+    answer: (stamp: PostageStampWithUse) => agentPostageStamp(stamp, baseCurrency),
+  };
 }
 
 async function agentStampById(context: OperationContext, stampId: string): Promise<AgentPostageStamp> {
@@ -115,17 +120,22 @@ export const CURRENCY_PARAMETER = {
 
 // ── What is on hand ──────────────────────────────────────────────────────────
 
+/** When a stamp counts as running low, as the collector set it (#3747, #3770). */
+export interface AgentPostageWarning {
+  readonly weeks: number;
+  readonly mostStampsOnLetter: number;
+}
+
 export async function listStamps(
   context: OperationContext,
   params: ParsedParams
-): Promise<ListResponse<AgentPostageStamp>> {
+): Promise<ListResponse<AgentPostageStamp> & { warning: AgentPostageWarning }> {
   const window = parseListWindow(params);
-  const { stamps, answer } = await load(context);
-  return listResponse(
-    stamps.slice(window.offset, window.offset + window.limit).map(answer),
-    stamps.length,
-    window
-  );
+  const { stamps, warning, answer } = await load(context);
+  return {
+    warning,
+    ...listResponse(stamps.slice(window.offset, window.offset + window.limit).map(answer), stamps.length, window),
+  };
 }
 
 export const listPostageStampsOperation: Operation = {
@@ -139,7 +149,7 @@ export const listPostageStampsOperation: Operation = {
   result: {
     kind: "list",
     description:
-      "The kinds, highest value first; one that ran out is listed with `onHand` 0. `stamp` is the name the other franking operations take. `usedIn12Weeks` is read from the letters sent; one with no stamps recorded is estimated from the others, so it is never counted as none. `lastsWeeks` is how long the stock lasts at that pace, null for a stamp not used; `runningLow` when that is less than the collector's warning, which `set_postage_stamp_warning` sets; `buyFor8Weeks` how many to buy. `worthOnHand` is what they pay, `costOnHand` what the collector paid for them, in `costCurrency`: a stamp bought on a purchase costs its price there with its share of the shipping, one without a purchase what it pays. `batches` says which purchase those left came from, oldest first, the order in which letters take them; what is on hand and in no batch is older still.",
+      "The kinds, highest value first; one that ran out is listed with `onHand` 0. `stamp` is the name the other franking operations take. `usedIn12Weeks` is read from the letters sent; one with no stamps recorded is estimated from the others, so it is never counted as none. `buyFor8Weeks` is how many to buy for the letters expected in the next 8 weeks: they are paid one after another from all the stamps on hand, and a stamp is bought only for a letter that cannot be paid exactly with at most `warning.mostStampsOnLetter` stamps, so one that ran out needs none while others pay its letters. `runningLow` when such a letter comes within `warning.weeks`; `set_postage_stamp_warning` sets both. `lastsWeeks` is how long the stock lasts at the pace of `usedIn12Weeks`, or until such a letter where that is sooner; null for a stamp neither used nor needed. `worthOnHand` is what they pay, `costOnHand` what the collector paid for them, in `costCurrency`: a stamp bought on a purchase costs its price there with its share of the shipping, one without a purchase what it pays. `batches` says which purchase those left came from, oldest first, the order in which letters take them; what is on hand and in no batch is older still.",
   },
   handler: async (context, params) => listStamps(context, params),
 };
@@ -321,10 +331,16 @@ export const updatePostageStampOperation: Operation = {
   handler: async (context, params) => editStamp(context, params),
 };
 
-export async function setWarning(context: OperationContext, params: ParsedParams): Promise<{ weeks: number }> {
-  const weeks = requiredInteger(params, "weeks");
-  await refusing(() => setPostageStampWarnWeeks(context.ownerId, context.collectionId, weeks));
-  return { weeks };
+export async function setWarning(context: OperationContext, params: ParsedParams): Promise<AgentPostageWarning> {
+  const weeks = optionalInteger(params, "weeks") ?? undefined;
+  const mostOnLetter = optionalInteger(params, "most_stamps_on_letter") ?? undefined;
+  if (weeks === undefined && mostOnLetter === undefined) {
+    throw invalidRequest('Send "weeks", "most_stamps_on_letter", or both.');
+  }
+  const saved = await refusing(() =>
+    setPostageStampWarning(context.ownerId, context.collectionId, { weeks, mostOnLetter })
+  );
+  return { weeks: saved.weeks, mostStampsOnLetter: saved.mostOnLetter };
 }
 
 export const setPostageStampWarningOperation: Operation = {
@@ -332,18 +348,25 @@ export const setPostageStampWarningOperation: Operation = {
   method: "PATCH",
   path: "/postage-stamp-warning",
   description:
-    "Set when a postage stamp counts as running low: when what is on hand lasts fewer weeks than this. It is 4 unless the collector changed it.",
+    "Set when a postage stamp counts as running low and is to be bought: how soon a letter needs it (4 weeks unless the collector changed it), and how many stamps may go on one letter before another has to be bought (5 unless changed). Only what is sent changes. The second does not limit what `suggest_franking` answers. `list_postage_stamps` states both under `warning`.",
   writes: true,
   parameters: [
     {
       name: "weeks",
       in: "body",
       type: "integer",
-      required: true,
+      required: false,
       description: `One of ${STAMP_WARN_WEEKS.join(", ")}.`,
     },
+    {
+      name: "most_stamps_on_letter",
+      in: "body",
+      type: "integer",
+      required: false,
+      description: `From 1 to ${MAX_STAMPS_PER_LETTER}.`,
+    },
   ],
-  result: { kind: "object", description: "`weeks`, as set." },
+  result: { kind: "object", description: "`weeks` and `mostStampsOnLetter`, as they now stand." },
   handler: async (context, params) => setWarning(context, params),
 };
 

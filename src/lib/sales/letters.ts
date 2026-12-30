@@ -2,13 +2,17 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { assertCollectionOwner } from "../collection-owner";
 import { collectionDb } from "../db-handles";
-import { isStampLetter, toCents } from "../franking-rules";
+import { frankingTotalCents, isStampLetter, toCents } from "../franking-rules";
 import {
+  isStampsPerLetter,
   letterSentOn,
+  MAX_STAMPS_PER_LETTER,
   STAMP_WARN_WEEKS,
   stampOutlook,
+  stampsToBuy,
   stampsUsed,
   stampUseSince,
+  type RecentLetters,
   type StampOutlook,
 } from "../postage-stamp-use";
 import { listPostageStamps, PostageStampError, type PostageStampData } from "../postage-stamps";
@@ -69,8 +73,10 @@ export interface PostageStampUse {
   stamps: PostageStampWithUse[];
   /** What `costOnHand` and the batches' costs are in. */
   baseCurrency: string;
-  /** A stamp that lasts fewer weeks than this is running low. */
+  /** A stamp that a letter needs sooner than in so many weeks is running low. */
   warnWeeks: number;
+  /** A letter the stamps on hand pay only with more stamps than this needs one bought (#3770). */
+  mostOnLetter: number;
   /** The letters of the last weeks by what was due, the most frequent first. */
   letters: { due: string; currency: string; count: number }[];
   /** How many of those have no stamps recorded, and are counted by the others. */
@@ -88,7 +94,7 @@ export async function getPostageStampUse(
   const since = stampUseSince(now);
   const [stamps, collection, franked, unknown] = await Promise.all([
     listPostageStamps(ownerId, collectionId),
-    db.collection.findUniqueOrThrow({ where: { id: collectionId }, select: { postageStampWarnWeeks: true, baseCurrency: true } }),
+    db.collection.findUniqueOrThrow({ where: { id: collectionId }, select: { postageStampWarnWeeks: true, postageStampsPerLetter: true, baseCurrency: true } }),
     db.saleFranking.findMany({
       where: { kind: { in: ["stock", "past"] }, sale: { collectionId } },
       select: {
@@ -96,8 +102,14 @@ export async function getPostageStampUse(
         due: true,
         currency: true,
         createdAt: true,
-        lines: { select: { stampId: true, quantity: true } },
-        sale: { select: SENT_SELECT },
+        lines: { select: { stampId: true, quantity: true, value: true } },
+        sale: {
+          select: {
+            ...SENT_SELECT,
+            sentAs: { select: { stampLetter: true } },
+            shippingOption: { select: { service: { select: { stampLetter: true } } } },
+          },
+        },
       },
     }),
     sentLetters(collectionId, {
@@ -131,8 +143,9 @@ export async function getPostageStampUse(
       : [];
   });
 
+  const kinds = stamps.map((s) => ({ ...s, kept: s.onHand > 0 || !onLetters.has(s.id) || fromStock.has(s.id) }));
   const used = stampsUsed({
-    stamps: stamps.map((s) => ({ ...s, kept: s.onHand > 0 || !onLetters.has(s.id) || fromStock.has(s.id) })),
+    stamps: kinds,
     franked: frankedLetters,
     unknown: unknownLetters,
     since,
@@ -146,11 +159,31 @@ export async function getPostageStampUse(
     amounts.set(key, { ...amount, count: amount.count + 1 });
   }
 
+  // The letters to come are those of these weeks again. One of a service that no longer takes stamps is not
+  // expected; one with nothing noted as due was as much as its stamps.
+  const recent = new Map<string, RecentLetters>();
+  const expect = (letter: Omit<RecentLetters, "count">) => {
+    const key = `${letter.dueCents} ${letter.currency} ${letter.to}`;
+    recent.set(key, { ...letter, count: (recent.get(key)?.count ?? 0) + 1 });
+  };
+  for (const letter of unknownLetters) if (letter.at >= since) expect(letter);
+  franked.forEach((f, i) => {
+    const { at, dueCents, currency } = frankedLetters[i];
+    const service = f.sale.sentAs ?? f.sale.shippingOption?.service;
+    const to = service && isStampLetter(service.stampLetter) ? service.stampLetter : null;
+    if (at < since || currency === null || (service && to === null)) return;
+    const stuckOn = f.lines.map((l) => ({ id: l.stampId, value: l.value.toString() }));
+    expect({ dueCents: dueCents ?? frankingTotalCents(f.lines, stuckOn), currency, to });
+  });
+
   const warnWeeks = collection.postageStampWarnWeeks;
+  const mostOnLetter = collection.postageStampsPerLetter;
+  const needs = stampsToBuy({ stamps: kinds, letters: [...recent.values()], mostOnLetter });
   return {
-    stamps: stamps.map((s) => ({ ...s, ...stampOutlook(s.onHand, used.get(s.id) ?? 0, warnWeeks) })),
+    stamps: stamps.map((s) => ({ ...s, ...stampOutlook(s.onHand, used.get(s.id) ?? 0, needs.get(s.id), warnWeeks) })),
     baseCurrency: collection.baseCurrency,
     warnWeeks,
+    mostOnLetter,
     letters: [...amounts.values()]
       .sort((a, b) => b.count - a.count || b.dueCents - a.dueCents)
       .map(({ dueCents, currency, count }) => ({ due: (dueCents / 100).toFixed(2), currency, count })),
@@ -158,16 +191,26 @@ export async function getPostageStampUse(
   };
 }
 
-/** From how few weeks on a stamp is running low. */
-export async function setPostageStampWarnWeeks(ownerId: string, collectionId: string, weeks: number): Promise<void> {
+/** When a stamp is running low: how soon a letter needs it, and how many stamps may go on one letter (#3770).
+ *  Only what is given changes. */
+export async function setPostageStampWarning(
+  ownerId: string,
+  collectionId: string,
+  { weeks, mostOnLetter }: { weeks?: number; mostOnLetter?: number }
+): Promise<{ weeks: number; mostOnLetter: number }> {
   await assertCollectionOwner(ownerId, collectionId);
-  if (!(STAMP_WARN_WEEKS as readonly number[]).includes(weeks)) {
+  if (weeks !== undefined && !(STAMP_WARN_WEEKS as readonly number[]).includes(weeks)) {
     throw new PostageStampError(`The warning can be set to ${STAMP_WARN_WEEKS.join(", ")} weeks.`);
   }
-  await collectionDb(collectionId).collection.update({
+  if (mostOnLetter !== undefined && !isStampsPerLetter(mostOnLetter)) {
+    throw new PostageStampError(`The stamps on a letter can be set from 1 to ${MAX_STAMPS_PER_LETTER}.`);
+  }
+  const saved = await collectionDb(collectionId).collection.update({
     where: { id: collectionId },
-    data: { postageStampWarnWeeks: weeks },
+    data: { postageStampWarnWeeks: weeks, postageStampsPerLetter: mostOnLetter },
+    select: { postageStampWarnWeeks: true, postageStampsPerLetter: true },
   });
+  return { weeks: saved.postageStampWarnWeeks, mostOnLetter: saved.postageStampsPerLetter };
 }
 
 /** A sent letter whose stamps are not recorded. */

@@ -61,10 +61,11 @@ export interface AgentPostageStamp {
   readonly batches: readonly AgentPostageBatch[];
   /** How many went in the last twelve weeks, letters with nothing recorded estimated. */
   readonly usedIn12Weeks: number;
-  /** How long those on hand last at that pace, one decimal; null for one that is not used. */
+  /** How long those on hand last at that pace, or until a letter needs one that is not there, one decimal;
+   *  null for one neither used nor needed. */
   readonly lastsWeeks: number | null;
   readonly runningLow: boolean;
-  /** How many to buy so that they last eight weeks. */
+  /** How many to buy for the letters of the next eight weeks that the other stamps cannot pay (#3770). */
   readonly buyFor8Weeks: number;
 }
 

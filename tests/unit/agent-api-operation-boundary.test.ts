@@ -1424,7 +1424,7 @@ const FRANKING_WRITES = new Map<string, string>([
   ["undoFrankingThroughApi", "src/lib/sales/franking.ts"],
   // Past letters and the warning (#3747).
   ["recordPastFrankingThroughApi", "src/lib/sales/franking.ts"],
-  ["setPostageStampWarnWeeks", "src/lib/sales/letters.ts"],
+  ["setPostageStampWarning", "src/lib/sales/letters.ts"],
 ]);
 
 const FRANKING_CLOSED = new Map<string, string>([

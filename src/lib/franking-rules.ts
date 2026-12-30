@@ -114,7 +114,8 @@ export function stampCount(lines: readonly FrankingPick[]): number {
   return lines.reduce((sum, l) => sum + l.quantity, 0);
 }
 
-function gcd(a: number, b: number): number {
+/** The largest amount both are a multiple of. */
+export function gcd(a: number, b: number): number {
   return b === 0 ? a : gcd(b, a % b);
 }
 
@@ -140,14 +141,42 @@ export function suggestFranking(dueCents: number, stamps: readonly FrankingStamp
   const due = Math.ceil(dueCents / unit);
   const limit = due + usable[0].cents / unit + Math.ceil((dueCents * FEWER_STAMPS_EXTRA) / unit);
 
-  // For each total: the fewest stamps, then the smallest share of the stocks. `used[i][t]` is how many of
-  // stamp `i` the best way to total `t` takes with the stamps up to `i`.
+  const ways = fewestStamps(usable, unit, limit);
+  const { count } = ways;
+  const choiceAt = (total: number): FrankingChoice => choiceOf(ways.linesAt(total), usable, dueCents);
+
+  let first = due;
+  while (first <= limit && count[first] === Infinity) first++;
+  const best = choiceAt(first);
+  let fewer: FrankingChoice | null = null;
+  const furthest = Math.min(limit, Math.floor((best.totalCents + dueCents * FEWER_STAMPS_EXTRA) / unit));
+  for (let total = first + 1; total <= furthest && !fewer; total++) {
+    if (count[total] < count[first]) fewer = choiceAt(total);
+  }
+  return { kind: "found", best, fewer };
+}
+
+/** The best way to each total up to `limit`, in `unit`s of cents. */
+export interface WaysToPay {
+  /** How many stamps the total takes; Infinity where they cannot pay it exactly. */
+  count: Float64Array;
+  linesAt: (total: number) => FrankingPick[];
+}
+
+/** For each total: the fewest stamps, then the smallest share of the stocks. `most` of each stamp is there,
+ *  and every value is a multiple of `unit`. */
+export function fewestStamps(
+  stamps: readonly { id: string; cents: number; most: number; onHand: number }[],
+  unit: number,
+  limit: number
+): WaysToPay {
+  // `used[i][t]` is how many of stamp `i` the best way to total `t` takes with the stamps up to `i`.
   let count = new Float64Array(limit + 1).fill(Infinity);
   let share = new Float64Array(limit + 1).fill(Infinity);
   count[0] = 0;
   share[0] = 0;
   const used: Uint8Array[] = [];
-  for (const stamp of usable) {
+  for (const stamp of stamps) {
     const step = stamp.cents / unit;
     const nextCount = count.slice();
     const nextShare = share.slice();
@@ -170,26 +199,17 @@ export function suggestFranking(dueCents: number, stamps: readonly FrankingStamp
     share = nextShare;
   }
 
-  const choiceAt = (total: number): FrankingChoice => {
+  const linesAt = (total: number): FrankingPick[] => {
     const lines: FrankingPick[] = [];
     let left = total;
-    for (let i = usable.length - 1; i >= 0; i--) {
+    for (let i = stamps.length - 1; i >= 0; i--) {
       const quantity = used[i][left];
-      if (quantity > 0) lines.push({ stampId: usable[i].id, quantity });
-      left -= quantity * (usable[i].cents / unit);
+      if (quantity > 0) lines.push({ stampId: stamps[i].id, quantity });
+      left -= quantity * (stamps[i].cents / unit);
     }
-    return choiceOf(lines.reverse(), usable, dueCents);
+    return lines.reverse();
   };
-
-  let first = due;
-  while (first <= limit && count[first] === Infinity) first++;
-  const best = choiceAt(first);
-  let fewer: FrankingChoice | null = null;
-  const furthest = Math.min(limit, Math.floor((best.totalCents + dueCents * FEWER_STAMPS_EXTRA) / unit));
-  for (let total = first + 1; total <= furthest && !fewer; total++) {
-    if (count[total] < count[first]) fewer = choiceAt(total);
-  }
-  return { kind: "found", best, fewer };
+  return { count, linesAt };
 }
 
 function choiceOf(

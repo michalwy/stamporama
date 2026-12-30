@@ -4,9 +4,12 @@ import {
   lastsText,
   letterSentOn,
   stampOutlook,
+  stampsToBuy,
   stampsUsed,
   stampUseSince,
   type FrankedLetter,
+  type KeptStamp,
+  type RecentLetters,
   type UnknownLetter,
 } from "../../src/lib/postage-stamp-use";
 
@@ -98,39 +101,109 @@ describe("how many stamps went", () => {
   });
 });
 
-describe("what the stock comes to", () => {
-  // The four stamps of the picture the owner agreed to: on hand, used in 12 weeks, lasts, to buy.
-  for (const [onHand, went, lasts, low, buy] of [
-    [14, 38, "4 weeks", false, 12],
-    [4, 14, "3 weeks", true, 6],
-    [22, 16, "16 weeks", false, 0],
-    [9, 9, "12 weeks", false, 0],
-  ] as const) {
-    it(`${onHand} on hand and ${went} used`, () => {
-      const outlook = stampOutlook(onHand, went, 4);
-      assert.deepEqual([outlook.went, lastsText(outlook), outlook.runningLow, outlook.toBuy], [went, lasts, low, buy]);
+describe("which stamps to buy", () => {
+  const letters = (dueCents: number, count: number, more: Partial<RecentLetters> = {}): RecentLetters => ({
+    dueCents,
+    count,
+    currency: "PLN",
+    to: "abroad",
+    ...more,
+  });
+  const held = (id: string, value: string, onHand: number, more: object = {}) => stamp(id, value, { onHand, ...more });
+  const buy = (stamps: object[], recent: RecentLetters[], mostOnLetter = 5) =>
+    Object.fromEntries(
+      [...stampsToBuy({ stamps: stamps as KeptStamp[], letters: recent, mostOnLetter })].map(([id, need]) => [
+        id,
+        [need.toBuy, need.fromWeek],
+      ])
+    );
+
+  it("buys no stamp that others stand in for", () => {
+    // Letters at 15.00 and 12.00 used the 4.00 that ran out: now 10 + 2 + 2 + 1, and 10 + 2.
+    const stock = [held("ten", "10.00", 10), held("four", "4.00", 0), held("two", "2.00", 16), held("one", "1.00", 22)];
+    assert.deepEqual(buy(stock, [letters(1500, 3), letters(1200, 1)]), {});
+    // At most three stamps on a letter: 15.00 is 10 + 4 + 1 again, twice in eight weeks.
+    assert.deepEqual(buy(stock, [letters(1500, 3), letters(1200, 1)], 3), { four: [2, 0] });
+    assert.deepEqual(buy(stock, [letters(1500, 3), letters(1200, 1)], 4), {});
+  });
+
+  it("pays the letters from one stock, one after another", () => {
+    // Six letters at 4.00 in twelve weeks are four in eight: two from the 2.00, one from the 1.00, and the
+    // fourth, in the sixth week, needs one bought.
+    const stock = [held("four", "4.00", 0), held("two", "2.00", 4), held("one", "1.00", 4)];
+    assert.deepEqual(buy(stock, [letters(400, 6)]), { four: [1, 6] });
+    // Two amounts share it: the letters at 2.00 take what the others would have had.
+    assert.deepEqual(buy(stock, [letters(400, 3), letters(200, 3)]), {});
+    assert.deepEqual(buy(stock.slice(0, 2), [letters(400, 3), letters(200, 3)]), { four: [1, 4] });
+  });
+
+  it("rounds up to whole letters, the first of them now", () => {
+    assert.deepEqual(buy([held("five", "5.00", 0)], [letters(500, 1)]), { five: [1, 0] });
+    assert.deepEqual(buy([held("five", "5.00", 1)], [letters(500, 1)]), {});
+    assert.deepEqual(buy([held("five", "5.00", 3)], [letters(500, 12)]), { five: [5, 3] });
+  });
+
+  it("buys the fewest, beside the stamps that are there", () => {
+    // 9.00 with no odd value on hand: one 5.00 beside two 2.00, not a 5.00 and a 4.00.
+    const stock = [held("five", "5.00", 0), held("four", "4.00", 0), held("two", "2.00", 20)];
+    assert.deepEqual(buy(stock, [letters(900, 1)]), { five: [1, 0] });
+    // Of one 5.00 or one 3.00 bought for 9.00, the one that makes fewer stamps.
+    assert.deepEqual(buy([held("five", "5.00", 0), held("three", "3.00", 0), held("two", "2.00", 20)], [letters(900, 1)]), {
+      five: [1, 0],
     });
-  }
-
-  it("is low at none left, and never for a stamp that is not used", () => {
-    assert.deepEqual(stampOutlook(0, 6, 4), { went: 6, lastsWeeks: 0, runningLow: true, toBuy: 4 });
-    assert.equal(lastsText(stampOutlook(0, 6, 4)), "none left");
-    assert.deepEqual(stampOutlook(0, 0, 4), { went: 0, lastsWeeks: null, runningLow: false, toBuy: 0 });
-    assert.equal(lastsText(stampOutlook(3, 0, 4)), "not used");
+    // Two of one kind, where one does not do.
+    assert.deepEqual(buy([held("five", "5.00", 1)], [letters(1500, 1)]), { five: [2, 0] });
   });
 
-  it("follows the warning, which is not reached at exactly so many weeks", () => {
-    assert.equal(stampOutlook(4, 12, 4).runningLow, false);
-    assert.equal(stampOutlook(4, 12, 6).runningLow, true);
-    // Thirds added up: still four weeks, and nothing more to buy than a whole number says.
-    const thirds = Array.from({ length: 36 }, () => 1 / 3).reduce((a, b) => a + b, 0);
-    assert.deepEqual([stampOutlook(4, thirds, 4).runningLow, stampOutlook(4, thirds, 4).toBuy], [false, 4]);
+  it("asks of an amount only what the kinds kept can do", () => {
+    // 13.00 is overpaid by 2.00 with fives alone: three of them pay it, and no more are asked for.
+    assert.deepEqual(buy([held("five", "5.00", 6)], [letters(1300, 3)]), {});
+    assert.deepEqual(buy([held("five", "5.00", 5)], [letters(1300, 3)]), { five: [1, 4] });
+    // 10.00 in ones is ten stamps whatever the setting says.
+    assert.deepEqual(buy([held("one", "1.00", 20)], [letters(1000, 3)]), {});
+    // A worse overpayment than a kind that ran out would give is not paid.
+    assert.deepEqual(buy([held("five", "5.00", 9), held("three", "3.00", 0)], [letters(1300, 1)]), { three: [1, 0] });
+    assert.deepEqual(buy([held("five", "5.00", 9)], [letters(500, 3, { currency: "EUR" })]), {});
   });
 
-  it("says short and long times in words", () => {
-    assert.equal(lastsText({ lastsWeeks: 0.5 }), "less than a week");
-    assert.equal(lastsText({ lastsWeeks: 1.2 }), "1 week");
-    assert.equal(lastsText({ lastsWeeks: 80 }), "over a year");
+  it("neither counts on nor buys a stamp that may not go there, or an old value", () => {
+    const mark = held("A", "5.00", 9, { mark: "A" });
+    assert.deepEqual(buy([mark, held("five", "5.00", 0)], [letters(500, 1)]), { five: [1, 0] });
+    assert.deepEqual(buy([mark, held("five", "5.00", 0)], [letters(500, 1, { to: "domestic" })]), {});
+    assert.deepEqual(buy([held("old", "13.00", 0, { kept: false }), held("five", "5.00", 0)], [letters(1300, 1)]), {
+      five: [3, 0],
+    });
+  });
+});
+
+describe("what the stock comes to", () => {
+  it("lasts at the pace it goes, or until a letter needs one", () => {
+    assert.deepEqual(stampOutlook(22, 16, undefined, 4), { went: 16, lastsWeeks: 16.5, runningLow: false, toBuy: 0 });
+    assert.deepEqual(stampOutlook(4, 12, { toBuy: 6, fromWeek: 3 }, 4), {
+      went: 12,
+      lastsWeeks: 3,
+      runningLow: true,
+      toBuy: 6,
+    });
+    // Not used so far, and a letter is coming that needs it.
+    assert.deepEqual(stampOutlook(1, 0, { toBuy: 2, fromWeek: 5 }, 4), { went: 0, lastsWeeks: 5, runningLow: false, toBuy: 2 });
+    assert.deepEqual(stampOutlook(0, 0, undefined, 4), { went: 0, lastsWeeks: null, runningLow: false, toBuy: 0 });
+  });
+
+  it("is not low for running out, only for a letter that needs it within the warning", () => {
+    assert.deepEqual(stampOutlook(0, 3, undefined, 4), { went: 3, lastsWeeks: 0, runningLow: false, toBuy: 0 });
+    assert.equal(stampOutlook(4, 12, { toBuy: 1, fromWeek: 4 }, 4).runningLow, false);
+    assert.equal(stampOutlook(4, 12, { toBuy: 1, fromWeek: 4 }, 6).runningLow, true);
+  });
+
+  it("says how long in words", () => {
+    assert.equal(lastsText({ onHand: 0, lastsWeeks: 0 }), "none left");
+    assert.equal(lastsText({ onHand: 3, lastsWeeks: null }), "not used");
+    // Some are there, and the next letter needs more.
+    assert.equal(lastsText({ onHand: 2, lastsWeeks: 0 }), "less than a week");
+    assert.equal(lastsText({ onHand: 2, lastsWeeks: 1.2 }), "1 week");
+    assert.equal(lastsText({ onHand: 2, lastsWeeks: 4 }), "4 weeks");
+    assert.equal(lastsText({ onHand: 2, lastsWeeks: 80 }), "over a year");
   });
 });
 

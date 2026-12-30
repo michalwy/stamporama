@@ -589,7 +589,8 @@ On **franking letters**, it works with your [postage stamps](purchases.md#postag
 - **list past letters** with no stamps recorded, and **fill them in**, many in one call: tell it that all your letters
   at 15.00 had three fives, or that you do not remember. Your stock stays as it is, and so does the postage of the
   sales unless you ask for that;
-- set **when a stamp counts as running low**, and **which of your carrier services take stamps**, as in Settings →
+- set **when a stamp counts as running low** and **how many stamps may go on one letter** before another has to be
+  bought, and **which of your carrier services take stamps**, as in Settings →
   Carriers.
 
 It cannot delete a stamp; it can set its count to 0. A sale it reads says which stamps are on its letter,
