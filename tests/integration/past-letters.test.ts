@@ -189,9 +189,10 @@ describe("past letters (#3747)", () => {
 
   it("expects no more letters of a service that takes stamps no longer", async () => {
     await recordPastFranking(userId, collectionId, [await sent(5)], { lines: fives(3) });
-    await prisma.postageStamp.updateMany({ where: { collectionId }, data: { onHand: 0 } });
+    await prisma.postageStamp.updateMany({ where: { collectionId }, data: { onHand: 1 } });
     const five = async () => (await getPostageStampUse(userId, collectionId)).stamps.find((s) => s.value === "5.00");
-    assert.deepEqual([(await five())?.went, (await five())?.toBuy], [3, 3]);
+    // One five on hand, two short.
+    assert.deepEqual([(await five())?.went, (await five())?.toBuy], [3, 2]);
     await prisma.carrierService.update({ where: { id: abroadId }, data: { stampLetter: null } });
     assert.deepEqual([(await five())?.went, (await five())?.toBuy], [3, 0]);
     await prisma.carrierService.update({ where: { id: abroadId }, data: { stampLetter: "abroad" } });
@@ -206,15 +207,15 @@ describe("past letters (#3747)", () => {
     // the 3.00 stand in for, five on a letter.
     await prisma.postageStamp.update({ where: { id: stamps.five }, data: { onHand: 5 } });
     assert.equal((await group())?.count, 0);
-    // With four on a letter at most they do not, and the second letter needs a five.
+    // With four on a letter at most they do not, and the second letter needs one more five, the third three.
     await setPostageStampWarning(userId, collectionId, { mostOnLetter: 4 });
     const low = await group();
-    assert.deepEqual(low?.items.map((i) => [i.label, i.detail]), [["5.00 PLN", "5 left, for 3 weeks · buy 3"]]);
+    assert.deepEqual(low?.items.map((i) => [i.label, i.detail]), [["5.00 PLN", "5 left, for 3 weeks · buy 4"]]);
     assert.equal((await use())["5.00"].low, true);
     // It is not low where only a later letter needs it.
     await setPostageStampWarning(userId, collectionId, { weeks: 3 });
     assert.equal((await group())?.count, 0);
-    assert.equal((await getPostageStampUse(userId, collectionId)).stamps.find((s) => s.value === "5.00")?.toBuy, 3);
+    assert.equal((await getPostageStampUse(userId, collectionId)).stamps.find((s) => s.value === "5.00")?.toBuy, 4);
     await assert.rejects(setPostageStampWarning(userId, collectionId, { weeks: 5 }), /weeks/);
     await assert.rejects(setPostageStampWarning(userId, collectionId, { mostOnLetter: 0 }), /stamps on a letter/);
     await assert.rejects(setPostageStampWarning(otherUserId, collectionId, { mostOnLetter: 3 }));
