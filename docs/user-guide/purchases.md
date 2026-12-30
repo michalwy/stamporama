@@ -460,17 +460,20 @@ the supplies are counted on the card and on the Packing supplies screen.
 ### Postage stamps on a purchase
 
 Stamps you frank letters with are bought on a purchase too, often for less than they pay. **⋮ → Add postage
-stamps** takes several kinds at once: for each the **stamp**, **how many** and the **price** you paid for all of them.
+stamps** takes several kinds at once, each in one line: the **stamp**, **how many** and the **price** you paid for all of
+them. The price is filled in as how many × what one pays; type another if you paid something else, and it stays. Clear
+the field to have it worked out again. For a stamp in another currency than the purchase you type the price yourself.
+**Enter** in any field saves them.
 **Another printed value…** and **Another without a printed value…** add one you did not have yet. The **Postage
-stamps** card under the values bar is shown only while the order has such a line, and each line's **⋮** edits or
-deletes it. These are postage, not stamps of your collection: those are lots.
+stamps** card under the values bar is shown only while the order has such a line. It says how many you bought, how many
+are left or on letters, and what they cost, and each line's **⋮** edits or deletes it. These are postage, not stamps of your collection: those are lots.
 
 The stamps go straight to the ones you have on hand ([Postage stamps](#postage-stamps)). Like a packing supply, a line
 takes its share of the order's **shipping** by price, and shows what **one stamp cost** with it. A sale is then
 charged what its stamps cost you, not what is printed on them ([Franking the letter](sales.md#franking-the-letter)).
 Correct the price or the shipping later, and those sales follow.
 
-- **These are already counted.** If you entered the stamps with **+ Add stamps** before you got to the purchase, tick
+- **Already counted.** If you entered the stamps with **+ Add stamps** before you got to the purchase, tick
   this, or they are counted twice. The line then gives its price to stamps you already have, up to as many as you have
   without a purchase, and only the rest is added.
 - **Stamps on letters stay there.** A line cannot be lowered below what letters have used from it, and neither the

@@ -579,7 +579,7 @@ On **franking letters**, it works with your [postage stamps](purchases.md#postag
 - **read which stamps you have**, how many, how fast they go and which are running low, and **suggest what to stick on** the letter of a sale, or for any
   amount you name. A **read only** token can do this much;
 - **add stamps on a purchase**, with what you paid for them, as
-  [Add postage stamps](purchases.md#postage-stamps-on-a-purchase) does, *These are already counted* included, and
+  [Add postage stamps](purchases.md#postage-stamps-on-a-purchase) does, *Already counted* included, and
   **change or remove** such a line, down to what your letters have used;
 - **add stamps without a purchase**, several values in one call, **correct a count**, and change what a stamp without a
   printed value is worth or whether it may go abroad;

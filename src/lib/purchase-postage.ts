@@ -5,7 +5,16 @@ import { collectionDb } from "./db-handles";
 import { roundAmount } from "./decimal-input";
 import { NotFoundError } from "./platform/not-found";
 import { lockPostageStampsTx, saveBatchesTx } from "./postage-batches";
-import { countOf, lockPostageKindsTx, postageKindTx, PostageStampError, type PostageStampKind } from "./postage-stamps";
+import { faceValueOf, postageStampLabel } from "./franking-rules";
+import {
+  countOf,
+  lockPostageKindsTx,
+  POSTAGE_STAMP_SELECT,
+  postageKindTx,
+  PostageStampError,
+  postageStampOf,
+  type PostageStampKind,
+} from "./postage-stamps";
 import { lowerStock, withoutPurchase } from "./postage-stock";
 
 // Postage stamps bought on a purchase (#3753, ADR-0105): the fourth kind of purchase line. Each is a batch in
@@ -23,10 +32,14 @@ export type PurchasePostageLineInput = PostageKindChoice & {
   quantity: number;
   /** For all of them, in the purchase's currency; the opening value on an opening balance. */
   price: number;
-  /** *These are already counted*: the line takes over those on hand without a purchase, up to its own
+  /** *Already counted*: the line takes over those on hand without a purchase, up to its own
    *  number, and only the rest raises the count. */
   alreadyCounted?: boolean;
 };
+
+/** A line to add whose price may be left out: it is then what the stamps pay (`faceValueOf`, #3764). */
+export type PurchasePostageLineAddition = Omit<PurchasePostageLineInput, "price"> &
+  PostageKindChoice & { price: number | null };
 
 function lineData({ quantity, price }: { quantity: number; price: number }) {
   if (!Number.isFinite(price) || price < 0) throw new PostageStampError("What was paid must be 0 or more.");
@@ -38,13 +51,31 @@ function stamps(count: number): string {
 }
 
 /** The purchase, held, and proved to be the caller's. */
-async function holdPurchase(tx: DbTransaction, ownerId: string, collectionId: string, purchaseId: string): Promise<void> {
+async function holdPurchase(
+  tx: DbTransaction,
+  ownerId: string,
+  collectionId: string,
+  purchaseId: string
+): Promise<{ currency: string }> {
   await tx.$queryRaw`SELECT "id" FROM "purchase" WHERE "id" = ${purchaseId} AND "collectionId" = ${collectionId} FOR UPDATE`;
   const purchase = await tx.purchase.findUnique({
     where: { id: purchaseId, collectionId },
-    select: { collection: { select: { ownerId: true } } },
+    select: { currency: true, collection: { select: { ownerId: true } } },
   });
   if (purchase?.collection.ownerId !== ownerId) throw new NotFoundError("Purchase not found or access denied.");
+  return { currency: purchase.currency };
+}
+
+/** The price of a line that names none. */
+async function faceValueTx(tx: DbTransaction, stampId: string, quantity: number, currency: string): Promise<number> {
+  const stamp = postageStampOf(await tx.postageStamp.findUniqueOrThrow({ where: { id: stampId }, select: POSTAGE_STAMP_SELECT }));
+  const price = faceValueOf(stamp, countOf(quantity, 1), currency);
+  if (price === null) {
+    throw new PostageStampError(
+      `Say what was paid: ${postageStampLabel(stamp)} is worth an amount in ${stamp.currency}, and the purchase is in ${currency}.`
+    );
+  }
+  return Number(price);
 }
 
 async function kindIdTx(tx: DbTransaction, collectionId: string, kind: PostageKindChoice): Promise<string> {
@@ -59,19 +90,20 @@ export async function addPurchasePostageLines(
   ownerId: string,
   collectionId: string,
   purchaseId: string,
-  lines: readonly PurchasePostageLineInput[]
+  lines: readonly PurchasePostageLineAddition[]
 ): Promise<string[]> {
   if (lines.length === 0) throw new PostageStampError("Enter at least one stamp.");
   return collectionDb(collectionId).$transaction(async (tx) => {
     await lockPostageKindsTx(tx, collectionId);
-    await holdPurchase(tx, ownerId, collectionId, purchaseId);
+    const { currency } = await holdPurchase(tx, ownerId, collectionId, purchaseId);
     const kinds: string[] = [];
     for (const line of lines) kinds.push(await kindIdTx(tx, collectionId, line));
     await lockPostageStampsTx(tx, kinds);
     const ids: string[] = [];
     for (const [i, line] of lines.entries()) {
       const stampId = kinds[i];
-      const data = lineData(line);
+      const price = line.price ?? (await faceValueTx(tx, stampId, line.quantity, currency));
+      const data = lineData({ quantity: line.quantity, price });
       // Read again for each: one window can name a kind twice, at two prices.
       const { stock } = (await lockPostageStampsTx(tx, [stampId])).get(stampId)!;
       const over = line.alreadyCounted ? Math.min(data.quantity, withoutPurchase(stock)) : 0;

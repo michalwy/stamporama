@@ -22,8 +22,10 @@ export function PostageStampTile({
 }) {
   const hue = hueOf(postageStampLabel(stamp));
   const text = stamp.mark ?? stamp.value;
-  // A long mark is cut, never wrapped: its whole text is beside the tile in a list, and in the hint here.
-  const size = text.length > 5 ? 0.625 : small ? 0.6875 : 0.9375;
+  const printed = stamp.mark === null;
+  // A long mark is cut, never wrapped: its whole text is beside the tile in a list, and in the hint here. A
+  // printed value is never cut (#3764): a longer one is a little smaller, and then widens the tile.
+  const size = text.length > 5 ? 0.625 : small ? (printed && text.length > 4 ? 0.625 : 0.6875) : 0.9375;
   return (
     <span
       aria-label={postageStampLabel(stamp)}
@@ -34,9 +36,9 @@ export function PostageStampTile({
         alignItems: "center",
         justifyContent: "center",
         flexShrink: 0,
-        width: small ? "2.25rem" : "3rem",
+        [printed ? "minWidth" : "width"]: small ? "2.25rem" : "3rem",
         height: small ? "2.5rem" : "3.5rem",
-        padding: "0 0.125rem",
+        padding: printed ? "0 0.1875rem" : "0 0.125rem",
         // The perforation.
         outline: `2px dotted var(--color-tag-${hue}-border)`,
         outlineOffset: "-1px",
@@ -50,15 +52,13 @@ export function PostageStampTile({
         style={{
           fontSize: `${size}rem`,
           fontWeight: 700,
-          maxWidth: "100%",
-          overflow: "hidden",
-          textOverflow: "ellipsis",
+          ...(printed ? {} : { maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis" }),
           whiteSpace: "nowrap",
         }}
       >
         {text}
       </span>
-      {stamp.mark === null && <span style={{ fontSize: "0.5625rem" }}>{stamp.currency}</span>}
+      {printed && <span style={{ fontSize: "0.5625rem" }}>{stamp.currency}</span>}
     </span>
   );
 }
