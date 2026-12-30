@@ -3,23 +3,22 @@
 import { useState } from "react";
 import {
   ConfirmDialog,
-  DIALOG_MAX_WIDTH,
   DialogActions,
-  DialogSecondaryButton,
+  DialogBody,
   DialogShell,
+  LabelWithError,
 } from "@/app/dialog-shell";
 import { CHIP, INPUT_STYLE } from "@/app/c/[collectionSlug]/shared/intake-condition-dialog";
 import { NumericInput } from "@/app/c/[collectionSlug]/shared/numeric-input";
 import { InfoHint } from "@/app/c/[collectionSlug]/shared/info-hint";
-import { MarkFieldsInLine, wholeNumber, worthOf, type MarkForm } from "@/app/c/[collectionSlug]/shared/postage-stamp-fields";
+import { MarkFields, wholeNumber, worthOf, type MarkForm } from "@/app/c/[collectionSlug]/shared/postage-stamp-fields";
 import { PostageStampTile } from "@/app/c/[collectionSlug]/shared/postage-stamp-tile";
 import { RowActionsMenu } from "@/app/c/[collectionSlug]/shared/row-actions-menu";
 import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
-import { Icon } from "@/app/icons";
 import type { CarrierData } from "@/lib/carriers";
 import { normalizeDecimalInput } from "@/lib/decimal-input";
-import { faceValueOf, fromCents, postageStampLabel, toCents } from "@/lib/franking-rules";
+import { faceValueOf, postageStampLabel, toCents } from "@/lib/franking-rules";
 import type { PostageStampData } from "@/lib/postage-stamps";
 import type { PostageKindChoice, PurchasePostageLineInput } from "@/lib/purchase-postage";
 import type { PurchasePostageLineData } from "@/lib/purchases";
@@ -213,13 +212,13 @@ export function PurchasePostageCard({
       )}
 
       {adding && (
-        <PostageLinesDialog
+        <PostageLineDialog
           {...shared}
-          onSubmit={(inputs) =>
+          onSubmit={(input) =>
             run(
               async () => {
                 const { addPurchasePostageLinesAction } = await import("@/app/actions/postage-stamps");
-                return addPurchasePostageLinesAction(collectionId, purchaseId, inputs);
+                return addPurchasePostageLinesAction(collectionId, purchaseId, [input]);
               },
               () => onAddingChange(false)
             )
@@ -227,10 +226,10 @@ export function PurchasePostageCard({
         />
       )}
       {dialog.kind === "edit" && (
-        <PostageLinesDialog
+        <PostageLineDialog
           {...shared}
           line={dialog.line}
-          onSubmit={([input]) =>
+          onSubmit={(input) =>
             run(
               async () => {
                 const { updatePurchasePostageLineAction } = await import("@/app/actions/postage-stamps");
@@ -268,12 +267,11 @@ export function PurchasePostageCard({
 
 // ── The dialog ───────────────────────────────────────────────────────────────
 
-/** A row's kind: a stamp's id, or a new one with or without a printed value. */
+/** The form's kind: a stamp's id, or a new one with or without a printed value. */
 const NEW_VALUE = "new-value";
 const NEW_MARK = "new-mark";
 
-interface Row {
-  key: number;
+interface LineForm {
   kind: string;
   value: string;
   valueCurrency: string;
@@ -286,29 +284,29 @@ interface Row {
   alreadyCounted: boolean;
 }
 
-/** The kind a row names, as far as it is there already. */
-function knownStamp(row: Row, stamps: readonly PostageStampData[]): PostageStampData | undefined {
-  if (row.kind === NEW_VALUE) {
-    const cents = toCents(normalizeDecimalInput(row.value).trim());
-    return stamps.find((s) => s.mark === null && s.currency === row.valueCurrency && toCents(s.value) === cents);
+/** The kind the form names, as far as it is there already. */
+function knownStamp(form: LineForm, stamps: readonly PostageStampData[]): PostageStampData | undefined {
+  if (form.kind === NEW_VALUE) {
+    const cents = toCents(normalizeDecimalInput(form.value).trim());
+    return stamps.find((s) => s.mark === null && s.currency === form.valueCurrency && toCents(s.value) === cents);
   }
-  if (row.kind === NEW_MARK) {
-    const mark = row.mark.mark.trim().toLowerCase();
+  if (form.kind === NEW_MARK) {
+    const mark = form.mark.mark.trim().toLowerCase();
     return stamps.find((s) => s.mark?.toLowerCase() === mark);
   }
-  return stamps.find((s) => s.id === row.kind);
+  return stamps.find((s) => s.id === form.kind);
 }
 
-function kindOf(row: Row): PostageKindChoice | null {
-  if (row.kind === NEW_VALUE) {
-    const value = normalizeDecimalInput(row.value).trim();
-    return toCents(value) > 0 && row.valueCurrency.length === 3 ? { mark: null, value, currency: row.valueCurrency } : null;
+function kindOf(form: LineForm): PostageKindChoice | null {
+  if (form.kind === NEW_VALUE) {
+    const value = normalizeDecimalInput(form.value).trim();
+    return toCents(value) > 0 && form.valueCurrency.length === 3 ? { mark: null, value, currency: form.valueCurrency } : null;
   }
-  if (row.kind === NEW_MARK) {
-    const worth = worthOf(row.mark);
-    return row.mark.mark.trim() && worth ? { mark: row.mark.mark, worth, abroad: row.mark.abroad } : null;
+  if (form.kind === NEW_MARK) {
+    const worth = worthOf(form.mark);
+    return form.mark.mark.trim() && worth ? { mark: form.mark.mark, worth, abroad: form.mark.abroad } : null;
   }
-  return row.kind ? { stampId: row.kind } : null;
+  return form.kind ? { stampId: form.kind } : null;
 }
 
 interface PriceTerms {
@@ -318,46 +316,43 @@ interface PriceTerms {
   currency: string;
 }
 
-/** What one stamp of the row pays; null while that is not known. */
-function oneOf(row: Row, { stamps, carriers }: PriceTerms): { value: string; currency: string } | null {
-  if (row.kind === NEW_VALUE) return { value: normalizeDecimalInput(row.value).trim(), currency: row.valueCurrency };
-  if (row.kind === NEW_MARK) {
-    const worth = worthOf(row.mark);
+/** What one of them pays; null while that is not known. */
+function oneOf(form: LineForm, { stamps, carriers }: PriceTerms): { value: string; currency: string } | null {
+  if (form.kind === NEW_VALUE) return { value: normalizeDecimalInput(form.value).trim(), currency: form.valueCurrency };
+  if (form.kind === NEW_MARK) {
+    const worth = worthOf(form.mark);
     if (!worth || !("serviceId" in worth)) return worth;
     const service = carriers.flatMap((c) => c.services).find((s) => s.id === worth.serviceId);
     return service ? { value: service.cost, currency: service.currency } : null;
   }
-  return stamps.find((s) => s.id === row.kind) ?? null;
+  return stamps.find((s) => s.id === form.kind) ?? null;
 }
 
 /** The price until one is typed: how many × what one pays. "" where that says nothing. */
-function workedOutPrice(row: Row, terms: PriceTerms): string {
-  const one = oneOf(row, terms);
-  return (one && faceValueOf(one, wholeNumber(row.quantity) ?? 0, terms.currency)) ?? "";
+function workedOutPrice(form: LineForm, terms: PriceTerms): string {
+  const one = oneOf(form, terms);
+  return (one && faceValueOf(one, wholeNumber(form.quantity) ?? 0, terms.currency)) ?? "";
 }
 
-/** The rows as lines to write; null while one is not complete. An empty row is passed over. */
-function linesOf(rows: readonly Row[], terms: PriceTerms): PurchasePostageLineInput[] | null {
-  const lines: PurchasePostageLineInput[] = [];
-  for (const row of rows) {
-    if (rows.length > 1 && !row.quantity.trim() && !row.price.trim()) continue;
-    const kind = kindOf(row);
-    const quantity = wholeNumber(row.quantity);
-    const price = normalizeDecimalInput(row.price).trim() || workedOutPrice(row, terms);
-    if (!kind || !quantity || !/^\d+(\.\d+)?$/.test(price)) return null;
-    const over = knownStamp(row, terms.stamps)?.withoutPurchase ?? 0;
-    lines.push({ ...kind, quantity, price: Number(price), alreadyCounted: row.alreadyCounted && over > 0 });
-  }
-  return lines.length > 0 ? lines : null;
+/** The line to write; null while the form is not complete. */
+function lineOf(form: LineForm, terms: PriceTerms): PurchasePostageLineInput | null {
+  const kind = kindOf(form);
+  const quantity = wholeNumber(form.quantity);
+  const price = normalizeDecimalInput(form.price).trim() || workedOutPrice(form, terms);
+  if (!kind || !quantity || !/^\d+(\.\d+)?$/.test(price)) return null;
+  const over = knownStamp(form, terms.stamps)?.withoutPurchase ?? 0;
+  return { ...kind, quantity, price: Number(price), alreadyCounted: form.alreadyCounted && over > 0 };
 }
+
+const PAIR: React.CSSProperties = { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" };
 
 /** The list is showing its options, where Enter picks one. */
 function isListOpen(select: HTMLSelectElement): boolean {
   return CSS.supports("selector(:open)") && select.matches(":open");
 }
 
-/** Several kinds at once, or the one line that is edited. */
-function PostageLinesDialog({
+/** One kind of stamp: several are added one after another (the owner, 2026-12-30, #3766). */
+function PostageLineDialog({
   line,
   stamps,
   carriers,
@@ -378,44 +373,36 @@ function PostageLinesDialog({
   isPending: boolean;
   error: string | undefined;
   onClose: () => void;
-  onSubmit: (lines: PurchasePostageLineInput[]) => void;
+  onSubmit: (line: PurchasePostageLineInput) => void;
 }) {
-  const stampCurrency = stamps[0]?.currency ?? baseCurrency;
-  const emptyRow = (key: number): Row => ({
-    key,
-    kind: stamps[0]?.id ?? NEW_VALUE,
-    value: "",
-    valueCurrency: stampCurrency,
-    mark: { mark: "", serviceId: "", value: "", currency: stampCurrency, abroad: false },
-    quantity: "",
-    price: "",
-    priceEmptied: false,
-    alreadyCounted: false,
+  const [form, setForm] = useState<LineForm>(() => {
+    const stampCurrency = stamps[0]?.currency ?? baseCurrency;
+    return {
+      kind: line ? (line.stamp?.id ?? "") : (stamps[0]?.id ?? NEW_VALUE),
+      value: "",
+      valueCurrency: stampCurrency,
+      mark: { mark: "", serviceId: "", value: "", currency: stampCurrency, abroad: false },
+      quantity: line ? String(line.quantity) : "",
+      price: line?.price ?? "",
+      priceEmptied: false,
+      alreadyCounted: false,
+    };
   });
-  const [rows, setRows] = useState<Row[]>(() => [
-    line
-      ? { ...emptyRow(0), kind: line.stamp?.id ?? "", quantity: String(line.quantity), price: line.price }
-      : emptyRow(0),
-  ]);
-  const setRow = (key: number, patch: Partial<Row>) =>
-    setRows(rows.map((row) => (row.key === key ? { ...row, ...patch } : row)));
+  const set = (patch: Partial<LineForm>) => setForm({ ...form, ...patch });
 
   const terms: PriceTerms = { stamps, carriers, currency };
-  const lines = linesOf(rows, terms);
-  const total = lines?.reduce((sum, l) => sum + toCents(l.price), 0) ?? 0;
+  const input = lineOf(form, terms);
+  const workedOut = workedOutPrice(form, terms);
+  const free = knownStamp(form, stamps)?.withoutPurchase ?? 0;
+  const onLetters = line?.onLetters ?? 0;
 
   return (
-    <DialogShell
-      title={line ? "Edit postage stamps" : "Add postage stamps"}
-      onClose={onClose}
-      maxWidth={`min(72rem, ${DIALOG_MAX_WIDTH})`}
-      height={line ? undefined : "min(42rem, calc(100vh - 4rem))"}
-    >
-      {/* A form, so that Enter in any field adds the stamps (#3764). */}
+    <DialogShell title={line ? "Edit postage stamps" : "Add postage stamps"} onClose={onClose} maxWidth="34rem">
+      {/* A form, so that Enter in any field saves (#3764). */}
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (lines && !isPending) onSubmit(lines);
+          if (input && !isPending) onSubmit(input);
         }}
         // A closed list does not submit its form by itself, and the window opens with the cursor on one.
         onKeyDown={(e) => {
@@ -425,229 +412,124 @@ function PostageLinesDialog({
         }}
         style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}
       >
-        <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "0 1.5rem" }}>
-          <div
-            style={{
-              ...ROW_GRID,
-              position: "sticky",
-              top: 0,
-              zIndex: 1,
-              padding: "1rem 0 0.5rem",
-              background: "var(--color-bg-elevated)",
-              borderBottom: "1px solid var(--color-border)",
-              fontSize: "0.875rem",
-              fontWeight: 500,
-              color: "var(--color-text-secondary)",
-            }}
-          >
-            <span>Stamp</span>
-            <span>How many</span>
-            <span style={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
-              {priceLabel} for all ({currency})
-              <InfoHint>
-                How many × what one pays, until you type another. Clear the field to have it worked out again. It stays
-                empty for a stamp in another currency.
-              </InfoHint>
-            </span>
+        <DialogBody>
+          <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
+            <div>
+              <LabelWithError htmlFor="postage-line-kind">Stamp</LabelWithError>
+              <select
+                id="postage-line-kind"
+                value={form.kind}
+                onChange={(e) => set({ kind: e.target.value, alreadyCounted: false })}
+                disabled={isPending || onLetters > 0}
+                style={{ ...INPUT_STYLE, cursor: "pointer" }}
+              >
+                {form.kind === "" && <option value="">Choose a stamp</option>}
+                {stamps.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.mark === null ? postageStampLabel(s) : `${s.mark} (${s.value} ${s.currency})`}
+                  </option>
+                ))}
+                <option value={NEW_VALUE}>Another printed value…</option>
+                <option value={NEW_MARK}>Another without a printed value…</option>
+              </select>
+            </div>
+            {form.kind === NEW_VALUE && (
+              <div style={PAIR}>
+                <div>
+                  <LabelWithError htmlFor="postage-line-value">Printed value</LabelWithError>
+                  <NumericInput
+                    kind="amount"
+                    id="postage-line-value"
+                    value={form.value}
+                    onChange={(e) => set({ value: e.target.value, alreadyCounted: false })}
+                    disabled={isPending}
+                    style={INPUT_STYLE}
+                  />
+                </div>
+                <div>
+                  <LabelWithError htmlFor="postage-line-currency">Currency</LabelWithError>
+                  <TextInput
+                    id="postage-line-currency"
+                    value={form.valueCurrency}
+                    onChange={(e) => set({ valueCurrency: e.target.value.toUpperCase(), alreadyCounted: false })}
+                    maxLength={3}
+                    disabled={isPending}
+                    style={INPUT_STYLE}
+                  />
+                </div>
+              </div>
+            )}
+            {form.kind === NEW_MARK && (
+              <MarkFields
+                form={form.mark}
+                setForm={(mark) => set({ mark, alreadyCounted: false })}
+                carriers={carriers}
+                isPending={isPending}
+              />
+            )}
+            <div style={PAIR}>
+              <div>
+                <LabelWithError htmlFor="postage-line-quantity">How many</LabelWithError>
+                <NumericInput
+                  kind="number"
+                  inputMode="numeric"
+                  id="postage-line-quantity"
+                  value={form.quantity}
+                  onChange={(e) => set({ quantity: e.target.value })}
+                  disabled={isPending}
+                  style={INPUT_STYLE}
+                />
+              </div>
+              <div>
+                <LabelWithError htmlFor="postage-line-price">
+                  {priceLabel} for all ({currency}){" "}
+                  <InfoHint>
+                    How many × what one pays, until you type another. Clear the field to have it worked out again. It
+                    stays empty for a stamp in another currency.
+                  </InfoHint>
+                </LabelWithError>
+                <NumericInput
+                  kind="amount"
+                  id="postage-line-price"
+                  value={form.price || (form.priceEmptied ? "" : workedOut)}
+                  placeholder={workedOut}
+                  onChange={(e) => set({ price: e.target.value, priceEmptied: e.target.value === "" })}
+                  onBlur={() => form.priceEmptied && set({ priceEmptied: false })}
+                  disabled={isPending}
+                  style={INPUT_STYLE}
+                />
+              </div>
+            </div>
+            {!line && free > 0 && (
+              <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.875rem" }}>
+                <input
+                  type="checkbox"
+                  checked={form.alreadyCounted}
+                  onChange={(e) => set({ alreadyCounted: e.target.checked })}
+                  disabled={isPending}
+                />
+                Already counted
+                <InfoHint>
+                  Tick it if you entered these before, or they are counted twice. You have {free} on hand without a
+                  purchase: up to that many get this price, and only the rest is added.
+                </InfoHint>
+              </label>
+            )}
+            {onLetters > 0 && (
+              <p style={NOTE}>
+                Letters have {onLetters} of these, so there cannot be fewer, and they cannot become another stamp.
+              </p>
+            )}
           </div>
-          {rows.map((row) => (
-            <PostageRow
-              key={row.key}
-              row={row}
-              stamps={stamps}
-              carriers={carriers}
-              workedOut={workedOutPrice(row, terms)}
-              isPending={isPending}
-              editing={line !== undefined}
-              kindFixed={line !== undefined && line.onLetters > 0}
-              onChange={(patch) => setRow(row.key, patch)}
-              onRemove={rows.length > 1 ? () => setRows(rows.filter((r) => r.key !== row.key)) : undefined}
-            />
-          ))}
-        </div>
-        <div
-          style={{
-            flexShrink: 0,
-            display: "flex",
-            alignItems: "center",
-            gap: "1.5rem",
-            padding: "0.875rem 1.5rem",
-            borderTop: "1px solid var(--color-border)",
-          }}
-        >
-          {!line && (
-            <DialogSecondaryButton
-              type="button"
-              disabled={isPending}
-              style={{ flexShrink: 0 }}
-              onClick={() => setRows([...rows, emptyRow(Math.max(...rows.map((r) => r.key)) + 1)])}
-            >
-              + Another stamp
-            </DialogSecondaryButton>
-          )}
-          <p style={{ ...NOTE, flex: 1 }}>
-            {line && line.onLetters > 0
-              ? `Letters have ${line.onLetters} of these, so there cannot be fewer, and they cannot become another stamp.`
-              : "A letter they are stuck on costs what you paid for them, with their share of the shipping."}
-          </p>
-          {lines && lines.length > 1 && (
-            <span style={{ flexShrink: 0, fontSize: "0.9375rem", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
-              Together {fromCents(total)} {currency}
-            </span>
-          )}
-        </div>
+        </DialogBody>
         <DialogActions
           actionLabel={isPending ? "Saving…" : line ? "Save" : "Add stamps"}
           onCancel={onClose}
           cancelDisabled={isPending}
-          disabled={isPending || !lines}
+          disabled={isPending || !input}
           error={error}
         />
       </form>
     </DialogShell>
-  );
-}
-
-/** The stamp with all that says which it is, how many, the price, and the way out of the row. */
-const ROW_GRID: React.CSSProperties = {
-  display: "grid",
-  gridTemplateColumns: "minmax(0, 1fr) 6.5rem 10rem 1.75rem",
-  columnGap: "1rem",
-  alignItems: "center",
-};
-
-/** One position, always one line (#3764). */
-function PostageRow({
-  row,
-  stamps,
-  carriers,
-  workedOut,
-  isPending,
-  editing,
-  kindFixed,
-  onChange,
-  onRemove,
-}: {
-  row: Row;
-  stamps: readonly PostageStampData[];
-  carriers: readonly CarrierData[];
-  /** The price while none is typed. */
-  workedOut: string;
-  isPending: boolean;
-  editing: boolean;
-  /** Letters have stamps from this line, so it stays of this kind. */
-  kindFixed: boolean;
-  onChange: (patch: Partial<Row>) => void;
-  onRemove: (() => void) | undefined;
-}) {
-  const free = knownStamp(row, stamps)?.withoutPurchase ?? 0;
-  return (
-    <div style={{ ...ROW_GRID, padding: "0.75rem 0", borderBottom: "1px solid var(--color-border)" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: "0.625rem", minWidth: 0 }}>
-        <select
-          aria-label="Stamp"
-          value={row.kind}
-          onChange={(e) => onChange({ kind: e.target.value, alreadyCounted: false })}
-          // A row added later takes the cursor, and so scrolls into view.
-          autoFocus
-          disabled={isPending || kindFixed}
-          style={{
-            ...INPUT_STYLE,
-            flex: "1 1 0",
-            width: 0,
-            minWidth: "8rem",
-            maxWidth: row.kind === NEW_MARK ? "16rem" : "26rem",
-            cursor: "pointer",
-          }}
-        >
-          {row.kind === "" && <option value="">Choose a stamp</option>}
-          {stamps.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.mark === null ? postageStampLabel(s) : `${s.mark} (${s.value} ${s.currency})`}
-            </option>
-          ))}
-          <option value={NEW_VALUE}>Another printed value…</option>
-          <option value={NEW_MARK}>Another without a printed value…</option>
-        </select>
-        {row.kind === NEW_VALUE && (
-          <>
-            <NumericInput
-              kind="amount"
-              aria-label="Printed value"
-              placeholder="Printed value"
-              value={row.value}
-              onChange={(e) => onChange({ value: e.target.value, alreadyCounted: false })}
-              disabled={isPending}
-              style={{ ...INPUT_STYLE, width: "7.5rem", flexShrink: 0 }}
-            />
-            <TextInput
-              aria-label="Currency"
-              placeholder="Currency"
-              value={row.valueCurrency}
-              onChange={(e) => onChange({ valueCurrency: e.target.value.toUpperCase(), alreadyCounted: false })}
-              maxLength={3}
-              disabled={isPending}
-              style={{ ...INPUT_STYLE, width: "4.5rem", flexShrink: 0 }}
-            />
-          </>
-        )}
-        {row.kind === NEW_MARK && (
-          <MarkFieldsInLine
-            form={row.mark}
-            setForm={(mark) => onChange({ mark, alreadyCounted: false })}
-            carriers={carriers}
-            isPending={isPending}
-          />
-        )}
-        {!editing && free > 0 && (
-          <span style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: "0.375rem", flexShrink: 0 }}>
-            <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.875rem" }}>
-              <input
-                type="checkbox"
-                checked={row.alreadyCounted}
-                onChange={(e) => onChange({ alreadyCounted: e.target.checked })}
-                disabled={isPending}
-              />
-              Already counted
-            </label>
-            <InfoHint>
-              Tick it if you entered these before, or they are counted twice. You have {free} on hand without a purchase:
-              up to that many get this price, and only the rest is added.
-            </InfoHint>
-          </span>
-        )}
-      </div>
-      <NumericInput
-        kind="number"
-        inputMode="numeric"
-        aria-label="How many"
-        value={row.quantity}
-        onChange={(e) => onChange({ quantity: e.target.value })}
-        disabled={isPending}
-        style={INPUT_STYLE}
-      />
-      <NumericInput
-        kind="amount"
-        aria-label="Price for all"
-        value={row.price || (row.priceEmptied ? "" : workedOut)}
-        placeholder={workedOut}
-        onChange={(e) => onChange({ price: e.target.value, priceEmptied: e.target.value === "" })}
-        onBlur={() => row.priceEmptied && onChange({ priceEmptied: false })}
-        disabled={isPending}
-        style={INPUT_STYLE}
-      />
-      {!editing && onRemove && (
-        <button
-          type="button"
-          aria-label="Remove this stamp"
-          tabIndex={-1}
-          onClick={onRemove}
-          disabled={isPending}
-          style={{ border: "none", background: "none", padding: "0.5rem 0.25rem", color: "var(--color-text-muted)", cursor: "pointer" }}
-        >
-          <Icon name="close" size="sm" />
-        </button>
-      )}
-    </div>
   );
 }
