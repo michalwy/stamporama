@@ -6,6 +6,7 @@ import { prisma } from "./owner-db";
 import { createAssistantToken } from "../../src/lib/api-tokens";
 import { AGENT_FILE_LINK_TTL_MS } from "../../src/lib/agent-file-link-rules";
 import { claimAgentFileLink, mintAgentFileLink } from "../../src/lib/agent-file-links";
+import { CATALOGUE_EXPORT_BATCH } from "../../src/lib/catalogue-export";
 import { AGENT_FILE_LINK_LIMIT } from "../../src/lib/endpoint-rate-limits";
 import { resetRateLimits } from "../../src/lib/rate-limit-store";
 import { OPERATIONS } from "../../src/lib/agent-api/registry";
@@ -104,7 +105,9 @@ describe("export_catalogue and one-time file links (#3107)", () => {
     const response = await follow(keyOf(answer.url));
     assert.equal(response.status, 200);
     const rows = jsonl(await response.text());
-    assert.deepEqual(countKinds(rows), answer.rows, "the file holds the rows the answer counted");
+    // A kind with no rows is counted as 0 in the answer and is simply absent from the file.
+    const none = Object.fromEntries(Object.keys(answer.rows).map((kind) => [kind, 0]));
+    assert.deepEqual({ ...none, ...countKinds(rows) }, answer.rows, "the file holds the rows the answer counted");
     return { answer, rows };
   };
   const refusedExport = async (body: unknown, as = readOnlyToken) => {
@@ -617,6 +620,83 @@ describe("export_catalogue and one-time file links (#3107)", () => {
       } finally {
         await prisma.stamp.update({ where: { id: id.u900 }, data: { name: "Undated 900" } });
       }
+    });
+  });
+
+  // ── Batches with no rows (#3782) ──────────────────────────────────────────
+
+  describe("a file over several batches of stamps, some with no rows", () => {
+    // Three batches: two full ones and a last one of a single stamp.
+    const total = CATALOGUE_EXPORT_BATCH * 2 + 1;
+    /** The area's stamps, in the order the file reads them. */
+    let stampIds: string[] = [];
+    let areaId: string;
+    let conditionId: string;
+
+    before(async () => {
+      areaId = (await prisma.collectionArea.create({ data: { collectionId, name: "Bohemia", sortOrder: 1 } })).id;
+      conditionId = (await prisma.stampCondition.findFirstOrThrow({ where: { collectionId, abbreviation: "MNH" } })).id;
+      const made = await prisma.stamp.createManyAndReturn({
+        data: Array.from({ length: total }, (_, i) => ({
+          collectionId,
+          name: `Hradčany ${i + 1}`,
+          issuedYear: 1941,
+          primaryCatalogSortKey: String(i + 1).padStart(6, "0"),
+        })),
+        select: { id: true, primaryCatalogSortKey: true },
+      });
+      stampIds = made
+        .sort((a, b) => a.primaryCatalogSortKey!.localeCompare(b.primaryCatalogSortKey!))
+        .map((row) => row.id);
+      await prisma.stampCollectionArea.createMany({
+        data: stampIds.map((stampId) => ({ stampId, collectionAreaId: areaId, isPrimary: true })),
+      });
+    });
+
+    after(async () => {
+      await prisma.item.deleteMany({ where: { stampId: { in: stampIds } } });
+      await prisma.stamp.deleteMany({ where: { id: { in: stampIds } } });
+      await prisma.collectionArea.delete({ where: { id: areaId } });
+    });
+
+    const recordPrice = (stampId: string) =>
+      prisma.stampCatalogPrice.create({
+        data: { stampId, catalogEditionId: id.mi2024, conditionId, currency: "EUR", price: "1" },
+      });
+    const holdCopy = (stampId: string, itemNo: number) =>
+      prisma.item.create({ data: { collectionId, itemNo, stampId, conditionId } });
+    const rowsOf = (rows: readonly Row[], kind: string) =>
+      rows.filter((row) => row.kind === kind).map((row) => row.stampId);
+
+    // A download that hangs fails its test at the time limit, not the run.
+    const limit = { timeout: 30_000 };
+
+    it("ends when no batch has a price or a copy", limit, async () => {
+      const { rows } = await fileOf({ area: "Bohemia", include: ["prices", "copies"] });
+      assert.deepEqual(rows, []);
+    });
+
+    it("carries every stamp and ends when the prices and copies after them are none", limit, async () => {
+      const { rows } = await fileOf({ area: "Bohemia", include: ["stamps", "prices", "copies"] });
+      assert.deepEqual(rowsOf(rows, "stamp"), stampIds);
+    });
+
+    it("carries the prices and copies of a later batch when those before it have none", limit, async () => {
+      const last = stampIds[total - 1];
+      await recordPrice(last);
+      await holdCopy(last, 9001);
+      const { rows } = await fileOf({ area: "Bohemia", include: ["prices", "copies"] });
+      assert.deepEqual(rowsOf(rows, "price"), [last]);
+      assert.deepEqual(rowsOf(rows, "copies"), [last]);
+    });
+
+    it("carries the prices and copies on both sides of a batch that has none", limit, async () => {
+      const [first, last] = [stampIds[0], stampIds[total - 1]];
+      await recordPrice(first);
+      await holdCopy(first, 9002);
+      const { rows } = await fileOf({ area: "Bohemia", include: ["prices", "copies"] });
+      assert.deepEqual(rowsOf(rows, "price"), [first, last]);
+      assert.deepEqual(rowsOf(rows, "copies"), [first, last]);
     });
   });
 
