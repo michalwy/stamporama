@@ -1023,8 +1023,18 @@ its backs upside down from the scan — and changing that answer turns them at o
 **Swap** move the pictures with the files. The pictures are made on your computer, before anything
 uploads; a scan your browser cannot show keeps a plain *No preview* frame, and the list works the same.
 
-**How the backs are scanned** is asked once in the list, for every card, set to the collection's last
-answer as **Add back scan** sets it (see *Backs* below). **Add N cards** sends them: each front with
+**How the backs are scanned** is one answer for every card in the list (see *Backs* below), and the app
+**works it out from the scans**: it compares where the stamps lie on the fronts and on the backs, and how
+large they are. The word beside the field says what came of it:
+
+- **recognised** — the answer is set for you.
+- **Not recognised** — the stamps lie so that more than one way fits, so the collection's last answer is
+  kept, as **Add back scan** keeps it. Check it before you add the cards. This happens with even rows of
+  equal stamps, a single row or a single piece on every card, stamps on a light card, and cards that were
+  not all scanned the same way.
+
+One card with uneven rows is enough for the whole stack. You can always choose another answer; yours then
+stays, whatever you correct in the list. **Add N cards** sends them: each front with
 its back right behind it, one card per front, numbered in the order of the list and named as fronts
 chosen together are. In the panel of scans being added a back is *Back of a new card* until its
 front has become a card. Each card is cut as usual — the front first, then its back, which the editor

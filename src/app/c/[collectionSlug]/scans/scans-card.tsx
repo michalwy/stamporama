@@ -29,6 +29,7 @@ import {
 } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
 import { useScanPreviews, type ScanPreview } from "./use-scan-previews";
 import { scanPreviewTurn } from "@/lib/scan-preview";
+import { recogniseBackTurnover, type ScannedCard } from "@/lib/scan-back-turnover";
 import { replaceAddressParams } from "../shared/address-params";
 import { usePurchaseScansUi } from "../shared/purchase-ui-state";
 import { settledPictureJob } from "../shared/picture-job";
@@ -4125,7 +4126,11 @@ const ADD_MODE_LABEL: Record<AddMode, string> = {
 
 /**
  * The cards, before anything uploads (#2163): the files in file-name order, each front beside its back.
- * How the backs were made is asked here once, for every card.
+ *
+ * **How the backs were scanned is one answer for every card, and is recognised too** (#3786,
+ * `scan-back-turnover.ts`): once every scan is read, from where the pieces lie on each front and its back.
+ * Where the scans do not tell, the collection's last answer stands and says that it was not recognised.
+ * What the collector picks is theirs from then on, whatever they correct in the list.
  *
  * **Which scan is a front and which a back is recognised** (#3778, `scan-side-recognition.ts`) from the
  * small picture made of each, so a front scanned without a back stands alone at once. The cards appear
@@ -4157,7 +4162,7 @@ function AlternatingPairsDialog({
 }) {
   const [sorted] = useState<File[]>(() => sortByFileName(files));
   const [pairing, setPairing] = useState<PairingState<File>>(() => startPairing(sorted));
-  const [turnover, setTurnover] = useState<BackTurnover>(lastBackTurnover);
+  const [chosenTurnover, setChosenTurnover] = useState<BackTurnover | null>(null);
   const [enlarged, setEnlarged] = useState<number | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const previews = useScanPreviews(sorted, dpi);
@@ -4173,6 +4178,11 @@ function AlternatingPairsDialog({
   const backs = pairs.filter((p) => p.back != null).length;
   const toCheck = cards.filter((c) => c.check != null).length;
   const frontless = cards.filter((c) => c.check === "no-front").length;
+  const recognisedTurnover = useMemo(
+    () => (reading ? null : recogniseBackTurnover(scannedCards(pairing, previews), lastBackTurnover)),
+    [reading, pairing, previews, lastBackTurnover]
+  );
+  const turnover = chosenTurnover ?? recognisedTurnover ?? lastBackTurnover;
   /** A correction is made to the cards on screen, and the scans still being read follow them. */
   const correct = (next: PairingState<File>) =>
     setPairing({ ...next, order: [...next.order, ...pairing.order.filter((f) => !previews.has(f))] });
@@ -4232,8 +4242,11 @@ function AlternatingPairsDialog({
             value={turnover}
             busy={false}
             label="How the backs of these cards are scanned"
-            onChange={setTurnover}
+            onChange={setChosenTurnover}
           />
+          {!reading && backs > 0 && chosenTurnover == null && (
+            <TurnoverOrigin recognised={recognisedTurnover != null} />
+          )}
         </span>
         <span
           style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: "0.75rem" }}
@@ -4419,6 +4432,34 @@ function AlternatingPairsDialog({
         />
       )}
     </DialogShell>
+  );
+}
+
+/** The cards with both their scans, as the recognition of how the backs were scanned reads them (#3786). */
+function scannedCards(
+  pairing: PairingState<File>,
+  previews: ReadonlyMap<File, ScanPreview>
+): ScannedCard[] {
+  const sides = new Map([...previews].map(([file, p]) => [file, p.side]));
+  return addableCards(arrangeCards(pairing, sides)).flatMap(({ front, back }) => {
+    const f = previews.get(front)?.pieces;
+    const b = back && previews.get(back)?.pieces;
+    return f && b ? [{ front: f, back: b }] : [];
+  });
+}
+
+/** Where the answer to *How the backs are scanned* came from (#3786), until the collector picks one. */
+function TurnoverOrigin({ recognised }: { recognised: boolean }) {
+  return recognised ? (
+    <Tooltip content="Worked out from where the stamps lie on the fronts and on the backs.">
+      <span style={{ fontSize: "0.8125rem", color: "var(--color-text-muted)" }}>recognised</span>
+    </Tooltip>
+  ) : (
+    <Tooltip content="The stamps lie so that more than one way fits. This is the answer used last time.">
+      <span style={WARNING_CHIP}>
+        <Icon name="warning" size="sm" /> Not recognised
+      </span>
+    </Tooltip>
   );
 }
 
