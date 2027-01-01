@@ -136,6 +136,7 @@ import { variantTreeOperations } from "./operations/variant-tree";
 import { issueTreeOperations } from "./operations/issue-tree";
 import { colnectIdsOperations } from "./operations/colnect-ids";
 import { catalogPricesOperations } from "./operations/catalog-prices";
+import { cataloguePercentagesOperations } from "./operations/catalogue-percentages";
 import { missingCatalogPricesOperations } from "./operations/missing-catalog-prices";
 import { issueSheetOperations } from "./operations/issue-sheet";
 import { issueListOperations } from "./operations/issue-list";
@@ -202,6 +203,8 @@ const OPERATION_LISTS: readonly (readonly Operation[])[] = [
   colnectIdsOperations,
   catalogPricesOperations,
   missingCatalogPricesOperations,
+  // What stamps sell for as a percent of each catalogue (#3776).
+  cataloguePercentagesOperations,
   // One issue as a sheet, drawn by the issue sheet view (#3239).
   issueSheetOperations,
   issueListOperations,

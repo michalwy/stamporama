@@ -4,6 +4,7 @@ import { runsAsTheRestrictedRole } from "./isolation/restricted-run";
 // read a stamp's whole tree with statements written by hand.
 runsAsTheRestrictedRole("catalogue prices", [
   "agent-api-catalog-prices.test.ts",
+  "agent-api-catalogue-percentages.test.ts",
   "agent-api-missing-catalogue-prices.test.ts",
   "agent-api-pricing.test.ts",
   "agent-api-umbrella-main-type.test.ts",
