@@ -874,6 +874,8 @@ describe("the agent API's operation modules (#1438)", () => {
 const VARIANT_TREE_WRITES = new Map<string, string>([
   ["reparentStampNode", "src/lib/shell/issue-tree-writes.ts"],
   ["deleteStamp", "src/lib/shell/stamp-tree-writes.ts"],
+  // The same delete for all the stamps a file import's row made, or none (#3789).
+  ["deleteStampsWithoutCopies", "src/lib/shell/stamp-tree-writes.ts"],
 ]);
 
 describe("the agent API's operation modules (#2140)", () => {

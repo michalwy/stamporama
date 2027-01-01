@@ -35,6 +35,7 @@ import { allocateEntityNumber } from "./platform/entity-numbers";
 import {
   assertIssueChecklist,
   ensureIssueChecklist,
+  ensureIssueChecklistIn,
   putStampOnChecklists,
   syncChecklistsToIssueOrder,
 } from "./checklists";
@@ -710,6 +711,12 @@ function assertAutoCreateInput(
   }
 }
 
+/** The checklist a run of new stamps joined, and whether it was made for them. */
+export interface JoinedChecklist {
+  id: string;
+  created: boolean;
+}
+
 /** Create `input.count` stamps as root nodes of `issueId` in `areaId`, tagging each with
  *  the area (primary), putting it on the issue's checklist, and writing every vendor's
  *  generated catalog number. Shared by issue creation (#70) and add-range (#219); runs
@@ -723,7 +730,10 @@ function assertAutoCreateInput(
  *  variant is not the issue's set. It is the *one* thing that changes — the checklist entry the
  *  paragraph above is about is the only write the branch skips — which is why this is one function
  *  and not two, and why the single add dialog leaves a child's checklists unticked for the same
- *  reason. */
+ *  reason.
+ *
+ *  Answers the stamps, in the order of their numbers, and the checklist they joined — null where they
+ *  joined none — saying whether it was made here (#3789). */
 async function createRangeStamps(
   tx: DbTransaction,
   params: {
@@ -744,10 +754,11 @@ async function createRangeStamps(
     /** The run joins no checklist, and none is created for it (#3677). */
     noChecklist?: boolean;
   }
-): Promise<string[]> {
+): Promise<{ stampIds: string[]; checklist: JoinedChecklist | null }> {
   const { collectionId, areaId, issueId, issuedYear, input, parent, size } = params;
   const { count, vendors } = input;
   const stampIds: string[] = [];
+  let checklist: JoinedChecklist | null = null;
 
   for (let n = 0; n < count; n++) {
     const stamp = await tx.stamp.create({
@@ -780,9 +791,10 @@ async function createRangeStamps(
   });
 
   if (!parent && !params.noChecklist) {
-    const checklistId = params.checklistId
-      ? await assertIssueChecklist(tx, issueId, params.checklistId)
-      : await ensureIssueChecklist(tx, collectionId, issueId);
+    checklist = params.checklistId
+      ? { id: await assertIssueChecklist(tx, issueId, params.checklistId), created: false }
+      : await ensureIssueChecklistIn(tx, collectionId, issueId);
+    const checklistId = checklist.id;
     // Appended after whatever the checklist already carries, in the order the numbers were typed
     // (#764) — the same reading of a bulk add as the members above.
     const last = await tx.checklistStamp.aggregate({
@@ -811,7 +823,7 @@ async function createRangeStamps(
   if (catalogNumberRows.length > 0) {
     await tx.stampCatalogNumber.createMany({ data: catalogNumberRows });
   }
-  return stampIds;
+  return { stampIds, checklist };
 }
 
 export async function createIssue(
@@ -901,14 +913,14 @@ export async function createIssue(
 
     let stampIds: string[] = [];
     if (data.autoCreateStamps) {
-      stampIds = await createRangeStamps(tx, {
+      ({ stampIds } = await createRangeStamps(tx, {
         collectionId,
         areaId,
         issueId: issue.id,
         issuedYear: data.year ?? null,
         input: data.autoCreateStamps,
         size,
-      });
+      }));
     }
 
     if (options.alongside) await options.alongside(tx, { id: issue.id, stampIds });
@@ -948,6 +960,10 @@ export async function addStampRangeToIssue(
     checklistId?: string | null;
     /** Put the run on no checklist at all, creating none (#3677). */
     noChecklist?: boolean;
+    /** Run in the creating transaction once the stamps are written (#3789), as {@link createIssue}'s
+     * is: a file import records there that its row was written, since stamps are not safe to create
+     * twice. If it throws, no stamp is created. */
+    alongside?: (tx: DbTransaction, created: { stampIds: string[]; checklist: JoinedChecklist | null }) => Promise<void>;
   } = {}
 ): Promise<string[]> {
   const { collectionAreaId } = await resolveIssueArea(collectionId, issueId);
@@ -963,8 +979,8 @@ export async function addStampRangeToIssue(
     select: { year: true },
   });
 
-  const stampIds = await collectionDb(collectionId).$transaction((tx) =>
-    createRangeStamps(tx, {
+  const stampIds = await collectionDb(collectionId).$transaction(async (tx) => {
+    const created = await createRangeStamps(tx, {
       collectionId,
       areaId: collectionAreaId,
       issueId,
@@ -973,8 +989,10 @@ export async function addStampRangeToIssue(
       size,
       checklistId: options.checklistId,
       noChecklist: options.noChecklist,
-    })
-  );
+    });
+    if (options.alongside) await options.alongside(tx, created);
+    return created.stampIds;
+  });
   await recomputeStampSortKeys(collectionId, stampIds);
   return stampIds;
 }
@@ -1010,7 +1028,16 @@ export async function addVariantRangeToStamp(
     /** The base stamp's "can also be the main type" option, set with the run (#2877) — see
      *  {@link applyParentMainTypeOption}. Omitted, it is left alone. */
     parentCanBeMainType?: boolean;
-  }
+  },
+  options: {
+    /** Run in the creating transaction once the variants are written (#3789), as
+     * {@link addStampRangeToIssue}'s is. `mainTypeChanged` says whether the run changed the base
+     * stamp's main-type option. If it throws, nothing is written. */
+    alongside?: (
+      tx: DbTransaction,
+      created: { stampIds: string[]; umbrellas: UmbrellaWithOwnPrices[]; mainTypeChanged: boolean }
+    ) => Promise<void>;
+  } = {}
 ): Promise<{ stampIds: string[]; umbrellas: UmbrellaWithOwnPrices[] }> {
   const { collectionAreaId } = await resolveIssueArea(collectionId, issueId);
   await assertCollectionOwner(ownerId, collectionId);
@@ -1054,7 +1081,7 @@ export async function addVariantRangeToStamp(
           umbrellaPolicyWithMainType(input.umbrellaPrices, input.parentCanBeMainType)
         )
       : [];
-    const stampIds = await createRangeStamps(tx, {
+    const { stampIds } = await createRangeStamps(tx, {
       collectionId,
       areaId: collectionAreaId,
       issueId,
@@ -1065,7 +1092,8 @@ export async function addVariantRangeToStamp(
       },
       parent: { stampId: parentStampId, subtypeId },
     });
-    await applyParentMainTypeOption(tx, parentStampId, input.parentCanBeMainType);
+    const mainTypeChanged = await applyParentMainTypeOption(tx, parentStampId, input.parentCanBeMainType);
+    if (options.alongside) await options.alongside(tx, { stampIds, umbrellas, mainTypeChanged });
     return { stampIds, umbrellas };
   });
   await recomputeStampSortKeys(collectionId, stampIds);

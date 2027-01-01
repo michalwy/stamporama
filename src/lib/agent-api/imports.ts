@@ -34,7 +34,7 @@ import type { VocabularyEntry } from "./vocabulary";
 // -- What an import is ------------------------------------------------------------------------
 
 /** What the rows of an import change. One kind per import: a file is one tool's rows. */
-export const IMPORT_KINDS = ["colnect_ids", "catalog_numbers", "prices", "checklists", "issues", "translations", "stamp_names", "issue_formats"] as const;
+export const IMPORT_KINDS = ["colnect_ids", "catalog_numbers", "prices", "checklists", "issues", "translations", "stamp_names", "issue_formats", "issue_stamps", "stamp_variants"] as const;
 
 export type ImportKind = (typeof IMPORT_KINDS)[number];
 
@@ -52,6 +52,8 @@ export const IMPORT_KIND_TOOL: Record<ImportKind, string> = {
   translations: "set_translations",
   stamp_names: "update_stamp",
   issue_formats: "update_stamps",
+  issue_stamps: "add_issue_stamps",
+  stamp_variants: "add_stamp_variants",
 };
 
 /** The most rows one file carries (#3108, the owner's figure). */
@@ -71,6 +73,8 @@ export const IMPORT_MAX_ROWS: Record<ImportKind, number> = {
   translations: MAX_IMPORT_ROWS,
   stamp_names: MAX_IMPORT_ROWS,
   issue_formats: MAX_IMPORT_ROWS,
+  issue_stamps: MAX_IMPORT_ROWS,
+  stamp_variants: MAX_IMPORT_ROWS,
 };
 
 /** The most bytes one file carries: room for ten thousand rows of four hundred bytes each. */
@@ -80,7 +84,7 @@ export const MAX_IMPORT_BYTES = 4 * 1024 * 1024;
 export const MAX_IMPORT_LINE_CHARS = 2_000;
 
 /** The longest line of each kind: a `checklists` row names every stamp of a checklist (#3109), and
- *  an `issues` row may list a series' numbers one by one in several catalogues (#3110). */
+ *  an `issues`, `issue_stamps` or `stamp_variants` row may list its numbers one by one (#3110, #3789). */
 export const IMPORT_MAX_LINE_CHARS: Record<ImportKind, number> = {
   colnect_ids: MAX_IMPORT_LINE_CHARS,
   catalog_numbers: MAX_IMPORT_LINE_CHARS,
@@ -90,6 +94,8 @@ export const IMPORT_MAX_LINE_CHARS: Record<ImportKind, number> = {
   translations: MAX_IMPORT_LINE_CHARS,
   stamp_names: MAX_IMPORT_LINE_CHARS,
   issue_formats: MAX_IMPORT_LINE_CHARS,
+  issue_stamps: 10_000,
+  stamp_variants: 10_000,
 };
 
 /** What a file of `kind` may be: its rows and its longest line. */
@@ -165,6 +171,8 @@ export const IMPORT_ROW_EXAMPLE: Record<ImportKind, string> = {
   translations: '{"key": "issue.name.cmi2p…", "language": "de", "text": "Freimarken"}',
   stamp_names: '{"stampId": "cmb1x…", "name": "Eagle", "names": {"pl": "Orzeł"}}',
   issue_formats: '{"stampId": "cmb1x…", "issueFormat": "Souvenir sheet"}',
+  issue_stamps: '{"issueId": "cmi2p…", "catalogNumbers": ["Mi: 512Zf, 513Zf"], "checklist": "none"}',
+  stamp_variants: '{"stampId": "cmb1x…", "numbers": "l, p, d", "subtype": "Perforation"}',
 };
 
 /** The fields a row of each kind may carry. `kind` is the export's own tag and is read past. */
@@ -177,6 +185,8 @@ export const IMPORT_ROW_FIELDS: Record<ImportKind, readonly string[]> = {
   translations: ["key", "language", "text", "replace"],
   stamp_names: ["stampId", "stampNo", "name", "names", "clear", "replace"],
   issue_formats: ["stampId", "stampNo", "issueFormat"],
+  issue_stamps: ["issueId", "catalogNumbers", "checklist", "sizePreset"],
+  stamp_variants: ["stampId", "stampNo", "numbers", "numberMode", "catalogue", "subtype", "baseCanBeMainType", "issueId"],
 };
 
 // -- The file ---------------------------------------------------------------------------------
@@ -578,13 +588,18 @@ export interface IssueImportRow {
   readonly body: Record<string, unknown>;
 }
 
-/** A row's field and the parameter of `create_issue` it is. */
+/** A row's field and the parameter it is, of the tools that create: `create_issue`,
+ *  `add_issue_stamps` and `add_stamp_variants` (#3789). */
 const ISSUE_ROW_PARAMETERS = [
   ["catalogNumbers", "catalog_numbers"],
   ["stampsFrom", "stamps_from"],
   ["generateStamps", "generate_stamps"],
   ["sizePreset", "size_preset"],
   ["joinedPrefixes", "joined_prefixes"],
+  ["issueId", "issue_id"],
+  ["stampId", "stamp_id"],
+  ["numberMode", "number_mode"],
+  ["baseCanBeMainType", "base_can_be_main_type"],
 ] as const;
 
 /**
@@ -632,11 +647,19 @@ export function parseIssueRow(raw: string): ParsedImportRow<IssueImportRow> {
   return { ok: true, row: { body } };
 }
 
-/** A sentence of `create_issue`, with its parameter names respelled as a file's row writes them. */
+/** A sentence of a tool that creates, with its parameter names respelled as a file's row writes them. */
 export function issueRowSpelling(sentence: string): string {
   let out = sentence;
   for (const [field, name] of ISSUE_ROW_PARAMETERS) out = out.replace(new RegExp(`\\b${name}\\b`, "g"), field);
   return out;
+}
+
+/** The numbers of `identities` that an earlier row creates, each with that row's line. */
+function takenBefore(createdBy: ReadonlyMap<string, number>, identities: IssueSimRow["identities"]): IssueSimVerdict["taken"] {
+  return identities.flatMap((identity) => {
+    const line = createdBy.get(identity.key);
+    return line === undefined ? [] : [{ label: identity.label, line }];
+  });
 }
 
 /** A new issue's stamp numbers as the walk reads them: each number's identity and how it reads. */
@@ -662,10 +685,7 @@ export interface IssueSimVerdict {
 export function simulateIssueRows(rows: readonly IssueSimRow[]): IssueSimVerdict[] {
   const createdBy = new Map<string, number>();
   return rows.map((row) => {
-    const taken = row.identities.flatMap((identity) => {
-      const line = createdBy.get(identity.key);
-      return line === undefined ? [] : [{ label: identity.label, line }];
-    });
+    const taken = takenBefore(createdBy, row.identities);
     if (!row.held && taken.length === 0) for (const identity of row.identities) createdBy.set(identity.key, row.line);
     return { line: row.line, taken };
   });
@@ -677,6 +697,137 @@ export function issueImportConflict(taken: IssueSimVerdict["taken"]): string {
   const more = taken.length > shown.length ? ` and ${taken.length - shown.length} more` : "";
   return `An earlier line of this file already creates ${shown.join(", ")}${more}. A catalogue number names one stamp here: take the numbers out of one of the two rows, or leave this row out.`;
 }
+
+// -- Rows of stamps added to an issue and of variants added to a stamp (#3789) --------------------
+
+/** An `issue_stamps` row: the body of one `add_issue_stamps` call, under that tool's own names. */
+export interface IssueStampsImportRow {
+  readonly issueId: string;
+  readonly body: Record<string, unknown>;
+}
+
+/**
+ * An `issue_stamps` row, read as {@link parseIssueRow} reads one: only the shapes are checked here,
+ * and the values are `add_issue_stamps`' to judge. An issue is named by its id and nothing looser.
+ */
+export function parseIssueStampsRow(raw: string): ParsedImportRow<IssueStampsImportRow> {
+  const object = readRowObject(raw, "issue_stamps");
+  if (!object.ok) return object;
+  const { fields } = object;
+  const issueId = textOf(fields.issueId, false);
+  if (issueId === null) {
+    return fail('The row names no issue. Add "issueId" — the id an issue row of `export_catalogue`, or the result file of an `issues` import, carries.');
+  }
+  const numbers = fields.catalogNumbers;
+  if (!Array.isArray(numbers) || numbers.length === 0 || numbers.some((entry) => typeof entry !== "string")) {
+    return fail('"catalogNumbers" must be a list of texts, one a catalogue — ["Mi: 512Zf, 513Zf"].');
+  }
+  const body: Record<string, unknown> = { issue_id: issueId, catalog_numbers: numbers };
+  for (const [field, name] of [["checklist", "checklist"], ["sizePreset", "size_preset"]] as const) {
+    if (absent(fields[field])) continue;
+    const value = textOf(fields[field], false);
+    if (value === null) return fail(`"${field}" must be text.`);
+    body[name] = value;
+  }
+  return { ok: true, row: { issueId, body } };
+}
+
+/** A `stamp_variants` row: the base stamp, and the body of one `add_stamp_variants` call without it. */
+export interface StampVariantsImportRow extends ImportStampRef {
+  readonly body: Record<string, unknown>;
+}
+
+/** A `stamp_variants` row, read as {@link parseIssueStampsRow} reads one; the base stamp is named as
+ *  in every other kind. */
+export function parseStampVariantsRow(raw: string): ParsedImportRow<StampVariantsImportRow> {
+  const object = readRowObject(raw, "stamp_variants");
+  if (!object.ok) return object;
+  const { fields } = object;
+  const ref = readStampRef(fields);
+  if ("reason" in ref) return fail(ref.reason);
+  if (absent(fields.numbers)) return fail('The row has no "numbers". Write the variants\' numbers as text — "a-f", or "l, p, d".');
+  const body: Record<string, unknown> = {};
+  for (const [field, name] of [
+    ["numbers", "numbers"],
+    ["numberMode", "number_mode"],
+    ["catalogue", "catalogue"],
+    ["subtype", "subtype"],
+    ["issueId", "issue_id"],
+  ] as const) {
+    if (absent(fields[field])) continue;
+    const value = textOf(fields[field], false);
+    if (value === null) return fail(`"${field}" must be text.`);
+    body[name] = value;
+  }
+  if (!absent(fields.baseCanBeMainType)) {
+    if (typeof fields.baseCanBeMainType !== "boolean") return fail('"baseCanBeMainType" must be true or false, written bare.');
+    body.base_can_be_main_type = fields.baseCanBeMainType;
+  }
+  return { ok: true, row: { ...ref, body } };
+}
+
+/** A run of variants as the walk reads it. */
+export interface VariantSimRow extends IssueSimRow {
+  /** The base stamp. */
+  readonly stampId: string;
+  /** The run would give a base stamp that has no variant its first ones. */
+  readonly makesUmbrella: boolean;
+  /** The row says the base stamp can also be the main type, and neither the base stamp as the
+   *  collection has it nor the run makes it a stamp with variants. */
+  readonly needsUmbrella: boolean;
+}
+
+export interface VariantSimVerdict extends IssueSimVerdict {
+  /** `needsUmbrella`, and no earlier row gives the base stamp a variant either. */
+  readonly notUmbrella: boolean;
+  /** The row's variants are the base stamp's first. */
+  readonly firstVariants: boolean;
+}
+
+/**
+ * {@link simulateIssueRows} for a file of variants, which also bear on each other through the base
+ * stamp: once an earlier row has given it a variant it is an umbrella, so a later row may say that it
+ * can also be the main type, and is no longer the one that makes it one.
+ */
+export function simulateVariantRows(rows: readonly VariantSimRow[]): VariantSimVerdict[] {
+  const createdBy = new Map<string, number>();
+  const umbrellas = new Set<string>();
+  return rows.map((row) => {
+    const notUmbrella = row.needsUmbrella && !umbrellas.has(row.stampId);
+    const taken = takenBefore(createdBy, row.identities);
+    const creates = !row.held && !notUmbrella && taken.length === 0;
+    const firstVariants = creates && row.makesUmbrella && !umbrellas.has(row.stampId);
+    if (creates) {
+      for (const identity of row.identities) createdBy.set(identity.key, row.line);
+      if (row.makesUmbrella) umbrellas.add(row.stampId);
+    }
+    return { line: row.line, taken, notUmbrella, firstVariants };
+  });
+}
+
+/** What a run of variants comes to, beyond what its row says: read off the base stamp, its area and
+ *  the collection's subtypes. */
+export interface VariantRun {
+  readonly issueId: string;
+  readonly catalogVendorId: string;
+  /** The subtype the row names, or null for the collection's default. */
+  readonly subtypeId: string | null;
+  readonly numbers: readonly string[];
+}
+
+/** True when the row still comes to the run the preview showed. */
+export function sameVariantRun(a: VariantRun, b: VariantRun): boolean {
+  return (
+    a.issueId === b.issueId &&
+    a.catalogVendorId === b.catalogVendorId &&
+    a.subtypeId === b.subtypeId &&
+    a.numbers.length === b.numbers.length &&
+    a.numbers.every((number, i) => number === b.numbers[i])
+  );
+}
+
+export const VARIANT_RUN_CHANGED =
+  "The base stamp's number, its issue or its area's leading catalogue has changed since the preview, so the row no longer makes the variants the preview showed and was left alone. Preview a new import.";
 
 // -- A row of translations (#3110) --------------------------------------------------------------
 
@@ -1102,6 +1253,24 @@ export interface IssuePayload {
   readonly body: Record<string, unknown>;
 }
 
+/** What an `issue_stamps` row writes (#3789): the body `add_issue_stamps` is called with at the apply,
+ *  and — kept by the apply, where the stamps' checklist was made for them — that checklist as the row
+ *  left it, which is what a revert compares it with before it deletes it. */
+export interface IssueStampsPayload {
+  readonly body: Record<string, unknown>;
+  readonly madeChecklist?: { readonly checklistId: string; readonly after: ChecklistState };
+}
+
+/** What a `stamp_variants` row writes (#3789): the body `add_stamp_variants` is called with, and the
+ *  run the preview read it as. */
+export interface StampVariantsPayload {
+  readonly stampId: string;
+  readonly body: Record<string, unknown>;
+  readonly run: VariantRun;
+  /** Kept by the apply where the row changed the base stamp's main-type option: what it set. */
+  readonly mainTypeSet?: boolean;
+}
+
 /** What a `stamp_names` row writes (#3193): each of the stamp's names it changes — its own
  *  (`language` null) or a translation — the name wanted (null takes it off), and what the preview
  *  found there. */
@@ -1191,11 +1360,38 @@ function isTextOrNull(value: unknown): value is string | null {
   return value === null || typeof value === "string";
 }
 
+/** A tool's body as a payload keeps one: text, numbers, yes or no, and lists of texts. */
+function isToolBody(value: unknown): value is Record<string, unknown> {
+  const plain = (field: unknown) => typeof field === "string" || typeof field === "number" || typeof field === "boolean" || isTextList(field);
+  return isRecord(value) && Object.values(value).every(plain);
+}
+
 /** A stored `issues` payload read back, or null when it is not one. */
 export function readIssuePayload(value: unknown): IssuePayload | null {
-  if (!isRecord(value) || !isRecord(value.body)) return null;
-  const plain = (field: unknown) => typeof field === "string" || typeof field === "number" || typeof field === "boolean" || isTextList(field);
-  return Object.values(value.body).every(plain) ? { body: value.body } : null;
+  return isRecord(value) && isToolBody(value.body) ? { body: value.body } : null;
+}
+
+/** A stored `issue_stamps` payload read back, or null when it is not one. */
+export function readIssueStampsPayload(value: unknown): IssueStampsPayload | null {
+  if (!isRecord(value) || !isToolBody(value.body) || typeof value.body.issue_id !== "string") return null;
+  const made = value.madeChecklist;
+  if (made === undefined) return { body: value.body };
+  if (!isRecord(made) || typeof made.checklistId !== "string" || !isChecklistState(made.after)) return null;
+  return { body: value.body, madeChecklist: { checklistId: made.checklistId, after: made.after } };
+}
+
+/** A stored `stamp_variants` payload read back, or null when it is not one. */
+export function readStampVariantsPayload(value: unknown): StampVariantsPayload | null {
+  if (!isRecord(value) || typeof value.stampId !== "string" || !isToolBody(value.body) || !isRecord(value.run)) return null;
+  const { issueId, catalogVendorId, subtypeId, numbers } = value.run;
+  if (typeof issueId !== "string" || typeof catalogVendorId !== "string" || !isTextOrNull(subtypeId) || !isTextList(numbers)) return null;
+  if (!isOptional(value.mainTypeSet, (set) => typeof set === "boolean")) return null;
+  return {
+    stampId: value.stampId,
+    body: value.body,
+    run: { issueId, catalogVendorId, subtypeId, numbers },
+    ...(typeof value.mainTypeSet === "boolean" ? { mainTypeSet: value.mainTypeSet } : {}),
+  };
 }
 
 /** A stored `translations` payload read back, or null when it is not one. */
@@ -1375,7 +1571,9 @@ export interface ImportRowVerdict {
     | IssuePayload
     | TranslationPayload
     | StampNamesPayload
-    | IssueFormatPayload;
+    | IssueFormatPayload
+    | IssueStampsPayload
+    | StampVariantsPayload;
 }
 
 /** A row of an import as it is stored. */
@@ -1456,7 +1654,8 @@ export function importProblem(row: StoredImportRow): ImportProblem {
  * Something worth telling the agent about a row the preview would still write (#3109) — the
  * warnings of the kind's own tool, which never refuse. Today `update_checklists`': a stamp the row
  * puts on a checklist that is then on two of one type of the same issue (or two spanning ones), and
- * a stamp the row takes off that is then on no checklist at all.
+ * a stamp the row takes off that is then on no checklist at all; and `add_stamp_variants`' own (#3789):
+ * a base stamp that keeps catalogue prices of its own over its first variants (`own_prices_kept`).
  */
 export interface ImportWarning {
   readonly line: number;

@@ -182,4 +182,17 @@ export const importRows: Readonly<Record<string, (ask: Ask) => object>> = {
   translations: ({ id }) => ({ key: `issue.name.${id("issue")}`, language: "de", text: TYPED, replace: true }),
   stamp_names: ({ id }) => ({ stampId: id("stamp"), name: TYPED, replace: true }),
   issue_formats: ({ id }) => ({ stampId: id("stamp"), issueFormat: id("stamp_issue_format.unused") }),
+  issue_stamps: ({ id }) => ({
+    issueId: id("issue"),
+    catalogNumbers: [`${id("catalog_vendor")}: 500-502`],
+    checklist: id("checklist.second"),
+    sizePreset: id("stamp_size_preset"),
+  }),
+  stamp_variants: ({ id }) => ({
+    stampId: id("stamp"),
+    numbers: "b,c",
+    catalogue: id("catalog_vendor"),
+    subtype: id("stamp_subtype"),
+    issueId: id("issue"),
+  }),
 };

@@ -136,25 +136,28 @@ export async function wouldActAsVariant(
  * still none — every new child a non-variant kind, an error or an overprint — refuses the whole
  * write; `false` there has nothing to turn off. As with the stamp form, turning it on or off changes
  * no copy already filed under the stamp.
+ *
+ * Answers whether the option changed — it was then the opposite before (#3789).
  */
 export async function applyParentMainTypeOption(
   db: DbTransaction,
   stampId: string,
   canBeMainType: boolean | undefined
-): Promise<void> {
-  if (canBeMainType === undefined) return;
+): Promise<boolean> {
+  if (canBeMainType === undefined) return false;
   const stamp = await db.stamp.findUniqueOrThrow({
     where: { id: stampId },
     select: { canBeMainType: true, variants: { select: VARIANT_FLAG_SELECT } },
   });
   if (!isUnknownVariantStamp(stamp)) {
-    if (!canBeMainType) return;
+    if (!canBeMainType) return false;
     throw new Error(
       "Only a stamp with variants can also be the main type, and none of the new stamps is a variant."
     );
   }
-  if (stamp.canBeMainType === canBeMainType) return;
+  if (stamp.canBeMainType === canBeMainType) return false;
   await db.stamp.update({ where: { id: stampId }, data: { canBeMainType } });
+  return true;
 }
 
 /**

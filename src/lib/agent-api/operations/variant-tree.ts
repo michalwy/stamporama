@@ -1,7 +1,7 @@
 import "server-only";
 import { collectionDb } from "../../db-handles";
 import { reparentStampNode } from "../../shell/issue-tree-writes";
-import { deleteStamp } from "../../shell/stamp-tree-writes";
+import { deleteStamp, deleteStampsWithoutCopies } from "../../shell/stamp-tree-writes";
 import { invalidRequest, notFound } from "../errors";
 import { optionalBoolean, optionalString, requiredString } from "../params";
 import { baseStampHeldMessage, variantHeldMessage, type VariantHolders } from "../variant-tree";
@@ -404,10 +404,55 @@ export async function importedStampsHeldMessage(context: OperationContext, stamp
 }
 
 /**
+ * Whether a file import's revert may take back stamps a row added to what was already there — to an
+ * issue, or as variants under a stamp (#3789): `gone` when none of them is left, `changed` when one is
+ * no longer filed where the row filed it, and nowhere else, or has variants of its own, `refused` when
+ * one is held ({@link importedStampsHeldMessage}), and `ready` otherwise. All of a row's stamps go or
+ * none does.
+ */
+export async function checkImportedStampsRevert(
+  context: OperationContext,
+  stampIds: readonly string[],
+  filed: { readonly issueId: string; readonly parentId: string | null }
+): Promise<{ state: "gone" | "ready" } | { state: "changed" | "refused"; reason: string }> {
+  const stamps = await collectionDb(context.collectionId).stamp.findMany({
+    where: { id: { in: [...stampIds] }, collectionId: context.collectionId },
+    select: {
+      id: true,
+      parentId: true,
+      issueMemberships: { select: { issueId: true } },
+      variants: { select: { id: true } },
+    },
+    orderBy: { stampNo: "asc" },
+  });
+  if (stamps.length === 0) return { state: "gone" };
+  const named = async (stampId: string) => spoken(treeStamp(await loadStampLabels(context, [stampId]), stampId));
+  const moved = stamps.find(
+    (stamp) => stamp.parentId !== filed.parentId || stamp.issueMemberships.length !== 1 || stamp.issueMemberships[0].issueId !== filed.issueId
+  );
+  if (moved) {
+    return {
+      state: "changed",
+      reason: `${await named(moved.id)} is no longer filed only where the import filed it, so the row was left alone with all its stamps.`,
+    };
+  }
+  const grown = stamps.find((stamp) => stamp.variants.length > 0);
+  if (grown) {
+    return {
+      state: "changed",
+      reason: `${await named(grown.id)} has variants of its own now, so the row was left alone with all its stamps.`,
+    };
+  }
+  const held = await importedStampsHeldMessage(context, stampIds);
+  return held ? { state: "refused", reason: held } : { state: "ready" };
+}
+
+/**
  * Delete the stamps a file import's row created, for its revert (#3111) — the stamp delete dialog's
- * own write, as `delete_stamp` makes it, a variant before the stamp it is filed under. The caller
- * has checked {@link importedStampsHeldMessage} first; `reparent` brings up rather than takes a
- * variant added between that check and this write.
+ * own write, as `delete_stamp` makes it, a variant before the stamp it is filed under, in one
+ * transaction: all of them go or none does (#3789). The caller has checked
+ * {@link importedStampsHeldMessage} first; a variant added between that check and this write is
+ * brought up rather than taken, and a copy added then refuses the delete.
  */
 export async function deleteImportedStamps(context: OperationContext, stampIds: readonly string[]): Promise<void> {
   const stamps = await collectionDb(context.collectionId).stamp.findMany({
@@ -421,7 +466,7 @@ export async function deleteImportedStamps(context: OperationContext, stampIds: 
     return level;
   };
   const deepestFirst = [...stamps].sort((a, b) => depth(b.id) - depth(a.id));
-  for (const stamp of deepestFirst) await deleteStamp(context.ownerId, context.collectionId, stamp.id, "reparent");
+  await deleteStampsWithoutCopies(context.ownerId, context.collectionId, deepestFirst.map((stamp) => stamp.id));
 }
 
 /** This module's operations, in the order the registry lists them (#3304). */

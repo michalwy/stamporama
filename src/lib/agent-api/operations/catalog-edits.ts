@@ -23,13 +23,15 @@ import {
   createIssue,
   updateIssue,
   type AutoCreateStampsInput,
+  type JoinedChecklist,
 } from "../../issues";
 import { STAMP_ATTRIBUTE_KINDS, type StampAttributeInput, type StampAttributeKind } from "../../stamp-attribute-kinds";
 import { getStampAttributeLists } from "../../stamp-attributes";
 import { getStampSizePresets } from "../../stamp-size-presets";
-import { getStampCatalogNumber } from "../../stamps";
 import { updateStampWithCatalog } from "../../shell/stamp-tree-writes";
 import type { TranslationValueMap } from "../../translations";
+import { findPricedStampsBecomingUmbrellas } from "../../umbrella-prices";
+import type { UmbrellaWithOwnPrices } from "../../umbrella-prices-question";
 import { nothingToJoin, parseJoinedPrefixes, resolvedCatalogues, sameResolvedCatalogues } from "../area-reads";
 import { checkBatchSize, countStatuses, parseLineFields, parsePairFields, refusalOf, refused, type BatchRefusal } from "../batch";
 import {
@@ -684,24 +686,108 @@ export const createIssueOperation: Operation = {
 
 // ── Adding stamps and variants ─────────────────────────────────────────────
 
+const ISSUE_SELECT = {
+  id: true,
+  name: true,
+  year: true,
+  collectionAreaId: true,
+  catalogNumbers: { select: { catalogVendorId: true, firstNumber: true, lastNumber: true } },
+  catalogPrefixes: { select: { catalogVendorId: true, areaPrefix: true, prefixJoined: true } },
+} as const;
+
+function unknownIssue(issueId: string) {
+  return notFound(
+    `No issue with id "${issueId}" is in this token's collection. Use \`search_collection\` or \`get_stamp\` to find the right id.`
+  );
+}
+
 async function loadIssue(context: OperationContext, issueId: string) {
   const issue = await collectionDb(context.collectionId).issue.findFirst({
     where: { id: issueId, collectionId: context.collectionId },
-    select: {
-      id: true,
-      name: true,
-      year: true,
-      collectionAreaId: true,
-      catalogNumbers: { select: { catalogVendorId: true, firstNumber: true, lastNumber: true } },
-      catalogPrefixes: { select: { catalogVendorId: true, areaPrefix: true, prefixJoined: true } },
-    },
+    select: ISSUE_SELECT,
   });
-  if (!issue) {
-    throw notFound(
-      `No issue with id "${issueId}" is in this token's collection. Use \`search_collection\` or \`get_stamp\` to find the right id.`
-    );
-  }
+  if (!issue) throw unknownIssue(issueId);
   return issue;
+}
+
+/** The stamp a run of variants hangs under, with what its rules ask of it. */
+interface BaseStamp {
+  readonly id: string;
+  readonly catalogNumbers: readonly { catalogVendorId: string; number: string }[];
+  readonly issueMemberships: readonly { issueId: string }[];
+  readonly variants: Parameters<typeof isUnknownVariantStamp>[0]["variants"];
+}
+
+/**
+ * What `add_issue_stamps` and `add_stamp_variants` read of the collection before they write: the
+ * issues, each with its own checklists, the base stamps and the subtypes. Loaded at once for
+ * everything the caller names — one issue or stamp for a call of the tool, a whole file's for an
+ * import's preview (#3789) — so both are judged by the same rules over the same reading.
+ */
+export interface AddSources {
+  readonly issues: ReadonlyMap<string, { readonly id: string; readonly collectionAreaId: string }>;
+  readonly checklists: ReadonlyMap<string, readonly { readonly id: string; readonly name: string }[]>;
+  readonly stamps: ReadonlyMap<string, BaseStamp>;
+  readonly subtypes: readonly { readonly id: string; readonly name: string; readonly isDefault: boolean; readonly actsAsVariant: boolean }[];
+}
+
+/** How many ids one statement of {@link loadAddSources} asks about. */
+const SOURCE_BATCH = 1_000;
+
+async function inBatches<T>(ids: readonly string[], read: (chunk: string[]) => Promise<T[]>): Promise<T[]> {
+  const wanted = [...new Set(ids)];
+  const out: T[] = [];
+  for (let i = 0; i < wanted.length; i += SOURCE_BATCH) out.push(...(await read(wanted.slice(i, i + SOURCE_BATCH))));
+  return out;
+}
+
+export async function loadAddSources(
+  context: OperationContext,
+  named: { readonly issueIds?: readonly string[]; readonly stampIds?: readonly string[] }
+): Promise<AddSources> {
+  const { collectionId } = context;
+  const db = collectionDb(collectionId);
+  const stamps: BaseStamp[] = await inBatches(named.stampIds ?? [], (chunk) =>
+    db.stamp.findMany({
+      where: { id: { in: chunk }, collectionId },
+      select: {
+        id: true,
+        catalogNumbers: { select: { catalogVendorId: true, number: true } },
+        issueMemberships: { select: { issueId: true }, orderBy: { issueId: "asc" } },
+        variants: { select: VARIANT_FLAG_SELECT },
+      },
+    })
+  );
+  const issues = await inBatches([...(named.issueIds ?? []), ...stamps.flatMap((stamp) => stamp.issueMemberships.map((row) => row.issueId))], (chunk) =>
+    db.issue.findMany({ where: { id: { in: chunk }, collectionId }, select: { id: true, collectionAreaId: true } })
+  );
+  // Only the stamps added straight to an issue join a checklist, and only variants carry a subtype.
+  const checklists = await inBatches(named.issueIds ?? [], (chunk) =>
+    db.checklist.findMany({
+      where: { collectionId, issueId: { in: chunk } },
+      orderBy: [...CHECKLIST_ORDER],
+      select: { id: true, name: true, issueId: true },
+    })
+  );
+  const subtypes =
+    stamps.length === 0
+      ? []
+      : await db.stampSubtype.findMany({
+          where: { collectionId },
+          orderBy: { sortOrder: "asc" },
+          select: { id: true, name: true, isDefault: true, actsAsVariant: true },
+        });
+  const byIssue = new Map<string, { id: string; name: string }[]>();
+  for (const { id, name, issueId } of checklists) {
+    if (issueId === null) continue;
+    byIssue.set(issueId, [...(byIssue.get(issueId) ?? []), { id, name }]);
+  }
+  return {
+    issues: new Map(issues.map((issue) => [issue.id, issue])),
+    checklists: byIssue,
+    stamps: new Map(stamps.map((stamp) => [stamp.id, stamp])),
+    subtypes,
+  };
 }
 
 /** What `add_issue_stamps`' `checklist` says to put the new stamps on no checklist (#3677). */
@@ -712,19 +798,13 @@ const NO_CHECKLIST = "none";
  * standard or specialised — or `none`. Left out, the write's default, the issue's first standard one.
  * Anything else, a checklist spanning issues included, is refused with the issue's own to choose from.
  */
-async function resolveAddChecklist(
-  context: OperationContext,
-  issueId: string,
+function resolveAddChecklist(
+  own: readonly { readonly id: string; readonly name: string }[],
   ref: string | null
-): Promise<{ checklistId?: string; noChecklist?: boolean }> {
+): { checklistId?: string; noChecklist?: boolean } {
   if (ref === null) return {};
   const wanted = ref.trim();
   if (wanted.toLocaleLowerCase() === NO_CHECKLIST) return { noChecklist: true };
-  const own = await collectionDb(context.collectionId).checklist.findMany({
-    where: { collectionId: context.collectionId, issueId },
-    orderBy: [...CHECKLIST_ORDER],
-    select: { id: true, name: true },
-  });
   if (own.some((checklist) => checklist.id === wanted)) return { checklistId: wanted };
   const choices =
     own.length === 0
@@ -748,6 +828,59 @@ async function joinedChecklist(
   return entry ? { checklistId: entry.checklist.id, name: entry.checklist.name } : null;
 }
 
+/** The stamps `add_issue_stamps` would add, every rule of the call checked but one: whether the
+ *  collection already has one of their numbers ({@link refuseDuplicates}, over `candidates`). */
+export interface IssueStampsPlan {
+  readonly issueId: string;
+  readonly input: AutoCreateStampsInput;
+  readonly sizePresetId: string | null;
+  readonly joins: { checklistId?: string; noChecklist?: boolean };
+  readonly prefixContext: CatalogPrefixContext;
+  readonly candidates: { catalogVendorId: string; number: string }[];
+}
+
+/**
+ * `add_issue_stamps`' body read and checked, nothing written — what the tool runs before its write,
+ * and what a file import's preview runs for each row (#3789), which finds the duplicates itself, over
+ * the whole file at once.
+ */
+export async function planIssueStamps(
+  context: OperationContext,
+  world: CatalogueWorld,
+  sources: AddSources,
+  params: ParsedParams
+): Promise<IssueStampsPlan> {
+  const issueId = requiredString(params, "issue_id");
+  const issue = sources.issues.get(issueId);
+  if (!issue) throw unknownIssue(issueId);
+  const specs = parseCatalogueSpecs(world, issue.collectionAreaId, stringList(params, "catalog_numbers"), "catalog_numbers");
+  const input = generatedStamps(specs, "catalog_numbers");
+  const presetRef = optionalString(params, "size_preset");
+  return {
+    issueId: issue.id,
+    input,
+    sizePresetId: presetRef !== null ? await resolveSizePreset(context, presetRef) : null,
+    joins: resolveAddChecklist(sources.checklists.get(issue.id) ?? [], optionalString(params, "checklist")),
+    prefixContext: { areaId: issue.collectionAreaId, issueId: issue.id },
+    candidates: candidatesOf(input),
+  };
+}
+
+/** `add_issue_stamps`' write: the numbers the collection has refused, and the stamps added.
+ *  `alongside` runs in the transaction that creates them, as {@link createPlannedIssue}'s does. */
+export async function addPlannedIssueStamps(
+  context: OperationContext,
+  plan: IssueStampsPlan,
+  alongside?: (tx: DbTransaction, created: { stampIds: string[]; checklist: JoinedChecklist | null }) => Promise<void>
+): Promise<string[]> {
+  await refuseDuplicates(context, plan.prefixContext, plan.candidates);
+  return addStampRangeToIssue(context.ownerId, context.collectionId, plan.issueId, plan.input, {
+    sizePresetId: plan.sizePresetId,
+    ...plan.joins,
+    alongside,
+  });
+}
+
 export async function addIssueStampsFromParams(
   context: OperationContext,
   params: ParsedParams
@@ -757,23 +890,13 @@ export async function addIssueStampsFromParams(
   checklist: { checklistId: string; name: string } | null;
   createdStamps: AgentCreatedStamp[];
 }> {
-  const issue = await loadIssue(context, requiredString(params, "issue_id"));
-  const world = await loadCatalogueWorld(context);
-  const specs = parseCatalogueSpecs(world, issue.collectionAreaId, stringList(params, "catalog_numbers"), "catalog_numbers");
-  const input = generatedStamps(specs, "catalog_numbers");
-  const presetRef = optionalString(params, "size_preset");
-  const sizePresetId = presetRef !== null ? await resolveSizePreset(context, presetRef) : null;
-  const joins = await resolveAddChecklist(context, issue.id, optionalString(params, "checklist"));
-
-  await refuseDuplicates(context, { areaId: issue.collectionAreaId, issueId: issue.id }, candidatesOf(input));
-  const stampIds = await addStampRangeToIssue(context.ownerId, context.collectionId, issue.id, input, {
-    sizePresetId,
-    ...joins,
-  });
+  const sources = await loadAddSources(context, { issueIds: [requiredString(params, "issue_id")] });
+  const plan = await planIssueStamps(context, await loadCatalogueWorld(context), sources, params);
+  const stampIds = await addPlannedIssueStamps(context, plan);
   const header = await loadCollectionHeader(context);
   return {
-    issueId: issue.id,
-    path: collectionPath(header, `/issues/${issue.id}`),
+    issueId: plan.issueId,
+    path: collectionPath(header, `/issues/${plan.issueId}`),
     checklist: await joinedChecklist(context, stampIds[0]),
     createdStamps: await createdStamps(context, stampIds),
   };
@@ -783,7 +906,7 @@ export const addIssueStampsOperation: Operation = {
   name: "add_issue_stamps",
   method: "POST",
   path: "/issues/{issue_id}/stamps",
-  description: `Add stamps to an existing issue, one per catalogue number, the way the issue's Add range dialog does — a single number adds one stamp. Each catalogue's numbers are ${NUMBERS_SYNTAX} — so a dash always reads as a range here; a stamp whose own number is written like one (a se-tenant strip catalogued as \`1022B-1025B\`) is added under another of its numbers and given that one with \`update_stamp\`, which takes a number as written. New stamps go at the end of the issue's order and on its first standard checklist — or on the one named in \`checklist\`, or on none — and take the issue's year. A catalogue number this collection already has is refused with the stamp that has it. The issue's declared range is not widened; correct it with \`update_issue\`.`,
+  description: `Add stamps to an existing issue, one per catalogue number, the way the issue's Add range dialog does — a single number adds one stamp. Each catalogue's numbers are ${NUMBERS_SYNTAX} — so a dash always reads as a range here; a stamp whose own number is written like one (a se-tenant strip catalogued as \`1022B-1025B\`) is added under another of its numbers and given that one with \`update_stamp\`, which takes a number as written. New stamps go at the end of the issue's order and on its first standard checklist — or on the one named in \`checklist\`, or on none — and take the issue's year. A catalogue number this collection already has is refused with the stamp that has it. The issue's declared range is not widened; correct it with \`update_issue\`. For stamps of more than a few issues, send one file instead: \`create_import\` with \`kind\` \`issue_stamps\`, a row a call of this tool.`,
   writes: true,
   parameters: [
     { name: "issue_id", in: "path", type: "string", required: true, description: "The issue's id, as `search_collection` or `get_stamp` reports it." },
@@ -811,8 +934,8 @@ export const addIssueStampsOperation: Operation = {
 /**
  * The subtype a reference names, by id or name, as the variant range dialog and the stamp form
  * offer them — the collection's whole dictionary, in its order, so a refusal lists them as Settings
- * does. One resolver for `add_stamp_variants` and `update_stamp`, so a name one accepts the other
- * accepts too.
+ * does. `add_stamp_variants` reads the same dictionary through {@link loadAddSources}, so a name one
+ * accepts the other accepts too.
  */
 async function resolveSubtype(context: OperationContext, ref: string): Promise<string> {
   const subtypes = await collectionDb(context.collectionId).stampSubtype.findMany({
@@ -838,6 +961,12 @@ function ownPricesKept(umbrellas: readonly { priceCount: number; editions: strin
   return umbrella ? { priceCount: umbrella.priceCount, editions: umbrella.editions, note: OWN_PRICES_KEPT_NOTE } : null;
 }
 
+function unknownStamp(stampId: string) {
+  return notFound(
+    `No stamp with id "${stampId}" is in this token's collection. Use \`search_collection\` or \`resolve_catalog_numbers\` to find the right id.`
+  );
+}
+
 async function loadStamp(context: OperationContext, stampId: string) {
   const stamp = await collectionDb(context.collectionId).stamp.findFirst({
     where: { id: stampId, collectionId: context.collectionId },
@@ -854,25 +983,45 @@ async function loadStamp(context: OperationContext, stampId: string) {
       issueFormatId: true,
     },
   });
-  if (!stamp) {
-    throw notFound(
-      `No stamp with id "${stampId}" is in this token's collection. Use \`search_collection\` or \`resolve_catalog_numbers\` to find the right id.`
-    );
-  }
+  if (!stamp) throw unknownStamp(stampId);
   return stamp;
 }
 
-export async function addStampVariantsFromParams(
-  context: OperationContext,
-  params: ParsedParams
-): Promise<{
-  stampId: string;
-  issueId: string;
-  path: string;
-  createdStamps: AgentCreatedStamp[];
-  ownPricesKept: AgentOwnPricesKept | null;
-}> {
-  const stamp = await loadStamp(context, await stampIdFromRef(context, requiredString(params, "stamp_id"), "stamp_id"));
+const BASE_NOT_AN_UMBRELLA =
+  '"base_can_be_main_type" is an umbrella\'s option, and the base stamp has no variants while these are not variants either — their subtype does not act as a variant. Pick a variant `subtype`, or leave the option out. Nothing was changed.';
+
+/** The refusal of `base_can_be_main_type` on a base stamp the run leaves no umbrella. */
+export function baseNotAnUmbrella() {
+  return invalidRequest(BASE_NOT_AN_UMBRELLA);
+}
+
+/** The variants `add_stamp_variants` would add, every rule of the call checked but two: whether the
+ *  collection has one of their numbers, and `needsUmbrella`. */
+export interface StampVariantsPlan {
+  readonly stampId: string;
+  readonly issueId: string;
+  readonly catalogVendorId: string;
+  readonly numbers: string[];
+  /** The subtype named, or null for the collection's default. */
+  readonly subtypeId: string | null;
+  readonly baseCanBeMainType: boolean | null;
+  /** The run gives the base stamp its first variants. */
+  readonly makesUmbrella: boolean;
+  /** `base_can_be_main_type` was sent for a base stamp that is no umbrella and that this run makes
+   *  none: {@link baseNotAnUmbrella}, unless an earlier row of the same file gives it a variant. */
+  readonly needsUmbrella: boolean;
+  readonly prefixContext: CatalogPrefixContext;
+  readonly candidates: { catalogVendorId: string; number: string }[];
+}
+
+/**
+ * `add_stamp_variants`' body read and checked, nothing written — what the tool runs before its
+ * write, and what a file import's preview runs for each row (#3789). `stampId` is the base stamp
+ * `stamp_id` names, already found.
+ */
+export function planStampVariants(world: CatalogueWorld, sources: AddSources, stampId: string, params: ParsedParams): StampVariantsPlan {
+  const stamp = sources.stamps.get(stampId);
+  if (!stamp) throw unknownStamp(stampId);
   const memberships = stamp.issueMemberships.map((row) => row.issueId);
   const issueParam = optionalString(params, "issue_id");
   let issueId: string;
@@ -891,8 +1040,8 @@ export async function addStampVariantsFromParams(
   } else {
     throw invalidRequest('The stamp is filed under several issues. Name the one its variants belong to in "issue_id".', memberships);
   }
-  const issue = await loadIssue(context, issueId);
-  const world = await loadCatalogueWorld(context);
+  const issue = sources.issues.get(issueId);
+  if (!issue) throw unknownIssue(issueId);
 
   const catalogueRef = optionalString(params, "catalogue");
   let catalogVendorId: string;
@@ -910,11 +1059,10 @@ export async function addStampVariantsFromParams(
   }
 
   const raw = requiredString(params, "numbers");
-  const baseNumber = await getStampCatalogNumber(context.ownerId, context.collectionId, stamp.id, catalogVendorId);
   // The dialog's choice (#2671, #2672): suffixes unless the agent says full numbers, never guessed
   // from the spec — `x2` under `88B` is `88Bx2`, as in the dialog.
   const mode: VariantNumberMode = optionalString(params, "number_mode") === "full" ? "full" : "suffixes";
-  const base = baseNumber?.trim() ?? "";
+  const base = stamp.catalogNumbers.find((row) => row.catalogVendorId === catalogVendorId)?.number.trim() ?? "";
   if (mode === "suffixes" && !base) {
     throw invalidRequest(
       'The base stamp has no number in this catalogue, so suffixes have nothing to hang off. Send "number_mode": "full" and write each variant\'s number in full.'
@@ -935,69 +1083,111 @@ export async function addStampVariantsFromParams(
   }
 
   const subtypeRef = optionalString(params, "subtype");
-  const subtypeId = subtypeRef !== null ? await resolveSubtype(context, subtypeRef) : null;
+  const subtypeId = subtypeRef !== null ? resolveVocabularyValue(subtypeRef, [...sources.subtypes], { vocabulary: "subtype", parameter: "subtype" }) : null;
 
   // The base stamp's "can also be the main type" option, set with the run (#2877; the owner,
   // 2026-12-08) — the add-variant dialogs' *Parent is also the main type* box. Only an umbrella has
   // it, so yes is refused up front when the base stamp has no variant and these are not variants.
   const baseCanBeMainType = optionalBoolean(params, "base_can_be_main_type");
-  if (baseCanBeMainType === true) {
-    const kind =
-      subtypeId ??
-      (
-        await collectionDb(context.collectionId).stampSubtype.findFirst({
-          where: { collectionId: context.collectionId, isDefault: true },
-          select: { id: true },
-        })
-      )?.id ??
-      null;
-    const kindIsVariant = kind
-      ? ((await collectionDb(context.collectionId).stampSubtype.findUnique({ where: { id: kind }, select: { actsAsVariant: true } }))
-          ?.actsAsVariant ?? false)
-      : false;
-    if (!kindIsVariant) {
-      const flags = await collectionDb(context.collectionId).stamp.findUniqueOrThrow({
-        where: { id: stamp.id },
-        select: { variants: { select: VARIANT_FLAG_SELECT } },
-      });
-      if (!isUnknownVariantStamp(flags)) {
-        throw invalidRequest(
-          '"base_can_be_main_type" is an umbrella\'s option, and the base stamp has no variants while these are not variants either — their subtype does not act as a variant. Pick a variant `subtype`, or leave the option out. Nothing was changed.'
-        );
-      }
-    }
-  }
-
-  await refuseDuplicates(
-    context,
-    { areaId: issue.collectionAreaId, issueId },
-    parsed.numbers.map((number) => ({ catalogVendorId, number }))
-  );
-  // The collector's screens ask whether a priced stamp gaining its first variant keeps its prices
-  // (#1573). This surface does not ask: the prices stay, and the answer says so, so the assistant
-  // can clear them through `clear_catalog_prices` once the collector has said to.
-  const { stampIds, umbrellas } = await addVariantRangeToStamp(
-    context.ownerId,
-    context.collectionId,
-    issueId,
-    stamp.id,
-    {
-      catalogVendorId,
-      numbers: parsed.numbers,
-      subtypeId,
-      umbrellaPrices: "keep",
-      ...(baseCanBeMainType !== null ? { parentCanBeMainType: baseCanBeMainType } : {}),
-    }
-  );
-  const header = await loadCollectionHeader(context);
+  const kind = sources.subtypes.find((subtype) => (subtypeId === null ? subtype.isDefault : subtype.id === subtypeId));
+  const kindIsVariant = kind?.actsAsVariant ?? false;
+  const isUmbrella = isUnknownVariantStamp({ variants: [...stamp.variants] });
   return {
     stampId: stamp.id,
     issueId,
-    path: collectionPath(header, `/stamps/${stamp.id}`),
-    createdStamps: await createdStamps(context, stampIds),
-    // Kept as the main type's own prices (#2873) when the base stamp is said to be one — nothing to
-    // ask the collector about.
-    ownPricesKept: baseCanBeMainType === true ? null : ownPricesKept(umbrellas),
+    catalogVendorId,
+    numbers: parsed.numbers,
+    subtypeId,
+    baseCanBeMainType,
+    makesUmbrella: kindIsVariant && !isUmbrella,
+    needsUmbrella: baseCanBeMainType === true && !kindIsVariant && !isUmbrella,
+    prefixContext: { areaId: issue.collectionAreaId, issueId },
+    candidates: parsed.numbers.map((number) => ({ catalogVendorId, number })),
+  };
+}
+
+/** What `add_stamp_variants` wrote: the variants, the base stamp's own prices left in place, and
+ *  whether the run changed its main-type option. */
+export interface AddedVariants {
+  readonly stampIds: string[];
+  readonly ownPricesKept: AgentOwnPricesKept | null;
+  readonly mainTypeChanged: boolean;
+}
+
+/** `add_stamp_variants`' write: what the plan left to check refused, and the variants added.
+ *  `alongside` runs in the transaction that creates them, as {@link createPlannedIssue}'s does. */
+export async function addPlannedStampVariants(
+  context: OperationContext,
+  plan: StampVariantsPlan,
+  alongside?: (tx: DbTransaction, added: AddedVariants) => Promise<void>
+): Promise<Pick<AddedVariants, "stampIds" | "ownPricesKept">> {
+  if (plan.needsUmbrella) throw baseNotAnUmbrella();
+  await refuseDuplicates(context, plan.prefixContext, plan.candidates);
+  // The collector's screens ask whether a priced stamp gaining its first variant keeps its prices
+  // (#1573). This surface does not ask: the prices stay, and the answer says so, so the assistant
+  // can clear them through `clear_catalog_prices` once the collector has said to. They are kept as
+  // the main type's own prices (#2873) when the base stamp is said to be one — nothing to ask then.
+  const kept = (umbrellas: readonly UmbrellaWithOwnPrices[]) => (plan.baseCanBeMainType === true ? null : ownPricesKept(umbrellas));
+  const { stampIds, umbrellas } = await addVariantRangeToStamp(
+    context.ownerId,
+    context.collectionId,
+    plan.issueId,
+    plan.stampId,
+    {
+      catalogVendorId: plan.catalogVendorId,
+      numbers: plan.numbers,
+      subtypeId: plan.subtypeId,
+      umbrellaPrices: "keep",
+      ...(plan.baseCanBeMainType !== null ? { parentCanBeMainType: plan.baseCanBeMainType } : {}),
+    },
+    alongside
+      ? {
+          alongside: (tx, created) =>
+            alongside(tx, {
+              stampIds: created.stampIds,
+              ownPricesKept: kept(created.umbrellas),
+              mainTypeChanged: created.mainTypeChanged,
+            }),
+        }
+      : {}
+  );
+  return { stampIds, ownPricesKept: kept(umbrellas) };
+}
+
+/** Of `stampIds`, the stamps that have catalogue prices of their own and no variant yet — whose
+ *  first variants would leave those prices in place — each with the prices it has: what a file's
+ *  preview says before `add_stamp_variants` says it of the write (#3789). */
+export async function pricedStampsWithoutVariants(
+  context: OperationContext,
+  stampIds: readonly string[]
+): Promise<Map<string, { priceCount: number; editions: string[] }>> {
+  const found = await inBatches(stampIds, (chunk) =>
+    findPricedStampsBecomingUmbrellas(collectionDb(context.collectionId), context.collectionId, chunk)
+  );
+  return new Map(found.map((umbrella) => [umbrella.stampId, { priceCount: umbrella.priceCount, editions: umbrella.editions }]));
+}
+
+export async function addStampVariantsFromParams(
+  context: OperationContext,
+  params: ParsedParams
+): Promise<{
+  stampId: string;
+  issueId: string;
+  path: string;
+  createdStamps: AgentCreatedStamp[];
+  ownPricesKept: AgentOwnPricesKept | null;
+}> {
+  const stampId = await stampIdFromRef(context, requiredString(params, "stamp_id"), "stamp_id");
+  const sources = await loadAddSources(context, { stampIds: [stampId] });
+  const plan = planStampVariants(await loadCatalogueWorld(context), sources, stampId, params);
+  const added = await addPlannedStampVariants(context, plan);
+  const header = await loadCollectionHeader(context);
+  return {
+    stampId: plan.stampId,
+    issueId: plan.issueId,
+    path: collectionPath(header, `/stamps/${plan.stampId}`),
+    createdStamps: await createdStamps(context, added.stampIds),
+    ownPricesKept: added.ownPricesKept,
   };
 }
 
@@ -1006,7 +1196,7 @@ export const addStampVariantsOperation: Operation = {
   method: "POST",
   path: "/stamps/{stamp_id}/variants",
   description:
-    "Add a run of variants under one stamp, the way the collector's variant range dialog does. `numbers` is read as `number_mode` says, as the dialog's Suffixes / Full numbers choice: by default every piece is a suffix hung off the base stamp's number, digits or not — `a-f` under `240` makes `240a` … `240f`, `I-III` makes Roman-numbered ones, `x2, y3` under `88B` makes `88Bx2` and `88By3`; with `number_mode` `full` every piece is a full number taken as written (`240a-240c`, `309AP`). Every variant carries the same subtype, the base stamp's year, no name and no checklist entry, and goes at the end of the issue's order. A catalogue number this collection already has is refused with the stamp that has it.",
+    "Add a run of variants under one stamp, the way the collector's variant range dialog does. `numbers` is read as `number_mode` says, as the dialog's Suffixes / Full numbers choice: by default every piece is a suffix hung off the base stamp's number, digits or not — `a-f` under `240` makes `240a` … `240f`, `I-III` makes Roman-numbered ones, `x2, y3` under `88B` makes `88Bx2` and `88By3`; with `number_mode` `full` every piece is a full number taken as written (`240a-240c`, `309AP`). Every variant carries the same subtype, the base stamp's year, no name and no checklist entry, and goes at the end of the issue's order. A catalogue number this collection already has is refused with the stamp that has it. For variants of more than a few stamps, send one file instead: `create_import` with `kind` `stamp_variants`, a row a call of this tool.",
   writes: true,
   parameters: [
     { name: "stamp_id", in: "path", type: "string", required: true, description: "The base stamp's id, as `search_collection` or `resolve_catalog_numbers` reports it. A stamp may also be named by its short number, `st 123`." },
@@ -1407,6 +1597,23 @@ export async function writeStampIssueFormat(context: OperationContext, stampId: 
     issuedDay: stamp.issuedDay,
     catalogNumbers: stamp.catalogNumbers.map((row) => ({ catalogVendorId: row.catalogVendorId, number: row.number })),
     issueFormatId,
+  });
+}
+
+/**
+ * A base stamp's "can also be the main type" option put back as a file import's revert finds it
+ * recorded (#3789), and nothing else of the stamp. The stamp form's write, as
+ * {@link writeStampIssueFormat} makes it.
+ */
+export async function restoreBaseMainType(context: OperationContext, stampId: string, canBeMainType: boolean): Promise<void> {
+  const stamp = await loadStamp(context, stampId);
+  await updateStampWithCatalog(context.ownerId, context.collectionId, stamp.id, {
+    name: stamp.name,
+    issuedYear: stamp.issuedYear,
+    issuedMonth: stamp.issuedMonth,
+    issuedDay: stamp.issuedDay,
+    catalogNumbers: stamp.catalogNumbers.map((row) => ({ catalogVendorId: row.catalogVendorId, number: row.number })),
+    canBeMainType,
   });
 }
 
