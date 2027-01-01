@@ -112,6 +112,7 @@ export const MODULES: readonly ModuleDefinition[] = [
       "deployment-id",
       "server-action-key",
       "text-input",
+      "text-stream",
       "upload-chunk-rules",
       "source-code",
       "policy-links",

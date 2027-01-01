@@ -28,6 +28,7 @@ import { AGENT_FILE_LINK_LIMIT } from "@/lib/endpoint-rate-limits";
 import { clientAddress } from "@/lib/rate-limit";
 import { rateLimit } from "@/lib/rate-limit-store";
 import { logError } from "@/lib/platform/server-log";
+import { textStream } from "@/lib/text-stream";
 
 // Where a one-time file link is followed (#3107, #3108).
 //
@@ -90,30 +91,16 @@ async function linkFor(
   return link;
 }
 
-/** A generator of text as a byte stream that reads it only as fast as the client takes it. */
-function textStream(chunks: AsyncGenerator<string>): ReadableStream<Uint8Array> {
-  const encoder = new TextEncoder();
-  return new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      try {
-        const next = await chunks.next();
-        if (next.done) controller.close();
-        else if (next.value.length > 0) controller.enqueue(encoder.encode(next.value));
-      } catch (error) {
-        // The headers are gone by now, so the only honest signal left is a broken stream: the
-        // reader sees a download that did not finish, and the counts it was given say how short.
-        logError("[api/files] file failed mid-way", error);
-        controller.error(error);
-      }
-    },
-    async cancel() {
-      await chunks.return(undefined);
-    },
-  });
+/**
+ * The headers are gone by the time a file fails, so the only honest signal left is a broken stream:
+ * the reader sees a download that did not finish, and the counts it was given say how short.
+ */
+function fileFailed(error: unknown): void {
+  logError("[api/files] file failed mid-way", error);
 }
 
 function fileResponse(chunks: AsyncGenerator<string>, contentType: string, fileName: string): Response {
-  return new Response(textStream(chunks), {
+  return new Response(textStream(chunks, fileFailed), {
     status: 200,
     headers: {
       "Content-Type": contentType,
