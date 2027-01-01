@@ -998,12 +998,22 @@ export async function ensureIssueChecklist(
   collectionId: string,
   issueId: string
 ): Promise<string> {
+  return (await ensureIssueChecklistIn(tx, collectionId, issueId)).id;
+}
+
+/** {@link ensureIssueChecklist}, saying also whether this call made the checklist (#3789) — what a
+ *  file import keeps, so that its revert takes back a checklist it made and no other. */
+export async function ensureIssueChecklistIn(
+  tx: DbTransaction,
+  collectionId: string,
+  issueId: string
+): Promise<{ id: string; created: boolean }> {
   const existing = await tx.checklist.findFirst({
     where: { collectionId, issueId, kind: "standard" },
     orderBy: [...CHECKLIST_ORDER],
     select: { id: true },
   });
-  if (existing) return existing.id;
+  if (existing) return { id: existing.id, created: false };
   const issue = await tx.issue.findFirst({
     where: { id: issueId, collectionId },
     select: { name: true },
@@ -1024,7 +1034,7 @@ export async function ensureIssueChecklist(
     },
     select: { id: true },
   });
-  return created.id;
+  return { id: created.id, created: true };
 }
 
 /**

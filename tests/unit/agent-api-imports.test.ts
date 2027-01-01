@@ -40,8 +40,10 @@ import {
   parseColnectIdRow,
   parseIssueFormatRow,
   parseIssueRow,
+  parseIssueStampsRow,
   parsePriceRow,
   parseStampNamesRow,
+  parseStampVariantsRow,
   parseTranslationRow,
   priceAmountOf,
   readCatalogNumbersPayload,
@@ -51,12 +53,16 @@ import {
   readImportLinkSpec,
   readIssueFormatPayload,
   readIssuePayload,
+  readIssueStampsPayload,
   readPricePayload,
   readStampNamesPayload,
+  readStampVariantsPayload,
   readTranslationPayload,
+  sameVariantRun,
   simulateCatalogNumberRows,
   simulateColnectIdRows,
   simulateIssueRows,
+  simulateVariantRows,
   stampNameStep,
   stampNamesKept,
   translationKept,
@@ -85,7 +91,7 @@ function reason<R>(parsed: ParsedImportRow<R>): string {
 
 describe("an import's kind", () => {
   it("is one of the tools a file can stand in for", () => {
-    assert.deepEqual([...IMPORT_KINDS], ["colnect_ids", "catalog_numbers", "prices", "checklists", "issues", "translations", "stamp_names", "issue_formats"]);
+    assert.deepEqual([...IMPORT_KINDS], ["colnect_ids", "catalog_numbers", "prices", "checklists", "issues", "translations", "stamp_names", "issue_formats", "issue_stamps", "stamp_variants"]);
     assert.equal(isImportKind("prices"), true);
     assert.equal(isImportKind("stamp_names"), true);
     assert.equal(isImportKind("issue_formats"), true);
@@ -102,6 +108,8 @@ describe("an import's kind", () => {
       translations: "set_translations",
       stamp_names: "update_stamp",
       issue_formats: "update_stamps",
+      issue_stamps: "add_issue_stamps",
+      stamp_variants: "add_stamp_variants",
     });
   });
 
@@ -112,6 +120,9 @@ describe("an import's kind", () => {
     }
     // An issue's numbers may be listed one by one, in several catalogues (#3110).
     assert.deepEqual(importFileLimits("issues"), { maxRows: IMPORT_MAX_ROWS.issues, maxLineChars: 10_000 });
+    for (const kind of ["issue_stamps", "stamp_variants"] as const) {
+      assert.deepEqual(importFileLimits(kind), { maxRows: 10_000, maxLineChars: 10_000 }, kind);
+    }
     assert.deepEqual(importFileLimits("checklists"), { maxRows: 500, maxLineChars: 100_000 });
     assert.deepEqual(Object.keys(IMPORT_MAX_ROWS).sort(), [...IMPORT_KINDS].sort());
     assert.deepEqual(Object.keys(IMPORT_MAX_LINE_CHARS).sort(), [...IMPORT_KINDS].sort());
@@ -130,6 +141,8 @@ describe("an import's kind", () => {
     assert.equal(parseTranslationRow(IMPORT_ROW_EXAMPLE.translations).ok, true);
     assert.equal(parseStampNamesRow(fill(IMPORT_ROW_EXAMPLE.stamp_names)).ok, true);
     assert.equal(parseIssueFormatRow(fill(IMPORT_ROW_EXAMPLE.issue_formats)).ok, true);
+    assert.equal(parseIssueStampsRow(IMPORT_ROW_EXAMPLE.issue_stamps).ok, true);
+    assert.equal(parseStampVariantsRow(fill(IMPORT_ROW_EXAMPLE.stamp_variants)).ok, true);
   });
 });
 
@@ -931,6 +944,121 @@ describe("an issue_formats row (#3728)", () => {
     assert.equal(readIssueFormatPayload({ ...payload, before: "f2" }), null);
     assert.equal(readIssueFormatPayload({ ...payload, issueFormatId: undefined }), null);
     assert.equal(readIssueFormatPayload("x"), null);
+  });
+});
+
+describe("an issue_stamps row (#3789)", () => {
+  it("is the body of one add_issue_stamps call, under that tool's own names", () => {
+    const read = row(parseIssueStampsRow('{"issueId": " i1 ", "catalogNumbers": ["Mi: 512Zf, 513Zf"], "checklist": "none", "sizePreset": "Small"}'));
+    assert.deepEqual(read, {
+      issueId: "i1",
+      body: { issue_id: "i1", catalog_numbers: ["Mi: 512Zf, 513Zf"], checklist: "none", size_preset: "Small" },
+    });
+    assert.deepEqual(row(parseIssueStampsRow('{"issueId": "i1", "catalogNumbers": ["Mi: 1"], "checklist": null}')).body, {
+      issue_id: "i1",
+      catalog_numbers: ["Mi: 1"],
+    });
+  });
+
+  it("names an issue and its numbers, and nothing of another kind", () => {
+    assert.match(reason(parseIssueStampsRow('{"catalogNumbers": ["Mi: 1"]}')), /names no issue\. Add "issueId"/);
+    assert.match(reason(parseIssueStampsRow('{"issueId": 7, "catalogNumbers": ["Mi: 1"]}')), /names no issue/);
+    for (const numbers of ['"Mi: 1"', "[]", "[1]", "null"]) {
+      assert.match(reason(parseIssueStampsRow(`{"issueId": "i1", "catalogNumbers": ${numbers}}`)), /"catalogNumbers" must be a list of texts/, numbers);
+    }
+    assert.match(reason(parseIssueStampsRow('{"issueId": "i1", "catalogNumbers": ["Mi: 1"], "checklist": true}')), /"checklist" must be text/);
+    assert.match(reason(parseIssueStampsRow('{"issueId": "i1", "catalogNumbers": ["Mi: 1"], "stampId": "s1"}')), /"stampId" is not a field of an issue_stamps row/);
+  });
+
+  it("keeps the body, and the checklist the apply made for the stamps", () => {
+    const body = { issue_id: "i1", catalog_numbers: ["Mi: 1"] };
+    assert.deepEqual(readIssueStampsPayload({ body }), { body });
+    const after = { name: "Basic", type: "standard", names: {}, stampIds: ["s1"] };
+    const madeChecklist = { checklistId: "c1", after };
+    const kept = readIssueStampsPayload(JSON.parse(JSON.stringify({ body, madeChecklist })));
+    assert.deepEqual(kept, { body, madeChecklist });
+    assert.equal(readIssueStampsPayload({ body, madeChecklist: { checklistId: "c1" } }), null);
+    assert.equal(readIssueStampsPayload({ body: { catalog_numbers: ["Mi: 1"] } }), null);
+    assert.equal(readIssueStampsPayload(null), null);
+  });
+});
+
+describe("a stamp_variants row (#3789)", () => {
+  it("is the base stamp and the body of one add_stamp_variants call", () => {
+    const read = row(
+      parseStampVariantsRow(
+        '{"stampNo": "st 12", "numbers": "l, p, d", "numberMode": "suffixes", "catalogue": "Mi", "subtype": "Perforation", "baseCanBeMainType": false, "issueId": "i1"}'
+      )
+    );
+    assert.deepEqual(read, {
+      stampId: null,
+      stampNo: 12,
+      body: { numbers: "l, p, d", number_mode: "suffixes", catalogue: "Mi", subtype: "Perforation", issue_id: "i1", base_can_be_main_type: false },
+    });
+  });
+
+  it("names its base stamp as every kind does, and its numbers", () => {
+    assert.match(reason(parseStampVariantsRow('{"numbers": "a-c"}')), /names no stamp/);
+    assert.match(reason(parseStampVariantsRow('{"stampId": "s1"}')), /has no "numbers"/);
+    assert.match(reason(parseStampVariantsRow('{"stampId": "s1", "numbers": ["a"]}')), /"numbers" must be text/);
+    assert.match(reason(parseStampVariantsRow('{"stampId": "s1", "numbers": "a", "baseCanBeMainType": "yes"}')), /"baseCanBeMainType" must be true or false/);
+    assert.match(reason(parseStampVariantsRow('{"stampId": "s1", "numbers": "a", "checklist": "none"}')), /"checklist" is not a field of a stamp_variants row/);
+  });
+
+  it("is refused in its own spelling", () => {
+    assert.equal(
+      issueRowSpelling('Send "number_mode": "full", name "issue_id" or leave "base_can_be_main_type" out.'),
+      'Send "numberMode": "full", name "issueId" or leave "baseCanBeMainType" out.'
+    );
+  });
+
+  it("is walked in the order of the file: the first row to give a base stamp a variant makes it an umbrella", () => {
+    const at = (line: number, label: string, flags: { makesUmbrella?: boolean; needsUmbrella?: boolean; held?: boolean } = {}, stampId = "s1") => ({
+      line,
+      stampId,
+      held: flags.held ?? false,
+      makesUmbrella: flags.makesUmbrella ?? false,
+      needsUmbrella: flags.needsUmbrella ?? false,
+      identities: [{ key: label, label }],
+    });
+    const walked = simulateVariantRows([
+      at(1, "1x", { needsUmbrella: true }),
+      // Creates nothing, so it makes no umbrella either.
+      at(2, "1a", { held: true, makesUmbrella: true }),
+      at(3, "1b", { makesUmbrella: true }),
+      at(4, "1c", { makesUmbrella: true }),
+      at(5, "1d", { needsUmbrella: true }),
+      at(6, "1b", { makesUmbrella: true }, "s2"),
+      // Line 1 was refused, so its number is free.
+      at(7, "1x", {}, "s2"),
+    ]);
+    assert.deepEqual(
+      walked.map((verdict) => [verdict.line, verdict.notUmbrella, verdict.firstVariants, verdict.taken.map((number) => number.line)]),
+      [
+        [1, true, false, []],
+        [2, false, false, []],
+        [3, false, true, []],
+        [4, false, false, []],
+        [5, false, false, []],
+        [6, false, false, [3]],
+        [7, false, false, []],
+      ]
+    );
+  });
+
+  it("keeps the run the preview read, and knows another one", () => {
+    const run = { issueId: "i1", catalogVendorId: "v1", subtypeId: null, numbers: ["1a", "1b"] };
+    const payload = { stampId: "s1", body: { numbers: "a-b" }, run };
+    assert.deepEqual(readStampVariantsPayload(JSON.parse(JSON.stringify(payload))), payload);
+    assert.deepEqual(readStampVariantsPayload({ ...payload, mainTypeSet: true }), { ...payload, mainTypeSet: true });
+    assert.equal(readStampVariantsPayload({ ...payload, mainTypeSet: "yes" }), null);
+    assert.equal(readStampVariantsPayload({ ...payload, run: { ...run, numbers: null } }), null);
+    assert.equal(readStampVariantsPayload({ stampId: "s1", body: {} }), null);
+
+    assert.equal(sameVariantRun(run, { ...run, numbers: ["1a", "1b"] }), true);
+    for (const other of [{ issueId: "i2" }, { catalogVendorId: "v2" }, { subtypeId: "t1" }, { numbers: ["2a", "2b"] }, { numbers: ["1a"] }]) {
+      assert.equal(sameVariantRun(run, { ...run, ...other }), false, JSON.stringify(other));
+    }
   });
 });
 

@@ -87,6 +87,24 @@ async function deleteStampTreeTx(
   await tx.stamp.delete({ where: { id: stampId } });
 }
 
+/** Delete one stamp and bring its variants up a level, answering the issues it was filed under. The
+ *  caller re-derives the candidate copies and the checklists' order once it has deleted what it deletes. */
+async function deleteStampAloneTx(tx: DbTransaction, stampId: string, files: PhotoStorageRef[]): Promise<string[]> {
+  const stamp = await tx.stamp.findUniqueOrThrow({
+    where: { id: stampId },
+    select: { parentId: true },
+  });
+  await tx.stamp.updateMany({
+    where: { parentId: stampId },
+    data: { parentId: stamp.parentId },
+  });
+  const issues = await tx.issueMember.findMany({ where: { stampId }, select: { issueId: true } });
+  files.push(...(await stampPhotoStorageRefs(tx, [stampId])));
+  await clearStampFromCopiesTx(tx, stampId);
+  await tx.stamp.delete({ where: { id: stampId } });
+  return issues.map((m) => m.issueId);
+}
+
 export async function deleteStamp(
   ownerId: string,
   collectionId: string,
@@ -104,24 +122,13 @@ export async function deleteStamp(
 
   if (mode === "reparent") {
     await collectionDb(collectionId).$transaction(async (tx) => {
-      const stamp = await tx.stamp.findUniqueOrThrow({
-        where: { id: stampId },
-        select: { parentId: true },
-      });
-      await tx.stamp.updateMany({
-        where: { parentId: stampId },
-        data: { parentId: stamp.parentId },
-      });
-      const issues = await tx.issueMember.findMany({ where: { stampId }, select: { issueId: true } });
-      files.push(...(await stampPhotoStorageRefs(tx, [stampId])));
-      await clearStampFromCopiesTx(tx, stampId);
-      await tx.stamp.delete({ where: { id: stampId } });
+      const issueIds = await deleteStampAloneTx(tx, stampId, files);
       // The children moved up a level, which can join or split the variant trees a candidate set
       // spans (#1651).
       await refreshCandidateCopiesTx(tx, collectionId);
       // ...and changes how the issue's tree reads down the page, which a checklist following the
       // issue reads too (#2208).
-      await syncChecklistsToIssueOrder(tx, issues.map((m) => m.issueId));
+      await syncChecklistsToIssueOrder(tx, issueIds);
     });
   } else {
     await collectionDb(collectionId).$transaction(async (tx) => {
@@ -129,6 +136,29 @@ export async function deleteStamp(
     });
   }
 
+  await deletePhotoStorageRefs(files);
+}
+
+/**
+ * {@link deleteStamp} in its `reparent` mode over several stamps **in one transaction** (#3789): all
+ * of them go or none does, in the order given — a variant before the stamp it hangs under. It is the
+ * write of a file import's revert, so, unlike the screen's delete, **it never takes a copy**: a stamp
+ * that has one refuses the whole call.
+ */
+export async function deleteStampsWithoutCopies(ownerId: string, collectionId: string, stampIds: readonly string[]): Promise<void> {
+  if (stampIds.length === 0) return;
+  for (const stampId of stampIds) await assertStampOwner(ownerId, collectionId, stampId);
+  const files: PhotoStorageRef[] = [];
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    const copy = await tx.item.findFirst({ where: { collectionId, stampId: { in: [...stampIds] } }, select: { itemNo: true } });
+    if (copy) throw new Error(`Copy #${copy.itemNo} is a copy of one of these stamps.`);
+    const issueIds = new Set<string>();
+    for (const stampId of stampIds) {
+      for (const issueId of await deleteStampAloneTx(tx, stampId, files)) issueIds.add(issueId);
+    }
+    await refreshCandidateCopiesTx(tx, collectionId);
+    await syncChecklistsToIssueOrder(tx, [...issueIds]);
+  });
   await deletePhotoStorageRefs(files);
 }
 

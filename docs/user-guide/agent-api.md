@@ -768,7 +768,13 @@ the same kind, never through the conversation. One file holds up to 10,000 chang
   name in a language. Thousands of stamps named in one file, where one at a time took a call each;
 - **stamps' issue formats** — each line one stamp and the form it was issued in: a souvenir sheet, a
   stamp from one, a booklet pane, by its name or abbreviation in your *Settings → Issue formats*. It
-  serves stamps you have had for years as well as those a file of new issues has just made.
+  serves stamps you have had for years as well as those a file of new issues has just made;
+- **stamps for issues you already have** — each line one issue and the numbers to add to it, exactly
+  as when the assistant adds stamps to one issue: they join the issue's first standard checklist,
+  the checklist the line names, or none. An issue with no checklist is given one for them;
+- **variants of stamps you already have** — each line one stamp and its variants' numbers and kind,
+  exactly as when the assistant adds variants to one stamp. Stamps a file has just added get their
+  variants from a second file: the assistant is told which stamps the first one made.
 
 Then, before anything is written, the assistant **previews** the file and is told how many lines
 would be **written**, how many are **unchanged** (the stamp already has that value), how many are
@@ -777,7 +783,10 @@ that is not an amount) and how many **conflict** with another stamp — a Colnec
 catalogue number another stamp already has — with the first fifty of those, each by its line and
 with the reason. For a file of new issues a line **conflicts** when one of its stamps is already in
 your collection — it is told which stamp has the number — or when an earlier line of the same file
-makes it; the earlier line wins. For a file of translations, a text that **already has a
+makes it; the earlier line wins. Lines that add stamps or variants conflict in the same way, and
+nothing of such a line is added. Where a stamp with catalogue prices of its own would get its first
+variants, the assistant is told: the prices stay, and count before what the variants are worth, so
+say whether you want them cleared. For a file of translations, a text that **already has a
 translation** is counted as unchanged and left as it is, with the translation it has, unless the
 line itself says to replace it — the same rule as when the assistant translates a few texts at a
 time. A file of stamps' names follows the same rule for every name: a stamp **that already has
@@ -804,11 +813,13 @@ things hold:
   A translation, a stamp's name or its issue format is left alone in the same way when it is no
   longer what the preview found. A new
   issue has nothing that could have changed: if another stamp has taken one of its numbers in the
-  meantime, that line is refused, as it would be one at a time, and nothing of it is created.
+  meantime, that line is refused, as it would be one at a time, and nothing of it is created. The
+  same holds for added stamps and variants; variants are also left alone when the number of the stamp
+  they belong to has changed, since they would come out under other numbers.
 - **Applying twice writes nothing twice.** A large file is applied in several steps; the assistant
   is told how many lines are left and carries on, and once it is done, asking again changes nothing.
-  A new issue or a new checklist is made once however often the file is applied, and the assistant
-  is told which issue, which stamps or which checklist each line made.
+  A new issue, a new checklist, a new stamp or a new variant is made once however often the file is
+  applied, and the assistant is told which issue, which stamps or which checklist each line made.
 
 A file never takes anything **off** a stamp — no Colnect item-ID, number or price is removed this
 way — and the lines are applied in the order of the file, so a run of stamps renumbered by one has
@@ -824,17 +835,20 @@ line it wrote is put back as it was before — a Colnect item-ID, a catalogue nu
 translation, a stamp's name or its issue format goes back to what it was, and one that was empty is
 emptied again; a checklist it
 changed gets back its name, its names in other languages, its stamps and their order; and **what
-the file created is deleted** — a new checklist, a new issue with the stamps it made. The lines are
-undone from the last to the first. Two things are never undone:
+the file created is deleted** — a new checklist, a new issue with the stamps it made, the stamps and
+variants it added. A checklist made only to hold added stamps goes with them, unless it holds others
+by then or an album prints it. The lines are undone from the last to the first. Two things are never undone:
 
 - **Anything you changed since.** A line whose stamp, number, price, checklist, translation, name or issue
   format is no longer what the file wrote is left alone and reported as *changed since the import*, so a revert
   never throws away your later work. An issue the file created that has since gained a stamp of
-  yours counts as changed in the same way.
+  yours counts as changed in the same way, and so does an added stamp that you have since moved or
+  given variants: undo the file of variants first, then the file of their stamps.
 - **A stamp that has since gained a copy.** A new issue is deleted only together with every stamp it
   made, and only when none of them has a copy — or an offer, an auction lot, a price
   observation or a trade line. Otherwise that line is refused with the reason, and the issue stays
-  whole. A checklist printed in an album is not deleted either.
+  whole. The stamps or variants one line added are deleted all together or not at all, by the same
+  rule. A checklist printed in an album is not deleted either.
 
 After 7 days the file's record is deleted and it can no longer be reverted. Once a revert has
 started, nothing more of that file is written.
