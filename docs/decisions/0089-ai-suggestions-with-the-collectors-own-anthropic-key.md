@@ -436,8 +436,9 @@ a tile marked MNH with a clear postmark, one marked *on piece* with no piece.
   hinge; `any` says nothing and never contradicts). *✦ Fill from names* proposes them once from the
   names, abbreviations and symbols (a small call that sends only those; price columns are left out),
   and the collector saves. The model is asked only **what it sees**, trait by trait: seen, how
-  clearly, and where. It also names an overprint it told apart from a postmark. It never sees the
-  marked condition.
+  clearly, and where. It also names an overprint it told apart from a postmark — not a face value
+  that is part of the design — and the screen shows that only under a tile whose marked condition
+  expects no postmark (#3791; owner, 2027-01-01). It never sees the marked condition.
 - **What is read and sent.** A separate, small structured read per waiting or parked tile, after a
   cut, a back pairing or a turn, or on *✦ Check marks* for an older card. It sends the front at 800 px
   and, when the back is scanned and *Send the back* is on, the back. That is the one change to §3,

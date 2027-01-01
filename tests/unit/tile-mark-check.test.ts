@@ -17,6 +17,7 @@ import {
   markCheckText,
   overprintOf,
   tileMarkCheck,
+  tileOverprintNote,
   withMarkChecks,
   type CheckableCondition,
   type MarkCheckSettings,
@@ -126,6 +127,35 @@ describe("tileMarkCheck", () => {
     const r = reads({ front: side({ postmark: clear("none") }, "violet “Groszy”") });
     assert.equal(overprintOf(r), "violet “Groszy”");
     assert.equal(overprintOf(null), null);
+  });
+});
+
+describe("the overprint note under a tile (#3791)", () => {
+  const r = reads({ front: side({ postmark: clear("none") }, "violet “Groszy”") });
+  const tile = (conditionId: string | null, state = "unidentified"): MarkCheckedTile => ({
+    state,
+    mark: conditionId ? { conditionId } : null,
+    conditionCheck: check(r),
+  });
+
+  it("shows only where the marked condition expects no postmark", () => {
+    assert.equal(tileOverprintNote(tile("mnh"), conditions), "violet “Groszy”");
+    assert.equal(tileOverprintNote(tile("mnh", "parked"), conditions), "violet “Groszy”");
+    assert.equal(tileOverprintNote(tile("mnh", "consumed"), conditions), null);
+    assert.equal(tileOverprintNote(tile("u"), conditions), null);
+    assert.equal(tileOverprintNote(tile("x"), conditions), null);
+    assert.equal(tileOverprintNote(tile(null), conditions), null);
+    assert.equal(tileOverprintNote(tile("gone"), conditions), null);
+  });
+
+  it("is attached to the tile without making it a mistake, and not while the check is off", () => {
+    const batch = { tiles: [tile("mnh"), tile("u")] };
+    const [out] = withMarkChecks([batch], conditions, SETTINGS);
+    assert.equal(out.tiles[0].overprintNote, "violet “Groszy”");
+    assert.equal(out.tiles[0].markCheck, null);
+    assert.equal(out.tiles[0].markMistake, false);
+    assert.equal(out.tiles[1], batch.tiles[1]);
+    assert.equal(withMarkChecks([batch], conditions, null)[0], batch);
   });
 });
 
