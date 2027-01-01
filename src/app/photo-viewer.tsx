@@ -35,7 +35,7 @@ export interface ViewablePhoto {
 /** How long the pointer rests on a thumbnail before the enlarged preview opens (#632). Long enough
  * that running down a list of forty thumbnails on the way somewhere else pops up nothing at all,
  * short enough that stopping on one reads as an answer rather than a wait. */
-const PREVIEW_DELAY_MS = 400;
+export const PREVIEW_DELAY_MS = 400;
 
 /** Edge of the preview box. Square, and the picture **fits** inside it exactly as the thumbnail it
  * came from does ({@link THUMB_OBJECT_FIT}) — this is the same image, larger, so a wide stamp

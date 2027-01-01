@@ -67,6 +67,8 @@ import type {
   ColnectCloseSaleResponse,
   ColnectMarketFetchRequest,
   ColnectMarketFetchResponse,
+  ColnectPhotoFetchRequest,
+  ColnectPhotoFetchResponse,
   ColnectSaleFetchRequest,
   ColnectSaleFetchResponse,
 } from "../core/messages";
@@ -87,6 +89,7 @@ import {
   type ColnectMarketLotRead,
   type ColnectMarketOfferRead,
 } from "../platform/colnect/market";
+import { colnectStampPath, isColnectStampPage, readColnectStampPhoto } from "../platform/colnect/photo";
 import {
   COLNECT_LIST_WRITE_PATH,
   colnectCondQtyBody,
@@ -940,6 +943,18 @@ if (!window.__stamporamaAssistantLoaded) {
       void readColnectSale(msg.saleCode).then(sendResponse, (e: unknown) =>
         sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) })
       );
+
+  // Reading which picture Colnect shows for a stamp (#3788) — one page, for the identify dialog's
+  // *It could be* list. Only reads, for the market list's reason.
+  chrome.runtime.onMessage.addListener(
+    (msg: ColnectPhotoFetchRequest, _sender, sendResponse: (r: ColnectPhotoFetchResponse) => void) => {
+      if (msg?.type !== "colnect-photo-fetch") return;
+      void readColnectPhoto(msg.colnectId).then(sendResponse, (e: unknown) =>
+        sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) })
+      );
+      return true;
+    }
+  );
       return true;
     }
   );
@@ -1167,17 +1182,32 @@ async function readColnectSale(saleCode: string): Promise<ColnectSaleFetchRespon
   return { ok: true, items: readColnectSalePage(answer.doc) };
 }
 
+/** Read the address of a stamp's picture off its own page (#3788). What the page *says* is
+ *  `platform/colnect/photo.ts`'s answer. */
+async function readColnectPhoto(colnectId: string): Promise<ColnectPhotoFetchResponse> {
+  const res = await fetch(colnectStampPath(colnectId), {
+    credentials: "include",
+    signal: AbortSignal.timeout(COLNECT_MARKET_FETCH_TIMEOUT_MS),
+  });
+  const answer = await readColnectAnswer(res, isColnectStampPage);
+  if ("error" in answer) return answer;
+  return { ok: true, imageUrl: readColnectStampPhoto(answer.doc) };
+}
+
 /**
  * The page one market request came back with, or why it is not one to read (#3247). **Colnect's Human
  * Challenge, or a `429`, is a stop** (`challenged`): the worker ends the read there rather than ask
  * again. Checked before the status, since a challenge may come with any; only recognised, never touched.
+ * `isAskedFor` says a page is the one asked for, whatever else it carries (#3788) — the market's own two
+ * kinds of page `isColnectChallengePage` knows by itself.
  */
 async function readColnectAnswer(
-  res: Response
+  res: Response,
+  isAskedFor: (doc: Document) => boolean = () => false
 ): Promise<{ doc: Document } | { ok: false; error: string; challenged?: true }> {
   if (res.status === 429) return { ok: false, error: COLNECT_TOO_MANY_REQUESTS_MESSAGE, challenged: true };
   const doc = new DOMParser().parseFromString(await res.text().catch(() => ""), "text/html");
-  if (isColnectChallengePage(doc)) return { ok: false, error: COLNECT_CHALLENGE_MESSAGE, challenged: true };
+  if (!isAskedFor(doc) && isColnectChallengePage(doc)) return { ok: false, error: COLNECT_CHALLENGE_MESSAGE, challenged: true };
   if (!res.ok) return { ok: false, error: `Colnect answered HTTP ${res.status}` };
   return { doc };
 }

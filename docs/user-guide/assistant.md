@@ -633,6 +633,23 @@ passed over for another tab or a fresh one, and a read that still gets no answer
 minute a stamp with a message saying which stamp it was on. Reload or close your Colnect tabs and
 press the button again.
 
+## Seeing Colnect's picture of a suggested stamp
+
+On a [card-scan tile](ai-suggestions.md#on-the-tile), rest the pointer on the **Colnect** link of a stamp
+under *It could be*: your scan and Colnect's picture of that stamp appear side by side, so you can
+compare them without opening the page. Move away and they are gone. Pressing the link still opens the
+stamp's page on Colnect.
+
+Each picture is one visit to Colnect, in your own session, so the Assistant makes it only for the link
+you rest on — passing over a link asks for nothing — and only once: a picture you have seen comes back
+at once until you reload the page. It reads from a Colnect tab you have open, or opens one in the
+background the first time. The picture is the size Colnect has it, about 300 pixels tall, drawn larger.
+
+If Colnect wants to check that you are not a robot, the Assistant stops asking and the panel says so.
+Press the link, answer Colnect there, and the pictures come back.
+
+Without the Assistant, or with a version older than this, the link works as it always did.
+
 ## Clickable Stamporama links
 
 If you put the [`{offerUrl}` token](contacts.md) in a platform's **private note** template, your

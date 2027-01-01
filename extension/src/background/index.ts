@@ -69,6 +69,7 @@ import { runColnectClose } from "./colnect-close";
 import { runRateBuyer } from "./rate-buyer";
 import { runWriteBuyer } from "./write-buyer";
 import { runColnectMarket } from "./colnect-market";
+import { runColnectPhoto } from "./colnect-photo";
 
 // Background service worker: routes match/confirm requests from the popup to the active profile's
 // instance, and maintains the per-tab toolbar badge showing how many items the page holds.
@@ -608,6 +609,12 @@ chrome.runtime.onMessage.addListener((msg: BackgroundMessage, sender, sendRespon
     runColnectMarket(msg.task)
       .then(sendResponse)
       .catch((e) => sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) }));
+    return true;
+  }
+
+  // "Which picture does Colnect show for this stamp" (#3788) — one page read, answered in this message.
+  if (msg?.type === "colnect-photo") {
+    void runColnectPhoto(msg.colnectId).then(sendResponse);
     return true;
   }
 
