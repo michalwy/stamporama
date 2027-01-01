@@ -36,8 +36,8 @@ import { NotFoundError } from "./platform/not-found";
 //   3. The two **stated** rungs — a catalogue's manual factor (#1828) and the fallback (#508's
 //      `bidFallbackPercent`, reached while nothing has been learned) — still produce a figure,
 //      because that is precisely the case where the collector most needs to be told the number is
-//      a stated one rather than evidence. Each bucket names itself (*Michel / Online — your factor,
-//      catalogue ÷ 10*, *No recorded results*) and the surface says so.
+//      a stated one rather than evidence. Each bucket names itself (*Michel / Online — your
+//      percentage*, *No recorded results*) and the surface says so.
 //
 // **The catalogue value is `valuateItemRows`'s**, not the dialog's cross-catalogue average: the
 // ratio's own denominator is that figure (ADR-0029 §2), and the bid recommendation multiplies that

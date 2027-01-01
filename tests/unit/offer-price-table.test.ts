@@ -2,9 +2,11 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   describeCatalogueSource,
-  describeEstimateBasis,
   describeEstimateNote,
   describeEstimateSource,
+  explainEstimate,
+  FALLBACK_ESTIMATE_HINT,
+  type EstimateSource,
   describeMarketTrendNote,
   describePartialEstimate,
   estimatePartialSets,
@@ -152,32 +154,103 @@ describe("the bracketed notes (#1839)", () => {
   });
 
   it("give the estimate's ratio only", () => {
-    assert.equal(describeEstimateNote(0.58), "58% of catalogue");
+    assert.equal(describeEstimateNote(0.58, "area"), "58% of catalogue");
+    assert.equal(describeEstimateNote(1 / 15, "catalogue-factor"), "6.67% of catalogue");
+  });
+});
+
+describe("the hover on Estimated (#3773)", () => {
+  const estimate = (source: EstimateSource, more: { valuedSets?: number; partialSets?: number; ratio?: number } = {}) => ({
+    valuedSets: 1,
+    copies: 1,
+    ratio: source.ratio ?? 0.5,
+    source,
+    ...more,
+  });
+  const one = (level: EstimateSource["level"], bucketLabel: string, ratio: number, n: number): EstimateSource => ({
+    level,
+    bucketLabel,
+    bucketCount: 1,
+    ratio,
+    n,
+  });
+  const facts = (e: ReturnType<typeof explainEstimate>) => e.facts.map((f) => `${f.label}: ${f.value}`);
+
+  it("names the group of results a learned share comes from, a line each", () => {
+    const said = explainEstimate({
+      estimate: estimate(one("area", "Second Republic", 0.58, 26)),
+      setCount: 1,
+      currency: "EUR",
+    });
+    assert.deepEqual(facts(said), ["Share of catalogue: 58%", "Learned from: Second Republic", "Results: 26"]);
+    assert.deepEqual(said.notes, []);
   });
 
-  it("leave the bucket and its results to the tooltip", () => {
-    assert.equal(
-      describeEstimateBasis({ level: "area", bucketLabel: "Second Republic", bucketCount: 1, ratio: 0.58, n: 26 }),
-      "Second Republic, 26 results"
+  it("says a manual percentage is the collector's own, as typed, in the warning tone", () => {
+    const said = explainEstimate({
+      estimate: estimate(one("catalogue-factor", "Michel / Deutschland — your percentage from Michel", 1 / 15, 0)),
+      setCount: 1,
+      currency: "EUR",
+    });
+    assert.deepEqual(facts(said), [
+      "Share of catalogue: 6.67%",
+      "Comes from: Michel / Deutschland — your percentage from Michel",
+    ]);
+    assert.deepEqual(said.notes, [{ text: "This is your own estimate, not learned from results.", warn: true }]);
+  });
+
+  it("says what to do about a fallback, also when only some copies rest on it", () => {
+    const fallback = explainEstimate({
+      estimate: estimate({ ...one("fallback", "No recorded results", 1, 0), fallbackCopies: 1 }),
+      setCount: 1,
+      currency: "EUR",
+    });
+    assert.deepEqual(facts(fallback), ["Share of catalogue: 100%", "Comes from: The collection's fallback percentage"]);
+    assert.deepEqual(fallback.notes, [{ text: FALLBACK_ESTIMATE_HINT, warn: true }]);
+
+    const mixed = explainEstimate({
+      estimate: estimate(
+        { level: null, bucketLabel: null, bucketCount: 2, ratio: null, n: 0, fallbackCopies: 1 },
+        { ratio: 0.34 }
+      ),
+      setCount: 1,
+      currency: "EUR",
+    });
+    assert.deepEqual(facts(mixed), [
+      "Share of catalogue: 34% on average",
+      "Comes from: 2 groups of stamps, each with its own share",
+    ]);
+    assert.deepEqual(mixed.notes, [{ text: FALLBACK_ESTIMATE_HINT, warn: true }]);
+  });
+
+  it("says which sets are counted and why others are not, and the copies lowered for faults", () => {
+    const said = explainEstimate({
+      estimate: estimate(one("area", "Second Republic", 0.58, 26), { valuedSets: 2, partialSets: 1 }),
+      setCount: 3,
+      currency: "EUR",
+      faultReducedCount: 2,
+    });
+    assert.ok(facts(said).includes("Sets counted: 2 of 3"));
+    assert.deepEqual(
+      said.notes.map((n) => n.text),
+      ["1 set is left out: some stamps have no catalogue value.", "2 copies are valued lower for faults."]
     );
-    assert.equal(
-      describeEstimateBasis({ level: "area", bucketLabel: "Second Republic", bucketCount: 1, ratio: 0.58, n: 1 }),
-      "Second Republic, 1 result"
-    );
-    assert.equal(
-      describeEstimateBasis({
-        level: "catalogue-factor",
-        bucketLabel: "Michel / Online — your factor, catalogue ÷ 10",
-        bucketCount: 1,
-        ratio: 0.1,
-        n: 0,
-      }),
-      "Michel / Online — your factor, catalogue ÷ 10 — your estimate, not evidence"
-    );
-    assert.equal(
-      describeEstimateBasis({ level: null, bucketLabel: null, bucketCount: 2, ratio: null, n: 0 }),
-      "2 ratio buckets"
-    );
+  });
+
+  it("says why there is no estimate where only some stamps have a value, and never calls it a price", () => {
+    const said = explainEstimate({
+      estimate: null,
+      partial: { amount: "0.07", estimatedCopies: 2, copies: 3 },
+      setCount: 1,
+      currency: "EUR",
+    });
+    assert.match(said.lead, /^No suggested price yet/);
+    assert.deepEqual(facts(said), ["Stamps with a value: 2 of 3 stamps", "Estimate for those: 0.07 EUR per set"]);
+  });
+
+  it("is only what Estimated is, where nothing is known", () => {
+    const said = explainEstimate({ estimate: null, setCount: 1, currency: "EUR" });
+    assert.deepEqual([said.facts, said.notes], [[], []]);
   });
 });
 
@@ -189,16 +262,16 @@ describe("the ratio's source", () => {
     );
   });
 
-  it("says a manual factor and the fallback are not evidence", () => {
+  it("says a manual percentage and the fallback are not evidence", () => {
     assert.equal(
       describeEstimateSource({
         level: "catalogue-factor",
-        bucketLabel: "Michel / Online — your factor, catalogue ÷ 10",
+        bucketLabel: "Michel / Online — your percentage",
         bucketCount: 1,
         ratio: 0.1,
         n: 0,
       }),
-      "Michel / Online — your factor, catalogue ÷ 10 · 10% · your estimate, not evidence"
+      "Michel / Online — your percentage · 10% · your estimate, not evidence"
     );
     assert.equal(
       describeEstimateSource({ level: "fallback", bucketLabel: "No recorded results", bucketCount: 1, ratio: 0.4, n: 0 }),

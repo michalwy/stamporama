@@ -40,6 +40,7 @@
 
 import { compact } from "./collection-reads";
 import { trendStatement } from "../price-trend";
+import { ratioPercentOf, type RatioBucketLevel } from "../realization-ratio";
 
 /** One of the three figures: the all-in valuation, and the hammer price to type to stay inside it. */
 export interface AgentBidLevel {
@@ -316,7 +317,7 @@ export function bidLine(
     baseCurrency?: string;
     /** #1634's other-market results at this key; absent reads as none. */
     hintMarkets?: readonly { market: string | null; count: number }[];
-    ratio: { ratio: number; bucketLabel: string } | null;
+    ratio: { ratio: number; level?: RatioBucketLevel; bucketLabel: string } | null;
     /** #1636's derived catalogue figure; absent reads as none. */
     derivation?: { certificate: string; percent: number | null; plainUnitValue: string | null } | null;
     owned: number;
@@ -374,7 +375,7 @@ export function bidLine(
     ratioBucket: anchor.source === "catalogue" ? anchor.ratio?.bucketLabel : undefined,
     ratioPercent:
       anchor.source === "catalogue" && anchor.ratio
-        ? Math.round(anchor.ratio.ratio * 100)
+        ? ratioPercentOf(anchor.ratio.ratio, anchor.ratio.level ?? null)
         : undefined,
     derivation: anchor.derivation ? derivationOf(anchor.derivation) : undefined,
     owned: anchor.owned,

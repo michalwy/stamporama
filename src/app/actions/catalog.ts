@@ -19,15 +19,22 @@ import {
   type CatalogVendorData,
 } from "@/lib/catalog";
 import { resolveStandardPicks, type StandardCatalogPick } from "@/lib/standard-catalogs";
-import { parseCatalogueFactor } from "@/lib/realization-ratio";
+import { parseManualShare, type ManualShare } from "@/lib/manual-percentage";
 
 export type CatalogActionState =
   | { status: "idle" }
   | { status: "success" }
   | { status: "error"; message: string };
 
-const MANUAL_FACTOR_ERROR =
-  "The factor is catalogue ÷ realised price — a positive number such as 10 or 2.5, or blank for none.";
+const MANUAL_PERCENT_ERROR = "Enter a percent of the catalogue price, such as 15 or 6.5, or leave it blank.";
+
+/** The manual percentage of a catalogue or a vendor, or the divisor an older page sends (#3773). */
+function readManualShare(formData: FormData): ManualShare | undefined | "invalid" {
+  return parseManualShare({
+    percent: formData.get("manualPercent") as string | null,
+    factor: formData.get("manualFactor") as string | null,
+  });
+}
 
 async function getSession() {
   const session = await auth.api.getSession({ headers: await headers() });
@@ -44,10 +51,10 @@ export async function createCatalogVendorAction(
   const abbreviation = ((formData.get("abbreviation") as string | null) ?? "").trim();
   if (!name) return { status: "error", message: "Name is required." };
   if (!abbreviation) return { status: "error", message: "Abbreviation is required." };
-  const manualFactor = parseCatalogueFactor((formData.get("manualFactor") as string | null) ?? "");
-  if (manualFactor === "invalid") return { status: "error", message: MANUAL_FACTOR_ERROR };
+  const manual = readManualShare(formData);
+  if (manual === "invalid") return { status: "error", message: MANUAL_PERCENT_ERROR };
   try {
-    await createCatalogVendor(session.user.id, collectionId, { name, abbreviation, manualFactor });
+    await createCatalogVendor(session.user.id, collectionId, { name, abbreviation, manual });
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to create vendor. Please try again." };
@@ -81,10 +88,10 @@ export async function updateCatalogVendorAction(
   const abbreviation = ((formData.get("abbreviation") as string | null) ?? "").trim();
   if (!name) return { status: "error", message: "Name is required." };
   if (!abbreviation) return { status: "error", message: "Abbreviation is required." };
-  const manualFactor = parseCatalogueFactor((formData.get("manualFactor") as string | null) ?? "");
-  if (manualFactor === "invalid") return { status: "error", message: MANUAL_FACTOR_ERROR };
+  const manual = readManualShare(formData);
+  if (manual === "invalid") return { status: "error", message: MANUAL_PERCENT_ERROR };
   try {
-    await updateCatalogVendor(session.user.id, collectionId, vendorId, { name, abbreviation, manualFactor });
+    await updateCatalogVendor(session.user.id, collectionId, vendorId, { name, abbreviation, manual });
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to update vendor. Please try again." };
@@ -114,10 +121,10 @@ export async function createCatalogNameAction(
   const currency = ((formData.get("currency") as string | null) ?? "").trim();
   if (!name) return { status: "error", message: "Name is required." };
   if (!currency) return { status: "error", message: "Currency is required." };
-  const manualFactor = parseCatalogueFactor((formData.get("manualFactor") as string | null) ?? "");
-  if (manualFactor === "invalid") return { status: "error", message: MANUAL_FACTOR_ERROR };
+  const manual = readManualShare(formData);
+  if (manual === "invalid") return { status: "error", message: MANUAL_PERCENT_ERROR };
   try {
-    await createCatalogName(session.user.id, collectionId, vendorId, { name, currency, manualFactor });
+    await createCatalogName(session.user.id, collectionId, vendorId, { name, currency, manual });
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to create catalog name. Please try again." };
@@ -134,10 +141,10 @@ export async function updateCatalogNameAction(
   const currency = ((formData.get("currency") as string | null) ?? "").trim();
   if (!name) return { status: "error", message: "Name is required." };
   if (!currency) return { status: "error", message: "Currency is required." };
-  const manualFactor = parseCatalogueFactor((formData.get("manualFactor") as string | null) ?? "");
-  if (manualFactor === "invalid") return { status: "error", message: MANUAL_FACTOR_ERROR };
+  const manual = readManualShare(formData);
+  if (manual === "invalid") return { status: "error", message: MANUAL_PERCENT_ERROR };
   try {
-    await updateCatalogName(session.user.id, collectionId, nameId, { name, currency, manualFactor });
+    await updateCatalogName(session.user.id, collectionId, nameId, { name, currency, manual });
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to update catalog name. Please try again." };

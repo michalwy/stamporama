@@ -2,12 +2,12 @@
 
 import { StalePriceIcon } from "@/app/c/[collectionSlug]/shared/stale-price-icon";
 import { createContext, Fragment, useContext } from "react";
+import { ESTIMATE_EXPLANATION_WIDTH, EstimateExplanation } from "../estimate-explanation";
 import { COLNECT_STRIP_COLUMN, ColnectPriceCellsEmpty } from "../prepare/prepare-colnect-market";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { describeCostGaps, describeCostMarks, describeMissingCost, type CostGaps } from "@/lib/offer-cost";
 import {
   describeCatalogueSource,
-  describeEstimateBasis,
   describeEstimateNote,
   describeMarketTrendNote,
   describePartialEstimate,
@@ -107,8 +107,13 @@ const copies = (n: number) => `${n} cop${n === 1 ? "y" : "ies"}`;
 
 /** What each figure is, for the hover on its name. Every one is per set, since a buyer takes one
  *  set; what a figure rests on beyond its bracketed note — the ratio's bucket and sample, the sets it
- *  leaves out — is said here and not on the row (#1839). */
-function about(row: OfferPriceRow, offer: OfferPriceTableOffer, ownLabel: string, editable: boolean): string {
+ *  leaves out — is said here and not on the row (#1839). Estimated's is a panel of lines (#3773). */
+function about(
+  row: OfferPriceRow,
+  offer: OfferPriceTableOffer,
+  ownLabel: string,
+  editable: boolean
+): React.ReactNode {
   const setCount = offer.setsTotals.setCount;
   switch (row.key) {
     case "minimum":
@@ -127,26 +132,15 @@ function about(row: OfferPriceRow, offer: OfferPriceTableOffer, ownLabel: string
       }
       return parts.join(" — ");
     }
-    case "estimated": {
-      const parts = ["The suggested price: catalogue value × the realisation ratio learned from recorded results, per set"];
-      const estimate = offer.suggestedEstimate;
-      const partial = offer.estimatePartial ?? null;
-      if (estimate) {
-        parts.push(describeEstimateBasis(estimate.source));
-        if (estimate.valuedSets < setCount) parts.push(`${estimate.valuedSets} of ${sets(setCount)}`);
-        if (estimate.partialSets) {
-          parts.push(`${sets(estimate.partialSets)} left out: some of their stamps have no catalogue value`);
-        }
-        if (restsOnFallback(estimate.source)) parts.push(FALLBACK_ESTIMATE_HINT);
-      } else if (row.amount === null && partial) {
-        // A set some of whose stamps have no catalogue value has no Estimated (#3047); what the others
-        // come to is said, and is not a price.
-        parts.push(
-          `No estimate: only ${describePartialEstimate(partial)} have a catalogue value, which come to ${partial.amount} ${offer.currency} per set — fill in the missing catalogue values`
-        );
-      }
-      return parts.join(" — ");
-    }
+    case "estimated":
+      return (
+        <EstimateExplanation
+          estimate={offer.suggestedEstimate}
+          partial={row.amount === null ? offer.estimatePartial : null}
+          setCount={setCount}
+          currency={offer.currency}
+        />
+      );
     case "market": {
       if (row.amount === null) {
         return offer.marketUnconvertible
@@ -203,6 +197,9 @@ function about(row: OfferPriceRow, offer: OfferPriceTableOffer, ownLabel: string
   }
 }
 
+/** The width of a name's hover: Estimated's panel needs more than a sentence does. */
+const hoverWidth = (row: OfferPriceRow) => (row.key === "estimated" ? ESTIMATE_EXPLANATION_WIDTH : undefined);
+
 /** The short note in brackets after a row's name (#1839): what the figure is, and nothing more. Since
  *  #1843 only Estimated, Cost and the offer's own price carry one; the catalogue's book and Market's
  *  reason for being empty are the tooltip's. A Cost with no figure says why instead (#2333, #2436). */
@@ -220,8 +217,8 @@ function note(row: OfferPriceRow, offer: OfferPriceTableOffer): { text: string; 
         ? {
             // A fallback-based estimate says so on the row (#3049), not only in its hover.
             text: restsOnFallback(offer.suggestedEstimate.source)
-              ? `${describeEstimateNote(offer.suggestedEstimate.ratio)}, fallback`
-              : describeEstimateNote(offer.suggestedEstimate.ratio),
+              ? `${describeEstimateNote(offer.suggestedEstimate.ratio, offer.suggestedEstimate.source.level)}, fallback`
+              : describeEstimateNote(offer.suggestedEstimate.ratio, offer.suggestedEstimate.source.level),
             // An estimate resting on a figure the collector typed must never read as learned (#1828).
             warn: isStatedSource(offer.suggestedEstimate.source),
           }
@@ -396,7 +393,7 @@ export function OfferPriceTable({
               />
             )}
             <span style={{ color: "var(--color-text-secondary)", fontWeight: own ? 600 : undefined }}>
-              <Tooltip content={about(row, offer, ownLabel, editable)} align="end">
+              <Tooltip content={about(row, offer, ownLabel, editable)} align="end" maxWidth={hoverWidth(row)}>
                 <span>{row.key === "own" ? ownLabel : NAME[row.key]}</span>
               </Tooltip>
               {row.key === "estimated" && row.amount !== null && (
@@ -770,9 +767,9 @@ export function OfferPriceStrip({
       {columns.map((row) => {
         const own = row.key === "own";
         const rowNote = note(row, offer);
-        const hint = [about(row, offer, ownLabel, !own), rowNote && !own ? rowNote.text : null]
-          .filter(Boolean)
-          .join(" — ");
+        const words = about(row, offer, ownLabel, !own);
+        // Estimated's panel already says what its note does.
+        const hint = typeof words === "string" && rowNote && !own ? `${words} — ${rowNote.text}` : words;
         const linked = !own && row.amount !== null && Number(row.amount) > 0 && ownAmount !== row.amount;
         return (
           <Fragment key={row.key}>
@@ -791,7 +788,7 @@ export function OfferPriceStrip({
                   whiteSpace: "nowrap",
                 }}
               >
-                <Tooltip content={hint} align="end">
+                <Tooltip content={hint} align="end" maxWidth={hoverWidth(row)}>
                   <span>{own ? ownLabel : NAME[row.key as Exclude<OfferPriceRowKey, "own">]}</span>
                 </Tooltip>
                 {row.key === "catalogue" && <CatalogueOlderEdition offer={offer} />}
@@ -812,7 +809,7 @@ export function OfferPriceStrip({
                 ) : row.amount === null && row.key === "estimated" && offer.estimatePartial ? (
                   // Partial (#3047): what the stamps with an estimate come to, in the warning tone and
                   // never a link — it is not the set's price.
-                  <Tooltip content={hint} align="end">
+                  <Tooltip content={hint} align="end" maxWidth={hoverWidth(row)}>
                     <span style={{ color: "var(--color-warning)" }}>{offer.estimatePartial.amount}</span>
                   </Tooltip>
                 ) : row.amount === null ? (
@@ -820,9 +817,14 @@ export function OfferPriceStrip({
                 ) : linked ? (
                   <Tooltip
                     content={
-                      fallbackEstimate && row.key === "estimated"
-                        ? `Use as the offer's ${target} — ${FALLBACK_ESTIMATE_HINT}`
-                        : `Use as the offer's ${target}`
+                      fallbackEstimate && row.key === "estimated" ? (
+                        <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                          <span>{`Use as the offer's ${target}`}</span>
+                          <span style={{ color: "var(--color-warning)" }}>{FALLBACK_ESTIMATE_HINT}</span>
+                        </div>
+                      ) : (
+                        `Use as the offer's ${target}`
+                      )
                     }
                     align="end"
                   >

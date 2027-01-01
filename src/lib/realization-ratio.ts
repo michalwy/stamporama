@@ -18,7 +18,7 @@
 //   2. area × condition
 //   3. area
 //   4. catalogue                      every ratio read against the same catalogue (#1828)
-//   5. the catalogue's manual factor  the collector's own estimate, `CatalogName.manualFactor`, else
+//   5. the catalogue's manual figure  the collector's own estimate, `CatalogName.manualFactor`, else
 //                                     its vendor's, `CatalogVendor.manualFactor` (#3049)
 //   6. collection                     every ratio recorded — only for a stamp read in no catalogue
 //   7. `bidFallbackPercent` (#508)    nothing has been learned yet
@@ -182,7 +182,8 @@ function ratiosOf(observations: RatioObservation[]): RatioObservation[] {
   return out;
 }
 
-/** True when a manual factor can be applied: a positive, finite *catalogue ÷ realised*. */
+/** True when a manual factor can be applied: a positive, finite *catalogue ÷ realised*, as the column
+ * stores it. The collector types and reads a percent of catalogue (`manual-percentage.ts`, #3773). */
 export function isUsableFactor(factor: number | null): factor is number {
   return factor !== null && Number.isFinite(factor) && factor > 0;
 }
@@ -217,7 +218,7 @@ export function isUsableRatio(ratio: number): boolean {
  * nothing silently changes meaning.
  *
  * `catalogueFactor` is the subject's catalogue's manual factor (#1828), *catalogue ÷ realised* as
- * the collector typed it, or null for none; it is applied as its inverse. `factorVendor` names the
+ * the column stores it, or null for none; it is applied as its inverse. `factorVendor` names the
  * vendor it was inherited from (#3049), null when it is the book's own.
  *
  * The collection bucket is asked only for a subject read in no catalogue (#3049): a ratio learned in
@@ -387,27 +388,17 @@ export interface RatioBucketNames {
   catalogueName?: string | null;
 }
 
-/** The largest factor the column holds (`Decimal(6, 2)`). */
-export const MAX_CATALOGUE_FACTOR = 9999.99;
-
 /**
- * A manual factor as typed into the catalogue settings (#1828): blank is *none* (null), a decimal
- * comma is accepted beside a point, and anything that is not a positive number the column can hold
- * is `"invalid"` — never silently clamped, since a factor is a claim the collector is making.
- * Rounded to the column's two places.
+ * A ratio as a percent on screen. A median of a handful of results has no decimal place to state; the
+ * collector's own percentage is shown as typed, so it is recognised.
  */
-export function parseCatalogueFactor(raw: string): number | null | "invalid" {
-  const trimmed = raw.trim();
-  if (trimmed === "") return null;
-  if (!/^\d+([.,]\d+)?$/.test(trimmed)) return "invalid";
-  const value = Math.round(Number(trimmed.replace(",", ".")) * 100) / 100;
-  if (!(value > 0) || value > MAX_CATALOGUE_FACTOR) return "invalid";
-  return value;
+export function formatRatioPercent(ratio: number, level: RatioBucketLevel | null): string {
+  return `${ratioPercentOf(ratio, level)}%`;
 }
 
-/** A manual factor as the collector typed it: `10`, `2.5` — never `10.00`. */
-export function formatCatalogueFactor(factor: number): string {
-  return String(Math.round(factor * 100) / 100);
+/** {@link formatRatioPercent}'s number, for a reader that takes one. */
+export function ratioPercentOf(ratio: number, level: RatioBucketLevel | null): number {
+  return level === "catalogue-factor" ? Math.round(ratio * 10000) / 100 : Math.round(ratio * 100);
 }
 
 /**
@@ -424,11 +415,10 @@ export function ratioBucketLabel(resolved: ResolvedRatio, names: RatioBucketName
     return catalogue ? `${catalogue} results` : "Results in this catalogue";
   }
   if (resolved.level === "catalogue-factor") {
-    // A factor inherited from the vendor says so (#3049), so the book's own settings are not where
-    // the collector goes looking for it.
-    const whose = resolved.factorVendor ? `your factor from ${resolved.factorVendor}` : "your factor";
-    const factor = `${whose}, catalogue ÷ ${formatCatalogueFactor(1 / resolved.ratio)}`;
-    return catalogue ? `${catalogue} — ${factor}` : `This catalogue — ${factor}`;
+    // One inherited from the vendor says so (#3049), so the book's own settings are not where the
+    // collector goes looking for it. The figure itself is the ratio every surface prints beside this.
+    const whose = resolved.factorVendor ? `your percentage from ${resolved.factorVendor}` : "your percentage";
+    return `${catalogue ?? "This catalogue"} — ${whose}`;
   }
   const parts = areaBucketParts(resolved, names);
   if (parts.length > 0) return parts.join(", ");

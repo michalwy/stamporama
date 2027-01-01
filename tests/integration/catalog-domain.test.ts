@@ -401,7 +401,7 @@ describe("loadStandardCatalogs (#3607)", () => {
     await loadStandardCatalogs(userId, collectionId, STANDARD_CATALOGS);
     const tree = await getCatalogTree(userId, collectionId);
     assert.deepEqual(
-      tree.map((v) => [v.name, v.abbreviation, v.manualFactor]),
+      tree.map((v) => [v.name, v.abbreviation, v.manualPercent]),
       STANDARD_CATALOGS.map((v) => [v.name, v.abbreviation, null])
     );
     for (const vendor of STANDARD_CATALOGS) {
@@ -410,7 +410,7 @@ describe("loadStandardCatalogs (#3607)", () => {
       assert.equal(loaded.catalogNames.length, vendor.books.length);
       for (const book of loaded.catalogNames) {
         assert.equal(book.currency, vendor.currency);
-        assert.equal(book.manualFactor, null);
+        assert.equal(book.manualPercent, null);
         assert.deepEqual(book.catalogEditions, []);
       }
     }
@@ -457,5 +457,78 @@ describe("loadStandardCatalogs (#3607)", () => {
       /access denied/i
     );
     assert.deepEqual(await getCatalogTree(userId, collectionId), []);
+  });
+});
+
+describe("the manual percentage of a vendor and a catalogue (#3773)", () => {
+  let userId: string;
+  let collectionId: string;
+  let vendorId: string;
+  let nameId: string;
+
+  before(async () => {
+    const ts = Date.now();
+    userId = (await createTestUser(`percent-${ts}`)).id;
+    collectionId = (await createTestCollection(userId, `percent-${ts}`)).id;
+    vendorId = (
+      await prisma.catalogVendor.create({
+        data: { collectionId, name: "Michel", abbreviation: "Mi", manualFactor: 15 },
+      })
+    ).id;
+    nameId = (
+      await prisma.catalogName.create({ data: { vendorId, name: "Deutschland", currency: "EUR", manualFactor: 15 } })
+    ).id;
+  });
+
+  after(async () => {
+    await prisma.collection.delete({ where: { id: collectionId } });
+    await prisma.user.delete({ where: { id: userId } });
+  });
+
+  const shown = async () => {
+    const [vendor] = await getCatalogTree(userId, collectionId);
+    return [vendor.manualPercent, vendor.catalogNames[0].manualPercent];
+  };
+  const stored = async () => {
+    const vendor = await prisma.catalogVendor.findUniqueOrThrow({ where: { id: vendorId } });
+    const name = await prisma.catalogName.findUniqueOrThrow({ where: { id: nameId } });
+    return [Number(vendor.manualFactor), Number(name.manualFactor)];
+  };
+  const save = async (manual: Parameters<typeof updateCatalogVendor>[3]["manual"]) => {
+    await updateCatalogVendor(userId, collectionId, vendorId, { name: "Michel", abbreviation: "Mi", manual });
+    await updateCatalogName(userId, collectionId, nameId, { name: "Deutschland", currency: "EUR", manual });
+  };
+
+  it("shows a divisor typed before as its percent, and keeps it exactly when saved unchanged", async () => {
+    assert.deepEqual(await shown(), [6.67, 6.67]);
+    await save({ percent: 6.67 });
+    assert.deepEqual(await stored(), [15, 15]);
+    await save(undefined);
+    assert.deepEqual(await stored(), [15, 15]);
+  });
+
+  it("reads a typed percent back as typed", async () => {
+    for (const percent of [15, 6.5, 33.33, 0.01, 9999.99]) {
+      await save({ percent });
+      assert.deepEqual(await shown(), [percent, percent]);
+    }
+  });
+
+  it("stores the divisor an older page sends as a divisor, and clears on null", async () => {
+    await save({ factor: 10 });
+    assert.deepEqual(await shown(), [10, 10]);
+    await save({ factor: 4 });
+    assert.deepEqual(await shown(), [25, 25]);
+    await save(null);
+    assert.deepEqual(await shown(), [null, null]);
+  });
+
+  it("creates with a percent", async () => {
+    await createCatalogVendor(userId, collectionId, { name: "Zumstein", abbreviation: "Zu", manual: { percent: 15 } });
+    const vendor = (await getCatalogTree(userId, collectionId)).find((v) => v.name === "Zumstein")!;
+    assert.equal(vendor.manualPercent, 15);
+    await createCatalogName(userId, collectionId, vendor.id, { name: "Schweiz", currency: "CHF", manual: { percent: 12.5 } });
+    const again = (await getCatalogTree(userId, collectionId)).find((v) => v.name === "Zumstein")!;
+    assert.equal(again.catalogNames[0].manualPercent, 12.5);
   });
 });
