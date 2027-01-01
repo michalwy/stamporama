@@ -7,7 +7,7 @@ import ts from "typescript";
 
 // **The fronts-and-backs pairs list is drawn whether Card scans is open or collapsed** (#2348).
 //
-// The defect this exists for: with *Fronts and backs, alternating* chosen, files picked from the
+// The defect this exists for: with *Fronts and backs* chosen, files picked from the
 // header's *Add card scans* while the section was collapsed set the pairs to check — and nothing
 // appeared, because `AlternatingPairsDialog` was rendered inside the `!open ? null : (…)` block with
 // everything else the section holds. The button is in the header and in view while collapsed, so the
