@@ -2,10 +2,14 @@
 
 import { useEffect, useState } from "react";
 import { scanPreviewSize } from "@/lib/scan-preview";
+import { recogniseScanSide, type RecognisedSide } from "@/lib/scan-side-recognition";
 
-/** A file's picture: its address, or `failed` when the browser could not draw it. Absent while it is
- * still being made. */
-export type ScanPreview = string | "failed";
+/** What a file turned out to be: its picture's address, or null when the browser could not draw it,
+ * and the side of the stamps it shows (#3778). Absent while it is still being read. */
+export interface ScanPreview {
+  src: string | null;
+  side: RecognisedSide;
+}
 
 /**
  * Small pictures of scans still on this computer (#2599), made in the browser before anything is
@@ -13,11 +17,19 @@ export type ScanPreview = string | "failed";
  *
  * Each scan is decoded **one at a time**, drawn at {@link scanPreviewSize} and let go, so a stack of
  * forty full-size scans never sits decoded in memory at once — the picture kept is a few tens of
- * kilobytes. One that cannot be drawn is `failed`, and the caller shows a plain frame instead; the
+ * kilobytes. One that cannot be drawn has no address, and the caller shows a plain frame instead; the
  * pairs list works the same either way. The addresses are released when the files change or the
  * caller goes away.
+ *
+ * The same small picture says which side of the stamps the scan shows (#3778): the pixels are there,
+ * and reading them costs about a hundredth of a second beside the second or so of the decode. A scan
+ * that cannot be drawn is `unsure`. **Read in the order given**, which is the order of the list, so the
+ * cards appear from the first on. `dpi` is the scanner's resolution, when it is known.
  */
-export function useScanPreviews(files: readonly File[]): ReadonlyMap<File, ScanPreview> {
+export function useScanPreviews(
+  files: readonly File[],
+  dpi: number | null
+): ReadonlyMap<File, ScanPreview> {
   const [previews, setPreviews] = useState<ReadonlyMap<File, ScanPreview>>(() => new Map());
 
   useEffect(() => {
@@ -28,15 +40,15 @@ export function useScanPreviews(files: readonly File[]): ReadonlyMap<File, ScanP
         if (cancelled) return;
         let preview: ScanPreview;
         try {
-          preview = await drawPreview(file);
-          made.push(preview);
+          preview = await readScan(file, dpi);
         } catch {
-          preview = "failed";
+          preview = { src: null, side: "unsure" };
         }
         if (cancelled) {
-          if (preview !== "failed") URL.revokeObjectURL(preview);
+          if (preview.src) URL.revokeObjectURL(preview.src);
           return;
         }
+        if (preview.src) made.push(preview.src);
         setPreviews((prev) => new Map(prev).set(file, preview));
       }
     })();
@@ -44,12 +56,12 @@ export function useScanPreviews(files: readonly File[]): ReadonlyMap<File, ScanP
       cancelled = true;
       for (const url of made) URL.revokeObjectURL(url);
     };
-  }, [files]);
+  }, [files, dpi]);
 
   return previews;
 }
 
-async function drawPreview(file: File): Promise<string> {
+async function readScan(file: File, dpi: number | null): Promise<ScanPreview> {
   const bitmap = await createImageBitmap(file);
   try {
     const { width, height } = scanPreviewSize(bitmap.width, bitmap.height);
@@ -61,11 +73,13 @@ async function drawPreview(file: File): Promise<string> {
     if (!ctx) throw new Error("no canvas");
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(bitmap, 0, 0, width, height);
+    const mmPerPixel = dpi ? ((25.4 / dpi) * bitmap.width) / width : null;
+    const side = recogniseScanSide(ctx.getImageData(0, 0, width, height), mmPerPixel);
     const blob = await new Promise<Blob | null>((resolve) =>
       canvas.toBlob(resolve, "image/jpeg", 0.85)
     );
     if (!blob) throw new Error("no picture");
-    return URL.createObjectURL(blob);
+    return { src: URL.createObjectURL(blob), side };
   } finally {
     bitmap.close();
   }

@@ -190,11 +190,19 @@ import {
 import { enqueueCardPairs, enqueueScans, onScanSent, useQueuedScans } from "../shared/scan-upload-queue";
 import { usePersistentString } from "../shared/lot-view-prefs";
 import {
-  pairAlternating,
+  addableCards,
+  arrangeCards,
+  confirmCard,
+  fileAfterFront,
+  readsBackFirst,
   removeFiles,
+  sayFront,
   sortByFileName,
-  swapPair,
+  startPairing,
+  swapCard,
   toggleNoBack,
+  type CardCheck,
+  type PairingState,
   type ScanPair,
 } from "@/lib/alternating-scan-pairs";
 import {
@@ -985,9 +993,9 @@ export function ScansCard({
   };
 
   /**
-   * The files chosen or dropped on *Add card scans* — sent as fronts at once, or, scanned front and
-   * back alternately (#2163), shown as pairs first: a scan skipped at the scanner shifts every pair
-   * after it, and that is caught in the list rather than on thirty cards.
+   * The files chosen or dropped on *Add card scans* — sent as fronts at once, or, fronts and backs
+   * together (#2163), shown as cards first: which scan is which side is recognised (#3778), and a
+   * mistake is caught in the list rather than on thirty cards.
    */
   const addCardScans = (files: readonly File[]) => {
     if (files.length === 0) return;
@@ -2263,6 +2271,7 @@ export function ScansCard({
         <AlternatingPairsDialog
           files={pairingFiles}
           lastBackTurnover={lastBackTurnover}
+          dpi={scanning.profiles.find((p) => p.id === newProfileId)?.nominalDpi ?? null}
           onAdd={uploadPairs}
           onClose={() => setPairingFiles(null)}
         />
@@ -3824,7 +3833,48 @@ function CutReviewChip({
   onReview: (() => void) | null;
   onAccept: (() => void) | null;
 }) {
-  const answer = (label: string, icon: "visible" | "check", onClick: () => void) => (
+  return (
+    <span
+      style={{
+        ...WARNING_CHIP,
+        padding: 0,
+        overflow: "hidden",
+        alignItems: "stretch",
+      }}
+    >
+      <span
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          gap: "0.25rem",
+          padding: "0.125rem 0.5rem",
+        }}
+      >
+        <Icon name="warning" size="sm" /> Cut not reviewed
+      </span>
+      {onReview && (
+        <ChipAnswer label="Review the cut" icon="visible" busy={busy} onClick={onReview} />
+      )}
+      {onAccept && (
+        <ChipAnswer label="The cut is fine" icon="check" busy={busy} onClick={onAccept} />
+      )}
+    </span>
+  );
+}
+
+/** An answer inside a warning chip: an icon with its name in the tooltip and the accessible name. */
+function ChipAnswer({
+  label,
+  icon,
+  busy = false,
+  onClick,
+}: {
+  label: string;
+  icon: "visible" | "check";
+  busy?: boolean;
+  onClick: () => void;
+}) {
+  return (
     <Tooltip content={label}>
       <button
         type="button"
@@ -3847,29 +3897,6 @@ function CutReviewChip({
         <Icon name={icon} size="sm" />
       </button>
     </Tooltip>
-  );
-  return (
-    <span
-      style={{
-        ...WARNING_CHIP,
-        padding: 0,
-        overflow: "hidden",
-        alignItems: "stretch",
-      }}
-    >
-      <span
-        style={{
-          display: "inline-flex",
-          alignItems: "center",
-          gap: "0.25rem",
-          padding: "0.125rem 0.5rem",
-        }}
-      >
-        <Icon name="warning" size="sm" /> Cut not reviewed
-      </span>
-      {onReview && answer("Review the cut", "visible", onReview)}
-      {onAccept && answer("The cut is fine", "check", onAccept)}
-    </span>
   );
 }
 
@@ -4023,7 +4050,7 @@ function AddCardScansButton({
                 value={addMode}
                 onChange={(e) => onAddMode(e.target.value)}
                 aria-label="What the card scans being added are"
-                title="Fronts only: each file is a card. Fronts and backs, alternating: the files sorted by name are front, back, front, back — the pairs are shown to check before anything uploads."
+                title="Fronts only: each file is a card. Fronts and backs: the app recognises which is which and pairs them in file-name order — the cards are shown to check before anything uploads."
                 style={{ ...LABEL_INPUT_STYLE, width: "100%" }}
               >
                 {ADD_MODES.map((m) => (
@@ -4093,63 +4120,80 @@ const ADD_MODES = ["fronts", "alternating"] as const;
 type AddMode = (typeof ADD_MODES)[number];
 const ADD_MODE_LABEL: Record<AddMode, string> = {
   fronts: "Fronts only",
-  alternating: "Fronts and backs, alternating",
+  alternating: "Fronts and backs",
 };
 
 /**
- * The pairs, before anything uploads (#2163): the files sorted by name, each front beside the file
- * taken as its back. A back skipped at the scanner puts every pair after it one file off, so a front
- * can be said to have no back — shifting the rest up — and a pair scanned back first can be swapped.
+ * The cards, before anything uploads (#2163): the files in file-name order, each front beside its back.
  * How the backs were made is asked here once, for every card.
+ *
+ * **Which scan is a front and which a back is recognised** (#3778, `scan-side-recognition.ts`) from the
+ * small picture made of each, so a front scanned without a back stands alone at once. The cards appear
+ * as the scans are read, and can be added when all of them are. What the app is not sure of is laid out
+ * by its place in the order and **marked**, with the count in the header, so only those need looking at;
+ * saying the card is right, or correcting it, takes the mark off. A back that no front claims is a card
+ * with an empty front place, and holds the whole list until it is said to be a front or taken off:
+ * added as it is, it would become a card to delete.
  *
  * **Laid out for checking by eye** (#3059): almost the whole window wide at a **fixed height**, so the
  * cards scroll inside it and the header and footer never move; each card a tile with its front and
  * back side by side and large, the file names small beneath. A click on either picture shows the
  * card's two sides enlarged together (← → step through the cards). A whole card, or one stray file,
- * can be taken off the list (`removeFiles`); removing one file re-pairs everything after it.
+ * can be taken off the list (`removeFiles`).
  */
 function AlternatingPairsDialog({
   files,
   lastBackTurnover,
+  dpi,
   onAdd,
   onClose,
 }: {
   files: readonly File[];
   lastBackTurnover: BackTurnover;
+  /** What the scanner chosen for these scans works at, or null when there is none. */
+  dpi: number | null;
   onAdd: (pairs: ScanPair<File>[], turnover: BackTurnover) => void;
   onClose: () => void;
 }) {
-  const [order, setOrder] = useState<File[]>(() => sortByFileName(files));
-  const [noBack, setNoBack] = useState<ReadonlySet<File>>(new Set());
+  const [sorted] = useState<File[]>(() => sortByFileName(files));
+  const [pairing, setPairing] = useState<PairingState<File>>(() => startPairing(sorted));
   const [turnover, setTurnover] = useState<BackTurnover>(lastBackTurnover);
   const [enlarged, setEnlarged] = useState<number | null>(null);
-  const pairs = pairAlternating(order, noBack);
+  const listRef = useRef<HTMLDivElement>(null);
+  const previews = useScanPreviews(sorted, dpi);
+  const reading = previews.size < sorted.length;
+  // Only the scans read so far are laid out. They are read in this order, so what the next one can
+  // still change is, in an ordinary stack, the last card on screen.
+  const shown: PairingState<File> = {
+    ...pairing,
+    order: pairing.order.filter((f) => previews.has(f)),
+  };
+  const cards = arrangeCards(shown, new Map([...previews].map(([file, p]) => [file, p.side])));
+  const pairs = addableCards(cards);
   const backs = pairs.filter((p) => p.back != null).length;
-  const previews = useScanPreviews(files);
-  const remove = (gone: File[]) => {
-    const next = removeFiles(order, noBack, gone);
-    setOrder(next.order);
-    setNoBack(next.noBack);
-  };
-  const srcOf = (file: File) => {
-    const p = previews.get(file);
-    return p && p !== "failed" ? p : null;
-  };
-  const slides: CompareSlide[] = pairs.map((pair, i) => ({
-    key: `${i}:${pair.front.name}`,
+  const toCheck = cards.filter((c) => c.check != null).length;
+  const frontless = cards.filter((c) => c.check === "no-front").length;
+  /** A correction is made to the cards on screen, and the scans still being read follow them. */
+  const correct = (next: PairingState<File>) =>
+    setPairing({ ...next, order: [...next.order, ...pairing.order.filter((f) => !previews.has(f))] });
+  const srcOf = (file: File) => previews.get(file)?.src ?? null;
+  const slides: CompareSlide[] = cards.map((card, i) => ({
+    key: `${i}:${(card.front ?? card.back)?.name}`,
     label: `Card ${i + 1}`,
     panels: [
-      {
-        key: "front",
-        label: `Front · ${pair.front.name}`,
-        src: srcOf(pair.front),
-        empty: "No preview",
-      },
-      pair.back
+      card.front
+        ? {
+            key: "front",
+            label: `Front · ${card.front.name}`,
+            src: srcOf(card.front),
+            empty: "No preview",
+          }
+        : { key: "front", label: "Front", src: null, empty: "No front" },
+      card.back
         ? {
             key: "back",
-            label: `Back · ${pair.back.name}`,
-            src: srcOf(pair.back),
+            label: `Back · ${card.back.name}`,
+            src: srcOf(card.back),
             empty: "No preview",
             turn: scanPreviewTurn("back", turnover),
           }
@@ -4178,8 +4222,9 @@ function AlternatingPairsDialog({
         }}
       >
         <span>
-          Sorted by file name, each front followed by its back. Check the pairs before they are
-          uploaded.
+          {readsBackFirst(shown, cards)
+            ? "Sorted by file name; these look scanned back first. Check the cards before they are uploaded."
+            : "Sorted by file name, fronts and backs recognised. Check the cards before they are uploaded."}
         </span>
         <span style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem" }}>
           How the backs are scanned
@@ -4190,12 +4235,41 @@ function AlternatingPairsDialog({
             onChange={setTurnover}
           />
         </span>
-        <span style={{ marginLeft: "auto", color: "var(--color-text-primary)", fontWeight: 500 }}>
-          {pairs.length} {pairs.length === 1 ? "card" : "cards"} · {order.length}{" "}
-          {order.length === 1 ? "file" : "files"}
+        <span
+          style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: "0.75rem" }}
+        >
+          {toCheck > 0 && (
+            <Tooltip content="Go to the first card to check">
+              <button
+                type="button"
+                onClick={() =>
+                  listRef.current
+                    ?.querySelector("[data-to-check]")
+                    ?.scrollIntoView({ block: "center", behavior: "smooth" })
+                }
+                style={{ ...WARNING_CHIP, cursor: "pointer" }}
+              >
+                <Icon name="warning" size="sm" /> {toCheck} to check
+              </button>
+            </Tooltip>
+          )}
+          <span
+            style={{
+              color: "var(--color-text-primary)",
+              fontWeight: 500,
+              fontVariantNumeric: "tabular-nums",
+            }}
+          >
+            {reading
+              ? `Reading the scans… ${previews.size} of ${sorted.length}`
+              : `${cards.length} ${cards.length === 1 ? "card" : "cards"} · ${pairing.order.length} ${
+                  pairing.order.length === 1 ? "file" : "files"
+                }`}
+          </span>
         </span>
       </div>
       <div
+        ref={listRef}
         style={{
           flex: 1,
           minHeight: 0,
@@ -4204,8 +4278,8 @@ function AlternatingPairsDialog({
           background: "var(--color-bg-page)",
         }}
       >
-        {pairs.length === 0 ? (
-          <Muted>Every file has been removed from the list.</Muted>
+        {cards.length === 0 ? (
+          !reading && <Muted>Every file has been removed from the list.</Muted>
         ) : (
           <div
             style={{
@@ -4214,75 +4288,109 @@ function AlternatingPairsDialog({
               gap: "1rem",
             }}
           >
-            {pairs.map((pair, i) => (
-              <div
-                key={`${i}:${pair.front.name}`}
-                style={{
-                  background: "var(--color-bg-elevated)",
-                  border: "1px solid var(--color-border)",
-                  borderRadius: "0.625rem",
-                  padding: "0.75rem",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "0.625rem",
-                }}
-              >
-                <span style={{ fontWeight: 600, fontSize: "0.9375rem" }}>Card {i + 1}</span>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.625rem" }}>
-                  <PairScan
-                    file={pair.front}
-                    side="front"
-                    preview={previews.get(pair.front)}
-                    turnover={turnover}
-                    onOpen={() => setEnlarged(i)}
-                    onRemove={() => remove([pair.front])}
-                  />
-                  <PairScan
-                    file={pair.back}
-                    side="back"
-                    preview={pair.back ? previews.get(pair.back) : undefined}
-                    turnover={turnover}
-                    onOpen={() => setEnlarged(i)}
-                    onRemove={() => pair.back && remove([pair.back])}
-                  />
-                </div>
+            {cards.map((card, i) => {
+              const { front, back, check } = card;
+              const unsure = (file: File | null) =>
+                file != null && !pairing.said.has(file) && previews.get(file)?.side === "unsure";
+              return (
                 <div
+                  key={`${i}:${(front ?? back)?.name}`}
+                  data-to-check={check ? "" : undefined}
                   style={{
+                    background: "var(--color-bg-elevated)",
+                    border: `1px solid ${check ? "var(--color-warning)" : "var(--color-border)"}`,
+                    boxShadow: check ? "0 0 0 1px var(--color-warning)" : undefined,
+                    borderRadius: "0.625rem",
+                    padding: "0.75rem",
                     display: "flex",
-                    alignItems: "center",
-                    gap: "0.5rem",
-                    fontSize: "0.8125rem",
-                    borderTop: "1px solid var(--color-border)",
-                    paddingTop: "0.5rem",
+                    flexDirection: "column",
+                    gap: "0.625rem",
                   }}
                 >
-                  <TickBox
-                    state={noBack.has(pair.front) ? "on" : "off"}
-                    label={`${pair.front.name} has no back`}
-                    onToggle={() => setNoBack((s) => toggleNoBack(s, pair.front))}
-                  />
-                  <span>No back</span>
-                  {pair.back && (
-                    <SmallButton
-                      onClick={() => {
-                        const next = swapPair(order, noBack, pair);
-                        setOrder(next.order);
-                        setNoBack(next.noBack);
-                      }}
-                    >
-                      Swap
-                    </SmallButton>
-                  )}
-                  <span style={{ flex: 1 }} />
-                  <SmallButton
-                    danger
-                    onClick={() => remove(pair.back ? [pair.front, pair.back] : [pair.front])}
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "0.5rem",
+                      minHeight: "1.625rem",
+                    }}
                   >
-                    Remove card
-                  </SmallButton>
+                    <span style={{ fontWeight: 600, fontSize: "0.9375rem" }}>Card {i + 1}</span>
+                    {check && (
+                      <CardCheckChip
+                        check={check}
+                        onConfirm={front ? () => correct(confirmCard(shown, card)) : null}
+                      />
+                    )}
+                  </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.625rem" }}>
+                    <PairScan
+                      file={front}
+                      side="front"
+                      unsure={unsure(front)}
+                      preview={front ? previews.get(front) : undefined}
+                      turnover={turnover}
+                      onOpen={() => setEnlarged(i)}
+                      onRemove={() => front && correct(removeFiles(shown, [front]))}
+                    />
+                    <PairScan
+                      file={back}
+                      side="back"
+                      unsure={unsure(back)}
+                      preview={back ? previews.get(back) : undefined}
+                      turnover={turnover}
+                      onOpen={() => setEnlarged(i)}
+                      onRemove={() => back && correct(removeFiles(shown, [back]))}
+                    />
+                  </div>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "0.5rem",
+                      fontSize: "0.8125rem",
+                      borderTop: "1px solid var(--color-border)",
+                      paddingTop: "0.5rem",
+                    }}
+                  >
+                    {front ? (
+                      <>
+                        <TickBox
+                          state={back ? "off" : "on"}
+                          label={
+                            back || fileAfterFront(shown, card)
+                              ? `${front.name} has no back`
+                              : `${front.name} has no back: no file comes after it`
+                          }
+                          disabled={!back && !fileAfterFront(shown, card)}
+                          onToggle={() => correct(toggleNoBack(shown, card))}
+                        />
+                        <span>No back</span>
+                        {back && (
+                          <SmallButton onClick={() => correct(swapCard(shown, card))}>Swap</SmallButton>
+                        )}
+                      </>
+                    ) : (
+                      back && (
+                        <SmallButton onClick={() => correct(sayFront(shown, back))}>
+                          This is a front
+                        </SmallButton>
+                      )
+                    )}
+                    <span style={{ flex: 1 }} />
+                    <SmallButton
+                      danger
+                      onClick={() =>
+                        correct(removeFiles(shown, [front, back].filter((f) => f != null)))
+                      }
+                    >
+                      Remove card
+                    </SmallButton>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
@@ -4290,7 +4398,15 @@ function AlternatingPairsDialog({
         actionLabel={`Add ${pairs.length} ${pairs.length === 1 ? "card" : "cards"}${
           backs > 0 ? `, ${backs} with a back` : ""
         }`}
-        disabled={pairs.length === 0}
+        disabled={reading || frontless > 0 || pairs.length === 0}
+        cancelDisabled={false}
+        leading={
+          frontless > 0 && !reading ? (
+            <span style={{ fontSize: "0.8125rem", color: "var(--color-warning)" }}>
+              {frontless === 1 ? "1 back has no front" : `${frontless} backs have no front`}
+            </span>
+          ) : undefined
+        }
         onCancel={onClose}
         onAction={() => onAdd(pairs, turnover)}
       />
@@ -4303,6 +4419,44 @@ function AlternatingPairsDialog({
         />
       )}
     </DialogShell>
+  );
+}
+
+const CARD_CHECK_TEXT: Record<CardCheck, { label: string; hint: string }> = {
+  unsure: {
+    label: "Front or back?",
+    hint: "The app is not sure which side a scan of this card shows, so it went by the file order.",
+  },
+  "other-way": {
+    label: "Scanned the other way round?",
+    hint: "The two scans of this card came in the opposite order to the other cards.",
+  },
+  "no-front": {
+    label: "No front",
+    hint: "This looks like a back, and no front comes before it.",
+  },
+};
+
+/** Why a card of the pairs list should be looked at (#3778), with the tick that says it is right. A
+ * back with no front has no such tick: it cannot be added as it stands. */
+function CardCheckChip({ check, onConfirm }: { check: CardCheck; onConfirm: (() => void) | null }) {
+  const { label, hint } = CARD_CHECK_TEXT[check];
+  return (
+    <span style={{ ...WARNING_CHIP, padding: 0, overflow: "hidden", alignItems: "stretch" }}>
+      <Tooltip content={hint}>
+        <span
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "0.25rem",
+            padding: "0.125rem 0.5rem",
+          }}
+        >
+          <Icon name="warning" size="sm" /> {label}
+        </span>
+      </Tooltip>
+      {onConfirm && <ChipAnswer label="This card is right" icon="check" onClick={onConfirm} />}
+    </span>
   );
 }
 
@@ -4320,11 +4474,13 @@ const PAIR_TILE_MIN = "22rem";
  * will sit on the card and follows *How the backs are scanned* at once. While the picture is being
  * made the frame is empty; a scan the browser cannot draw keeps a plain frame that says so. A click
  * enlarges the card's two sides together; the × on hover takes this one file off the list. A card
- * with no back shows a dashed frame that says so.
+ * with no back, or a back with no front, shows a dashed frame that says so. The side the app is not sure
+ * of says so above its picture (#3778).
  */
 function PairScan({
   file,
   side,
+  unsure,
   preview,
   turnover,
   onOpen,
@@ -4332,13 +4488,14 @@ function PairScan({
 }: {
   file: File | null;
   side: "front" | "back";
+  unsure: boolean;
   preview: ScanPreview | undefined;
   turnover: BackTurnover;
   onOpen: () => void;
   onRemove: () => void;
 }) {
   const [hover, setHover] = useState(false);
-  const src = preview && preview !== "failed" ? preview : null;
+  const src = preview?.src ?? null;
   const turn = scanPreviewTurn(side, turnover);
   const sideLabel = side === "front" ? "Front" : "Back";
   const frame: React.CSSProperties = {
@@ -4366,10 +4523,11 @@ function PairScan({
           fontWeight: 600,
           textTransform: "uppercase",
           letterSpacing: "0.04em",
-          color: "var(--color-text-muted)",
+          color: unsure ? "var(--color-warning)" : "var(--color-text-muted)",
         }}
       >
         {sideLabel}
+        {unsure && " · not sure"}
       </span>
       {file ? (
         <div
@@ -4398,7 +4556,7 @@ function PairScan({
                 }}
               />
             ) : (
-              <span>{preview === "failed" ? "No preview" : null}</span>
+              <span>{preview ? "No preview" : null}</span>
             )}
           </button>
           {hover && (
@@ -4429,7 +4587,7 @@ function PairScan({
           )}
         </div>
       ) : (
-        <div style={frame}>No back</div>
+        <div style={frame}>No {side}</div>
       )}
       <span
         title={file?.name}

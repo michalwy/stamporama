@@ -978,25 +978,44 @@ note.
 
 #### Fronts and backs together
 
-If you scan each card **front, back, front, back**, you can add the whole sitting in one go. Set **The
-files are**, under the **▾** beside **Add card scans**, to **Fronts and backs, alternating** (it stays that way until you set
-it back to **Fronts only**), then choose the files or drop them on the section.
+If you scan cards **front, back, front, back**, with or without some scanned on the front only, you can
+add the whole sitting in one go. Set **The files are**, under the **▾** beside **Add card scans**, to
+**Fronts and backs** (it stays that way until you set it back to **Fronts only**), then choose the files
+or drop them on the section.
 
-Before anything uploads, a list shows **the pairs**: the files **sorted by name**, the first a front,
-the second its back, the third the next front, and so on — *scan 2* comes before *scan 10*. Check it
-there, since one skipped scan puts every pair after it one file off:
+Before anything uploads, a list shows **the cards**. The files are **sorted by name** (*scan 2* comes
+before *scan 10*), and the app **recognises which scans are fronts and which are backs**: a back is
+nearly plain paper, a front is printed. Each front is put with the back that follows it, and a front
+with no back after it has **No back** ticked already. This is worked out on your computer; nothing is
+sent anywhere. Large scans take about a second each, and the cards appear as they are read.
 
-- **No back** on a front says that card has no back scan; every pair after it moves up by one file.
-- **Swap** exchanges a pair's front and back, for a card scanned back first.
+Cards that need a look are **outlined and marked**, and **N to check** above the list goes to the first
+of them:
+
+- **Front or back?** The app is not sure of a scan, which then says *not sure* above its picture. It is
+  placed by the file order meanwhile. This happens on a card with one or two pale or odd pieces, on a
+  letter written on both sides, or where the card is as light as the stamps' paper.
+- **Scanned the other way round?** The back of this card came before its front, unlike the other cards.
+  A whole stack scanned back first is paired without a mark, and the line above the cards says so.
+- **No front.** A back with no front before it, for example two backs in a row. The cards cannot be added
+  until you press **This is a front** or remove it.
+
+The **✓** in a mark says the card is right and takes the mark off. To correct a card, marked or not:
+
+- **No back** on a front says that card has no back scan; the scan that stood there becomes a card of its
+  own. Unticking it gives the front the next scan as its back.
+- **Swap** exchanges a card's front and back.
 - **Remove card** takes the card — its front and its back — off the list; it is not uploaded.
 - The **×** on a picture (rest the pointer on it) takes just that one file off the list, for a stray
-  scan; every pair after it moves up by one file, as with **No back**.
-- With an odd number of files, the last front has no back.
+  scan.
+
+A correction leaves the recognised cards around it as they were. **The picture side of a postcard** is
+printed all over, so it is usually taken for a front: untick **No back** on the card before it.
 
 The list fills most of the window and keeps its size: the cards scroll inside it, while the
 explanation, **How the backs are scanned** and the buttons stay in place. Each card is a tile with its
-**front and back side by side, as large pictures**, the file names small underneath, so a wrong pair,
-a missing back or a card scanned back first shows at a glance. **Click a picture** to see that card's
+**front and back side by side, as large pictures**, the file names small underneath, so a wrong pair
+or a missing back shows at a glance. **Click a picture** to see that card's
 front and back enlarged together; the arrow keys step to the next or previous card and Esc closes.
 **Backs are shown turned the way
 they will sit on the card**, as **How the backs are scanned** says — a card turned top to bottom shows

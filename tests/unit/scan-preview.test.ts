@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { SCAN_PREVIEW_EDGE, scanPreviewSize, scanPreviewTurn } from "../../src/lib/scan-preview";
-import { pairAlternating, swapPair } from "../../src/lib/alternating-scan-pairs";
+import { arrangeCards, startPairing, swapCard, type ArrangedCard } from "../../src/lib/alternating-scan-pairs";
 
 describe("scanPreviewSize (#2599)", () => {
   it("draws a large scan with its longest edge at the preview edge, keeping its shape", () => {
@@ -38,15 +38,15 @@ describe("scanPreviewTurn (#2599)", () => {
 
 describe("the pairs list's pictures (#2599)", () => {
   /** Every picture the list draws: one per front, one per back — none for a card with no back. */
-  const pictures = (pairs: { front: string; back: string | null }[], turnover: "in_place" | "card_top_bottom") =>
-    pairs.flatMap((p) => [
-      `${p.front}:front:${scanPreviewTurn("front", turnover)}`,
+  const pictures = (cards: ArrangedCard<string>[], turnover: "in_place" | "card_top_bottom") =>
+    cards.flatMap((p) => [
+      ...(p.front ? [`${p.front}:front:${scanPreviewTurn("front", turnover)}`] : []),
       ...(p.back ? [`${p.back}:back:${scanPreviewTurn("back", turnover)}`] : []),
     ]);
 
   it("three cards, two with a back, draw five pictures; the turnover turns only the backs", () => {
     const order = ["a", "b", "c", "d", "e"];
-    const pairs = pairAlternating(order, new Set(["c"]));
+    const pairs = arrangeCards({ ...startPairing(order), noBack: new Set(["c"]) });
     assert.deepEqual(pictures(pairs, "in_place"), [
       "a:front:0",
       "b:back:0",
@@ -64,10 +64,9 @@ describe("the pairs list's pictures (#2599)", () => {
   });
 
   it("a swap exchanges the two pictures of a card", () => {
-    const order = ["a", "b"];
-    const [pair] = pairAlternating(order);
-    const next = swapPair(order, new Set<string>(), pair);
-    assert.deepEqual(pictures(pairAlternating(next.order, next.noBack), "card_top_bottom"), [
+    const state = startPairing(["a", "b"]);
+    const [card] = arrangeCards(state);
+    assert.deepEqual(pictures(arrangeCards(swapCard(state, card)), "card_top_bottom"), [
       "b:front:0",
       "a:back:180",
     ]);
