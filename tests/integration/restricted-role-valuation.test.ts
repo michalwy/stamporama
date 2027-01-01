@@ -12,6 +12,7 @@ runsAsTheRestrictedRole("valuation", [
   "estimated-value.test.ts",
   "exchange-rates.test.ts",
   "fault-reduction.test.ts",
+  "lot-item-valuation.test.ts",
   "market-anchoring.test.ts",
   "market-value.test.ts",
   "overview-chosen-areas.test.ts",

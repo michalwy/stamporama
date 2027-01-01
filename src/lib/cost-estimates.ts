@@ -1,6 +1,6 @@
 import "server-only";
 import { collectionDb } from "./db-handles";
-import { valuateItemsByIds } from "./item-valuation";
+import { valuateLotItems } from "./item-valuation";
 import { getCollectionBaseCurrency } from "./pricing";
 import { resolveCostBasis, type CostBasisInput } from "./cost-basis";
 import {
@@ -43,46 +43,48 @@ export async function loadCostEstimates(
   const lotIds = [...new Set(pending.map((c) => c.lotId!))];
   if (lotIds.length === 0) return new Map();
 
-  const [lots, baseCurrency] = await Promise.all([
-    collectionDb(collectionId).purchaseLot.findMany({
-      where: { id: { in: lotIds }, purchase: { collectionId } },
-      select: {
-        id: true,
-        price: true,
-        items: { select: { id: true, deliveryState: true } },
-        purchase: {
-          select: {
-            currency: true,
-            shippingCost: true,
-            fxRateToBase: true,
-            lots: { select: { id: true, price: true } },
-            expenses: { select: { id: true, price: true } },
-            supplyLines: { select: { id: true, price: true } },
-            postageLines: { select: { id: true, price: true } },
-          },
-        },
-      },
-    }),
+  // The lots' money beside their copies, each copy read once with what it is worth (#3772): a sale of
+  // ten copies from a lot of thousands waits for all of them.
+  const [lots, copiesByLot, baseCurrency] = await Promise.all([
+    readLotMoney(collectionId, lotIds),
+    valuateLotItems(collectionId, lotIds),
     getCollectionBaseCurrency(collectionId),
   ]);
 
-  const valuations = await valuateItemsByIds(
-    collectionId,
-    lots.flatMap((l) => l.items.map((i) => i.id))
-  );
-
   const estimates = new Map<string, CostEstimate>();
   for (const lot of lots) {
-    const weighed = lot.items.map((i) => ({
-      id: i.id,
-      deliveryState: i.deliveryState,
-      weight: valuations.get(i.id)?.baseAmount ?? null,
+    const weighed = (copiesByLot.get(lot.id) ?? []).map((c) => ({
+      id: c.id,
+      deliveryState: c.deliveryState,
+      weight: c.value.baseAmount,
     }));
     for (const [id, estimate] of estimateLotCopies(lot, weighed, baseCurrency)) {
       estimates.set(id, estimate);
     }
   }
   return onlyPending(pending, estimates);
+}
+
+/** What a lot's pool is worked out from: its own price and its purchase's money. */
+function readLotMoney(collectionId: string, lotIds: string[]) {
+  return collectionDb(collectionId).purchaseLot.findMany({
+    where: { id: { in: lotIds }, purchase: { collectionId } },
+    select: {
+      id: true,
+      price: true,
+      purchase: {
+        select: {
+          currency: true,
+          shippingCost: true,
+          fxRateToBase: true,
+          lots: { select: { id: true, price: true } },
+          expenses: { select: { id: true, price: true } },
+          supplyLines: { select: { id: true, price: true } },
+          postageLines: { select: { id: true, price: true } },
+        },
+      },
+    },
+  });
 }
 
 /** Only the copies asked about, and only the pending ones among them. */
@@ -114,24 +116,7 @@ export async function estimateWholeLots(
   const lotIds = [...new Set(pending.map((c) => c.lotId!))];
   if (lotIds.length === 0) return new Map();
 
-  const lots = await collectionDb(collectionId).purchaseLot.findMany({
-    where: { id: { in: lotIds }, purchase: { collectionId } },
-    select: {
-      id: true,
-      price: true,
-      purchase: {
-        select: {
-          currency: true,
-          shippingCost: true,
-          fxRateToBase: true,
-          lots: { select: { id: true, price: true } },
-          expenses: { select: { id: true, price: true } },
-          supplyLines: { select: { id: true, price: true } },
-          postageLines: { select: { id: true, price: true } },
-        },
-      },
-    },
-  });
+  const lots = await readLotMoney(collectionId, lotIds);
 
   const estimates = new Map<string, CostEstimate>();
   for (const lot of lots) {

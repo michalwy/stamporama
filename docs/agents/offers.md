@@ -325,7 +325,7 @@ loads only what it uses. The pure rules stay beside the folder (`offer-rules.ts`
 ## Profit
 
 - **Profit is stated where the sale and the copy are; an uncountable copy is left out, never zero** (#168): no rate (`saleRateMissing`), cost pending, no cost, unsplittable; a unit has a profit only when every copy counts; the sale counts what it can; the copy page splits a unit; the list has no profit column.
-- **The sale's screen counts a still-open lot's copy at its estimated cost** (#1814, sign colour kept over the estimate's grey, #2227) and **a copy with no cost recorded at none, marked `≤`** (#1875); `no_opening_value` stays out (#1324). `listSaleProfitRows` (profit and loss, Overview) passes neither option.
+- **The sale's screen counts a still-open lot's copy at its estimated cost** (#1814, sign colour kept over the estimate's grey, #2227) and **a copy with no cost recorded at none, marked `≤`** (#1875); `no_opening_value` stays out (#1324). `listSaleProfitRows` (profit and loss, Overview) passes neither option. That estimate values **every copy of the open lot**, however few are in the sale, so a screen reads it once: the sale's page shares one `getSaleDetail` between its title and itself (#3772).
 - **The profit and loss screen groups the sale figures and computes none of its own** (#1305): write-offs are the cost basis of copies disposed of (#394's `disposedAt`), not sold or traded ones and not delivery losses.
 
 ## Specification and share links

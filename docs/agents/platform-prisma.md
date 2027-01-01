@@ -43,7 +43,7 @@ The extended client, the generated client, PostgreSQL, hand-written migrations, 
 
 ## Reading very many rows
 
-- **A read of tens of thousands of rows has the database hand them over as one JSON text** (#3759): `json_agg` in a `$queryRaw`, as `readStamps` and `readPrices` in `item-valuation.ts` do. Taking each row off the wire, and more so each joined relation Prisma nests into it, is processor time in the one process that answers everybody; the JSON costs about a tenth. Only for a read whose size follows the collection; look up a small table (editions, areas) once rather than joining it to every row. A raw query goes through the collection's handle like any other read (*Acting for one collection*).
+- **A read of tens of thousands of rows has the database hand them over as one JSON text** (#3759): `json_agg` in a `$queryRaw`, as `readStamps` and `readPrices` in `item-valuation.ts` do. Taking each row off the wire, and more so each joined relation Prisma nests into it, is processor time in the one process that answers everybody; the JSON costs about a tenth. Only for a read whose size follows the collection; look up a small table (editions, areas) once rather than joining it to every row. It asks for **only the rows that can change the answer**: a copy is valued at its own condition, so `readPrices` takes each stamp with its copies' conditions, and every condition for a piece alone (#3772). A raw query goes through the collection's handle like any other read (*Acting for one collection*).
 
 ## Checking a migration against the schema
 
