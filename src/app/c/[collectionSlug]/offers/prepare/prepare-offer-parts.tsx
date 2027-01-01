@@ -158,7 +158,7 @@ const CHIP_ACTION: React.CSSProperties = {
 /** The button's hover, by what it says: the walk gives it other words on a row it holds (#3780). */
 const LINK_ALL_HINT: Record<"Link all" | NonNullable<LinkWalkRow["press"]>, string> = {
   "Link all": "Link these stamps one after another with the Assistant, as Link all on the offer's page does",
-  "Link now": "Link this offer next: the search open now is skipped",
+  "Link now": "Link this offer next. A search you left open is skipped",
   "Start over": "Open this offer's searches again, from its first unlinked stamp",
   "Try again": "Try to link these stamps again",
 };

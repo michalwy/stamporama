@@ -2461,13 +2461,17 @@ each row's ⋯ menu, and
 so you can carry on with the next rows while it runs. The Assistant opens the Colnect search for one
 stamp at a time; once you match it there, the match is saved, the Colnect tab closes and the next
 search opens. A strip above the list says which stamp is open, how many offers are done (*2 of 5 offers
-done*) and how many stamps wait, with **Skip to next stamp** and **Stop**. Pressing **⚡ Link all** on
-another row starts that row **at once**: its stamps go first, and a search you left unfinished is skipped
-(its Colnect tab stays open). It is offered while the Assistant is connected.
+done*) and how many stamps wait, with **Skip to next stamp** and **Stop**. It is offered while the
+Assistant is connected.
+
+You can press **⚡ Link all** on several rows one after another: they wait in the order you pressed them,
+ahead of anything **Link all (N)** added. Only a search that is **already open** gives way: press another
+row then, and that row starts at once, while the search you left unfinished is skipped (its Colnect tab
+stays open).
 
 **Every row in the walk says where it stands**, in a line under it from the moment you press:
 
-- *Waiting to be linked*: its turn has not come. Its button reads **Link now** and puts it first.
+- *Waiting to be linked*: its turn has not come. Its button reads **Link now** and puts it next.
 - *Linking Mi 2983: …*: its search is being opened, waits for the Colnect pace, or is open and waits for
   your match. Once the search is open, the button reads **Start over** and opens the row's searches again,
   for a Colnect tab you closed by mistake, say. Before that a second press does nothing.
