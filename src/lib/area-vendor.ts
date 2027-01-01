@@ -7,10 +7,20 @@ import { formatCatalogNumber, type ResolvedCatalogPrefix } from "./catalog-numbe
 // server-side lot-intake reads (#172). An area inherits its ancestors' catalog vendors and
 // its nearest ancestor's declared primary vendor. No React / Prisma so it runs on both sides.
 
+/** The areas by id, built once for each list of them: every area asks for its chain several times, and
+ *  building this each time was most of what the vendor maps of a few hundred areas cost (#3772). */
+const byIdOf = new WeakMap<CollectionAreaData[], Map<string, CollectionAreaData>>();
+
+function areasById(areas: CollectionAreaData[]): Map<string, CollectionAreaData> {
+  let byId = byIdOf.get(areas);
+  if (!byId) byIdOf.set(areas, (byId = new Map(areas.map((a) => [a.id, a]))));
+  return byId;
+}
+
 /** The area and each of its ancestors, nearest first. Shared by the two walks below so they cannot
  * disagree about the chain or its depth guard. */
 function areaChain(areas: CollectionAreaData[], areaId: string): CollectionAreaData[] {
-  const byId = new Map(areas.map((a) => [a.id, a]));
+  const byId = areasById(areas);
   const chain: CollectionAreaData[] = [];
   let current = byId.get(areaId);
   let depth = 0;

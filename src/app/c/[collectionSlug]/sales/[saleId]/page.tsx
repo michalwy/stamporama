@@ -1,3 +1,4 @@
+import { cache } from "react";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
@@ -27,13 +28,16 @@ interface SaleDetailPageProps {
   params: Promise<{ collectionSlug: string; saleId: string }>;
 }
 
+/** The sale, read once for the title and the screen: it can value a whole open lot (#3772). */
+const readSale = cache(getSaleDetail);
+
 export async function generateMetadata({ params }: SaleDetailPageProps): Promise<Metadata> {
   const { collectionSlug, saleId } = await params;
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) return {};
   const collection = await getCollectionBySlug(session.user.id, collectionSlug);
   if (!collection) return {};
-  const sale = await getSaleDetail(session.user.id, collection.id, saleId);
+  const sale = await readSale(session.user.id, collection.id, saleId);
   if (!sale) return {};
   return { title: `Sale ${formatEntityNo(sale.saleNo)} — ${sale.platformName}` };
 }
@@ -47,7 +51,7 @@ export default async function SaleDetailPage({ params }: SaleDetailPageProps) {
   const collection = await getCollectionBySlug(session.user.id, collectionSlug);
   if (!collection) notFound();
 
-  const sale = await getSaleDetail(session.user.id, collection.id, saleId);
+  const sale = await readSale(session.user.id, collection.id, saleId);
   if (!sale) notFound();
 
   // Supporting data for the sold-unit copy rows (packing view). Copies themselves stream in per

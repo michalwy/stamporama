@@ -125,7 +125,7 @@ export { PIECE_COPY_SELECT, pieceCopyOf, type PieceCopyInput } from "./carrier-v
 
 /** The columns {@link copyValuationOf} reads — spread into a copy's `select`: whether it is a piece
  *  and how one is valued (#2359), what the copy's modifier adjusts (#2357) and what its faults take
- *  off (#1560). */
+ *  off (#1560). A column added here is added to the SQL of {@link readCopiesToValue} too. */
 export const COPY_VALUATION_SELECT = {
   ...PIECE_COPY_SELECT,
   faultReductionPercent: true,
@@ -263,6 +263,34 @@ const PRICE_TABLES = {
   unsettled: Prisma.sql`"stamp_unsettled_price"`,
 } as const;
 
+/** The prices a valuation can use: of each stamp, those in the conditions named, or in every one. */
+type WantedPrices = ReadonlyMap<string, ReadonlySet<string> | "every condition">;
+
+/**
+ * {@link WantedPrices} of a set of copies (#3772). A copy is valued at its own condition and no other,
+ * so a stamp held in one condition needs the prices of that one. A **piece** reads the conditions its
+ * method maps (#2375), so `pieceStampIds` are read in all of them.
+ *
+ * `stampsOf` names every stamp that a copy's figure can come from.
+ */
+function wantedPrices(
+  copies: readonly ValuationRow[],
+  stampsOf: (copy: ValuationRow) => Iterable<string>,
+  pieceStampIds: Iterable<string>
+): WantedPrices {
+  const wanted = new Map<string, Set<string> | "every condition">();
+  for (const stampId of pieceStampIds) wanted.set(stampId, "every condition");
+  for (const copy of copies) {
+    if (copy.conditionId === null) continue;
+    for (const stampId of stampsOf(copy)) {
+      const conditions = wanted.get(stampId);
+      if (conditions === undefined) wanted.set(stampId, new Set([copy.conditionId]));
+      else if (conditions !== "every condition") conditions.add(copy.conditionId);
+    }
+  }
+  return wanted;
+}
+
 /**
  * The prices of many stamps in the catalogues they are read in, by stamp.
  *
@@ -272,16 +300,23 @@ const PRICE_TABLES = {
 async function readPrices(
   tx: DbTransaction,
   table: keyof typeof PRICE_TABLES,
-  stampIds: readonly string[],
+  wanted: WantedPrices,
   editions: ReadonlyMap<string, RawCatalogPrice["catalogEdition"]>
 ): Promise<Map<string, RawCatalogPrice[]>> {
-  if (stampIds.length === 0 || editions.size === 0) return new Map();
+  if (wanted.size === 0 || editions.size === 0) return new Map();
+  // A stamp and a condition each, the condition null where every one is wanted.
+  const pairs = [...wanted].flatMap(([stampId, conditions]): [string, string | null][] =>
+    conditions === "every condition" ? [[stampId, null]] : [...conditions].map((id) => [stampId, id])
+  );
   const rows = await tx.$queryRaw<{ stampId: string; prices: PriceTuple[] }[]>`
-    SELECT "stampId", json_agg(json_build_array("catalogEditionId", "conditionId",
-      "certificateStatusId", "formatId", "price"::float8, "mark", "currency")) AS "prices"
-    FROM ${PRICE_TABLES[table]}
-    WHERE "stampId" = ANY(${stampIds}) AND "catalogEditionId" = ANY(${[...editions.keys()]})
-    GROUP BY "stampId"
+    SELECT p."stampId", json_agg(json_build_array(p."catalogEditionId", p."conditionId",
+      p."certificateStatusId", p."formatId", p."price"::float8, p."mark", p."currency")) AS "prices"
+    FROM unnest(${pairs.map(([stampId]) => stampId)}::text[], ${pairs.map(([, id]) => id)}::text[])
+      AS w("stampId", "conditionId")
+    JOIN ${PRICE_TABLES[table]} p ON p."stampId" = w."stampId"
+      AND (w."conditionId" IS NULL OR p."conditionId" = w."conditionId")
+    WHERE p."catalogEditionId" = ANY(${[...editions.keys()]})
+    GROUP BY p."stampId"
   `;
   return new Map(
     rows.map((row) => [
@@ -764,13 +799,22 @@ async function readForValuation(
   const editionById = new Map(
     editions.map(({ id, year, catalogNameId }) => [id, { year, catalogNameId }])
   );
-  const own = await readPrices(tx, "own", stamps.map((s) => s.id), editionById);
+  const withDescendants = (stampId: string) => [stampId, ...(descendantsByStamp.get(stampId) ?? [])];
+  const wanted = wantedPrices(
+    catalogRows,
+    (row) => (row.candidateStampIds ?? [row.stampId]).flatMap(withDescendants),
+    entries.flatMap((entry) => withDescendants(entry.stampId))
+  );
+  const own = await readPrices(tx, "own", wanted, editionById);
   const pricesByStamp = new Map(stamps.map((s) => [s.id, own.get(s.id) ?? []]));
   // What a copy still unsettled under an umbrella that can also be the main type is worth (#2873) —
   // read only for such an umbrella and absent for the rest; `canBeMainType` arrives with the variant
   // flags.
   const mainTypeIds = stamps.filter((s) => s.canBeMainType).map((s) => s.id);
-  const unsettled = await readPrices(tx, "unsettled", mainTypeIds, editionById);
+  const wantedUnsettled = new Map(
+    mainTypeIds.flatMap((id) => (wanted.has(id) ? [[id, wanted.get(id)!] as const] : []))
+  );
+  const unsettled = await readPrices(tx, "unsettled", wantedUnsettled, editionById);
   const unsettledByStamp = new Map(mainTypeIds.map((id) => [id, unsettled.get(id) ?? []]));
   const currencies = [
     ...new Set([...own.values(), ...unsettled.values()].flat().map((p) => p.currency)),
@@ -904,6 +948,52 @@ async function loadValuationMethods(
   };
 }
 
+/** A copy as {@link readCopiesToValue} reads it: what values it, and where it stands on its lot. */
+type CopyToValue = Parameters<typeof copyValuationOf>[0] & {
+  id: string;
+  stampId: string;
+  conditionId: string | null;
+  certificateStatusId: string | null;
+  formatId: string | null;
+  asMainType: boolean;
+  lotId: string | null;
+  deliveryState: string;
+};
+
+/** The collection's copies that `scope` picks, a condition on `item` as `i`, as what values them. A lot
+ *  can hold thousands, so they come as one JSON text, for the reason given above `readStamps`. */
+async function readCopiesToValue(
+  collectionId: string,
+  scope: Prisma.Sql
+): Promise<{ copies: CopyToValue[]; toValue: ValuationRow[] }> {
+  return collectionDb(collectionId).$transaction(async (tx) => {
+    const [{ copies }] = await tx.$queryRaw<[{ copies: CopyToValue[] }]>`
+      SELECT coalesce(json_agg(q), '[]'::json) AS "copies"
+      FROM (
+        SELECT i."id", i."stampId", i."conditionId", i."certificateStatusId", i."formatId",
+          i."asMainType", i."lotId", i."deliveryState", i."stampCount", i."franking",
+          i."valuationMethod", i."faultReductionPercent", i."valueModifierPercent",
+          i."valueModifierAmount", i."valueModifierNote",
+          (SELECT coalesce(json_agg(json_build_object('stampId', c."stampId")), '[]'::json)
+            FROM "item_candidate" c WHERE c."itemId" = i."id") AS "candidates"
+        FROM "item" i
+        WHERE ${scope} AND i."collectionId" = ${collectionId}
+      ) q
+    `;
+    const isUnknownVariant = await readUnknownVariants(tx, copies);
+    const toValue = copies.map((copy): ValuationRow => ({
+      id: copy.id,
+      stampId: copy.stampId,
+      conditionId: copy.conditionId,
+      certificateStatusId: copy.certificateStatusId,
+      formatId: copy.formatId,
+      unknownVariant: isUnknownVariant(copy),
+      ...copyValuationOf(copy),
+    }));
+    return { copies, toValue };
+  });
+}
+
 /** Value a set of copies by id, resolving each copy's condition, certificate, and
  * unknown-variant flag from the database, then applying the same primary-catalog
  * price-for-condition×certificate rule the Copies screen uses. Returned as id →
@@ -915,28 +1005,31 @@ export async function valuateItemsByIds(
   itemIds: string[]
 ): Promise<Map<string, CopyValuation>> {
   if (itemIds.length === 0) return new Map();
-  const { rows, isUnknownVariant } = await collectionDb(collectionId).$transaction(async (tx) => {
-    const rows = await tx.item.findMany({
-      where: { id: { in: itemIds }, collectionId },
-      select: {
-        id: true,
-        stampId: true,
-        conditionId: true,
-        certificateStatusId: true,
-        formatId: true,
-        ...COPY_VALUATION_SELECT,
-      },
-    });
-    return { rows, isUnknownVariant: await readUnknownVariants(tx, rows) };
-  });
-  const valuationRows: ValuationRow[] = rows.map((row) => ({
-    id: row.id,
-    stampId: row.stampId,
-    conditionId: row.conditionId,
-    certificateStatusId: row.certificateStatusId,
-    formatId: row.formatId,
-    unknownVariant: isUnknownVariant(row),
-    ...copyValuationOf(row),
-  }));
-  return valuateItemRows(collectionId, valuationRows);
+  const { toValue } = await readCopiesToValue(collectionId, Prisma.sql`i."id" = ANY(${itemIds})`);
+  return valuateItemRows(collectionId, toValue);
+}
+
+/** A copy of a lot with its delivery state and what it is worth. */
+export interface ValuedLotItem {
+  id: string;
+  deliveryState: string;
+  value: CopyValuation;
+}
+
+/** Every copy of these lots, by lot, valued as {@link valuateItemsByIds} values it. Caller must have
+ *  already asserted collection ownership. */
+export async function valuateLotItems(
+  collectionId: string,
+  lotIds: string[]
+): Promise<Map<string, ValuedLotItem[]>> {
+  const { copies, toValue } = await readCopiesToValue(
+    collectionId,
+    Prisma.sql`i."lotId" = ANY(${lotIds})`
+  );
+  const values = await valuateItemRows(collectionId, toValue);
+  const byLot = new Map<string, ValuedLotItem[]>(lotIds.map((id) => [id, []]));
+  for (const { id, lotId, deliveryState } of copies) {
+    byLot.get(lotId!)!.push({ id, deliveryState, value: values.get(id)! });
+  }
+  return byLot;
 }
