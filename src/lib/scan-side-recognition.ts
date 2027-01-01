@@ -122,15 +122,28 @@ export function recogniseScanSide(
   picture: ScanPixels,
   mmPerPixel: number | null = null
 ): RecognisedSide {
-  return sideOfPieces(measurePieces(picture).map((piece) => pieceSide(piece, mmPerPixel)));
+  return readScan(picture, mmPerPixel).side;
+}
+
+/** Which side a scan shows, and the part of the picture that is the card itself. */
+export function readScan(
+  picture: ScanPixels,
+  mmPerPixel: number | null = null
+): { side: RecognisedSide; card: Bounds } {
+  const { pieces, card } = measureCard(picture);
+  return { side: sideOfPieces(pieces.map((piece) => pieceSide(piece, mmPerPixel))), card };
 }
 
 /** Every piece found on the picture, measured. */
 export function measurePieces(picture: ScanPixels): PieceMeasure[] {
+  return measureCard(picture).pieces;
+}
+
+function measureCard(picture: ScanPixels): { pieces: PieceMeasure[]; card: Bounds } {
   const { width, height } = picture;
-  if (width < 8 || height < 8) return [];
-  const lab = toLab(picture);
   const whole = { x0: 0, y0: 0, x1: width - 1, y1: height - 1 };
+  if (width < 8 || height < 8) return { pieces: [], card: whole };
+  const lab = toLab(picture);
   const regions = regionsIn(picture, whole);
 
   // A dark card with a light strip of scanner lid around it: the ring is the lid, and the card is one
@@ -146,15 +159,16 @@ export function measurePieces(picture: ScanPixels): PieceMeasure[] {
         x1: largest.x1 - inset,
         y1: largest.y1 - inset,
       };
-      return measureAll(regionsIn(picture, inside), lab, width, height);
+      return { pieces: measureAll(regionsIn(picture, inside), lab, width, height), card: inside };
     }
   }
-  return measureAll(regions, lab, width, height);
+  return { pieces: measureAll(regions, lab, width, height), card: whole };
 }
 
 const DARK_CARD = 35;
 
-interface Bounds {
+/** A part of a picture, its last column and row included. */
+export interface Bounds {
   x0: number;
   y0: number;
   x1: number;
@@ -176,11 +190,12 @@ function coversMost(r: Bounds, width: number, height: number): boolean {
   return (r.x1 - r.x0 + 1) * (r.y1 - r.y0 + 1) > 0.5 * width * height;
 }
 
-/** The connected regions that differ from the background of `bounds`, as its own edge ring shows it. */
-function regionsIn(picture: ScanPixels, bounds: Bounds): Region[] {
+/** The pixels of `bounds` that differ from its background, as its own edge ring shows it: 1 there and 0
+ * everywhere else. Null when it is too small to have a ring. */
+export function foregroundOf(picture: ScanPixels, bounds: Bounds): Uint8Array | null {
   const { data, width } = picture;
   const { x0, y0, x1, y1 } = bounds;
-  if (x1 - x0 < 8 || y1 - y0 < 8) return [];
+  if (x1 - x0 < 8 || y1 - y0 < 8) return null;
   const ring = Math.max(2, Math.round(Math.min(x1 - x0, y1 - y0) * BORDER_RING));
   const counts = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)];
   let ringPixels = 0;
@@ -195,7 +210,6 @@ function regionsIn(picture: ScanPixels, bounds: Bounds): Region[] {
   }
   const [r, g, b] = counts.map((c) => medianBin(c, ringPixels));
 
-  // 0 outside or background, 1 waiting, 2 taken.
   const mark = new Uint8Array(width * picture.height);
   for (let y = y0; y <= y1; y++) {
     for (let x = x0; x <= x1; x++) {
@@ -209,7 +223,15 @@ function regionsIn(picture: ScanPixels, bounds: Bounds): Region[] {
       if (distance > FOREGROUND_DISTANCE) mark[p] = 1;
     }
   }
+  return mark;
+}
 
+/** The connected regions that differ from the background of `bounds`. */
+function regionsIn(picture: ScanPixels, bounds: Bounds): Region[] {
+  const { width } = picture;
+  // 0 outside or background, 1 waiting, 2 taken.
+  const mark = foregroundOf(picture, bounds);
+  if (!mark) return [];
   const regions: Region[] = [];
   const stack: number[] = [];
   for (let start = 0; start < mark.length; start++) {

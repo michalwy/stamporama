@@ -2,13 +2,17 @@
 
 import { useEffect, useState } from "react";
 import { scanPreviewSize } from "@/lib/scan-preview";
-import { recogniseScanSide, type RecognisedSide } from "@/lib/scan-side-recognition";
+import { findPieceBoxes } from "@/lib/scan-piece-boxes";
+import { readScan, type RecognisedSide } from "@/lib/scan-side-recognition";
+import type { ScannedSide } from "@/lib/scan-back-turnover";
 
 /** What a file turned out to be: its picture's address, or null when the browser could not draw it,
- * and the side of the stamps it shows (#3778). Absent while it is still being read. */
+ * the side of the stamps it shows (#3778), and where its pieces lie (#3786), null when it could not be
+ * drawn. Absent while it is still being read. */
 export interface ScanPreview {
   src: string | null;
   side: RecognisedSide;
+  pieces: ScannedSide | null;
 }
 
 /**
@@ -21,8 +25,9 @@ export interface ScanPreview {
  * pairs list works the same either way. The addresses are released when the files change or the
  * caller goes away.
  *
- * The same small picture says which side of the stamps the scan shows (#3778): the pixels are there,
- * and reading them costs about a hundredth of a second beside the second or so of the decode. A scan
+ * The same small picture says which side of the stamps the scan shows (#3778) and where its pieces lie
+ * (#3786): the pixels are there, and reading them costs a few hundredths of a second beside the second or
+ * so of the decode. A scan
  * that cannot be drawn is `unsure`. **Read in the order given**, which is the order of the list, so the
  * cards appear from the first on. `dpi` is the scanner's resolution, when it is known.
  */
@@ -40,9 +45,9 @@ export function useScanPreviews(
         if (cancelled) return;
         let preview: ScanPreview;
         try {
-          preview = await readScan(file, dpi);
+          preview = await readFile(file, dpi);
         } catch {
-          preview = { src: null, side: "unsure" };
+          preview = { src: null, side: "unsure", pieces: null };
         }
         if (cancelled) {
           if (preview.src) URL.revokeObjectURL(preview.src);
@@ -61,7 +66,7 @@ export function useScanPreviews(
   return previews;
 }
 
-async function readScan(file: File, dpi: number | null): Promise<ScanPreview> {
+async function readFile(file: File, dpi: number | null): Promise<ScanPreview> {
   const bitmap = await createImageBitmap(file);
   try {
     const { width, height } = scanPreviewSize(bitmap.width, bitmap.height);
@@ -74,12 +79,26 @@ async function readScan(file: File, dpi: number | null): Promise<ScanPreview> {
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(bitmap, 0, 0, width, height);
     const mmPerPixel = dpi ? ((25.4 / dpi) * bitmap.width) / width : null;
-    const side = recogniseScanSide(ctx.getImageData(0, 0, width, height), mmPerPixel);
+    const picture = ctx.getImageData(0, 0, width, height);
+    const { side, card } = readScan(picture, mmPerPixel);
+    // In the scan's own pixels: a front and its back are rarely cropped alike, so they are not drawn
+    // at one scale here.
+    const scale = bitmap.width / width;
+    const pieces: ScannedSide = {
+      width: bitmap.width,
+      height: bitmap.height,
+      boxes: findPieceBoxes(picture, card).map((b) => ({
+        x: b.x * scale,
+        y: b.y * scale,
+        w: b.w * scale,
+        h: b.h * scale,
+      })),
+    };
     const blob = await new Promise<Blob | null>((resolve) =>
       canvas.toBlob(resolve, "image/jpeg", 0.85)
     );
     if (!blob) throw new Error("no picture");
-    return { src: URL.createObjectURL(blob), side };
+    return { src: URL.createObjectURL(blob), side, pieces };
   } finally {
     bitmap.close();
   }
