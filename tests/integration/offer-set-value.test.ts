@@ -1,4 +1,5 @@
 import { describe, it, before, beforeEach, after } from "node:test";
+import { updateCatalogName, updateCatalogVendor } from "../../src/lib/catalog";
 import { forgetRealizationRatios } from "@/lib/realization-ratio-cache";
 import assert from "node:assert/strict";
 import { prisma } from "./owner-db";
@@ -252,10 +253,30 @@ describe("per-set catalogue value + cost (#378)", () => {
       const detail = await offerWithSets([[priced], [pricedNoCost]]);
       assert.equal(detail.suggestedPrice, "2.50");
       assert.equal(detail.suggestedEstimate?.source.level, "catalogue-factor");
-      assert.match(detail.suggestedEstimate?.source.bucketLabel ?? "", /your factor from Michel, catalogue ÷ 10$/);
+      assert.match(detail.suggestedEstimate?.source.bucketLabel ?? "", /your percentage from Michel$/);
     } finally {
       await prisma.catalogVendor.updateMany({ where: { collectionId }, data: { manualFactor: null } });
       forgetRealizationRatios();
+    }
+  });
+
+  // #3773: what is typed is a percent of catalogue, on the vendor and on the book.
+  it("estimates an offer at the percent of catalogue that was typed", async () => {
+    const vendor = await prisma.catalogVendor.findFirstOrThrow({ where: { collectionId }, include: { catalogNames: true } });
+    const book = vendor.catalogNames[0];
+    const saveVendor = (manual: { percent: number } | null) =>
+      updateCatalogVendor(userId, collectionId, vendor.id, { name: vendor.name, abbreviation: vendor.abbreviation, manual });
+    const saveBook = (manual: { percent: number } | null) =>
+      updateCatalogName(userId, collectionId, book.id, { name: book.name, currency: book.currency, manual });
+    try {
+      await saveVendor({ percent: 15 });
+      // 30.00 × 15% and 20.00 × 15%, averaged over the two sets.
+      assert.equal((await offerWithSets([[priced], [pricedNoCost]])).suggestedPrice, "3.75");
+      await saveBook({ percent: 50 });
+      assert.equal((await offerWithSets([[priced], [pricedNoCost]])).suggestedPrice, "12.50");
+    } finally {
+      await saveVendor(null);
+      await saveBook(null);
     }
   });
 

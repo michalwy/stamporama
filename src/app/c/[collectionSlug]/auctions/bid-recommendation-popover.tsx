@@ -8,6 +8,7 @@ import { Icon } from "@/app/icons";
 import { useAnchoredPlacement } from "@/app/use-anchored-placement";
 import { formatDay } from "./auction-format";
 import { formatMarketCounts } from "@/lib/market-anchoring";
+import { formatRatioPercent } from "@/lib/realization-ratio";
 import { trendStatement } from "@/lib/price-trend";
 import {
   useAuctionLotBidEvidence,
@@ -100,12 +101,6 @@ const RULE: React.CSSProperties = {
   height: 1,
   background: "var(--color-border)",
 };
-
-/** A percentage as it is read aloud — `55%`, not `0.55`. Rounded to a whole number: the ratio is a
- * median of a handful of results, and a second decimal would state a precision it does not have. */
-function percent(ratio: number): string {
-  return `${Math.round(ratio * 100)}%`;
-}
 
 /** One level as one set states it: the figure, its top while a condition is unsettled, and how to
  * bid it. */
@@ -299,7 +294,7 @@ function CatalogueSentence({
   const derivation = route.derivation;
   return (
     <>
-      catalogue {route.catalogueValue ?? "—"} × {percent(route.ratio.ratio)} — {route.ratio.bucketLabel}
+      catalogue {route.catalogueValue ?? "—"} × {formatRatioPercent(route.ratio.ratio, route.ratio.level)} — {route.ratio.bucketLabel}
       {route.ratio.n > 0 ? `, n = ${route.ratio.n}` : ", nothing learned yet"}
       {derivation && derivation.percent !== null && (
         <>

@@ -262,16 +262,19 @@ in brackets after their name — Estimated and Cost; hover any name for the rest
 - **Estimated** `suggested` **(58% of catalogue)** — **Estimated value**: the catalogue value
   corrected by how far that catalogue runs above what stamps actually fetch — the realisation ratio
   learned from your recorded auction results, or the catalogue's own
-  [manual factor](collections.md#how-far-a-catalogue-overstates) where nothing has been learned for
+  [manual percentage](collections.md#how-far-a-catalogue-overstates) where nothing has been learned for
   it yet. This is the **suggested price**. The note gives only the share of the catalogue; its hover
-  says where that came from — the bucket it was learned in and how many results (*Second Republic,
-  26 results*), *your estimate, not evidence* for a manual factor, *policy, not evidence* for the
-  collection's fallback percentage, or how many buckets when your copies were estimated from several.
+  lists, a line each, that **share**, where it was **learned from** and how many **results** that is
+  (*Second Republic*, *26*), and how many of your **sets** are counted when some are not. Below them it
+  says what makes the figure weaker: that the percentage is **your own estimate**, or that it is the
+  collection's fallback. When your copies were estimated from several groups of results, the share is
+  their average and the hover says how many groups there are.
   The note turns to the warning colour when the share is one you stated rather than one learned.
   When it rests on the fallback percentage the note adds **fallback**, and on the Listing screen the
   Estimated figure itself is drawn in the warning colour: the stamps' catalogue has no results and no
-  [manual factor](collections.md#how-far-a-catalogue-overstates) (its own or its vendor's), and results
-  from your other catalogues are never borrowed — set a factor to get a real estimate.
+  [manual percentage](collections.md#how-far-a-catalogue-overstates) (its own or its vendor's), and
+  results from your other catalogues are never borrowed — set one to get a real estimate. The hover on
+  Estimated is the same on the offer, on the Listing screen and in the listing kit.
 
   **A set counts only when every stamp in it has a catalogue value.** If one stamp of a set has none
   (no price in its condition, say), the set has **no** Estimated value — adding up only the stamps

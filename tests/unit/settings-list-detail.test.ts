@@ -78,13 +78,13 @@ describe("settings list beside detail (#1471)", () => {
         id: "v1",
         name: "Michel",
         abbreviation: "Mi",
-        manualFactor: null,
+        manualPercent: null,
         catalogNames: [
           {
             id: "n1",
             name: "Michel Deutschland",
             currency: "EUR",
-            manualFactor: null,
+            manualPercent: null,
             catalogEditions: [
               { id: "e1", year: 2020 },
               { id: "e2", year: 2024 },
@@ -92,7 +92,7 @@ describe("settings list beside detail (#1471)", () => {
           },
         ],
       },
-      { id: "v2", name: "Fischer", abbreviation: "Fi", manualFactor: null, catalogNames: [] },
+      { id: "v2", name: "Fischer", abbreviation: "Fi", manualPercent: null, catalogNames: [] },
     ];
 
     it("lists every level in the order the tree draws it", () => {

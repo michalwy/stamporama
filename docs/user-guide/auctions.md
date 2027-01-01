@@ -1272,7 +1272,7 @@ collection:
 |---|---|---|
 | **Bargain floor** | 75% | The share of the fair figure below which a lot is a bargain. |
 | **Walk-away ceiling** | 125% | The share past which you stop bidding. |
-| **Catalogue fallback** | 100% | What a catalogue value counts as while nothing has been learned yet, for a catalogue with no [manual factor](collections.md#how-far-a-catalogue-overstates). |
+| **Catalogue fallback** | 100% | What a catalogue value counts as while nothing has been learned yet, for a catalogue with no [manual percentage](collections.md#how-far-a-catalogue-overstates). |
 
 Each is a whole percentage. The floor is **not** required to sit below 100 nor the ceiling above it:
 buying only well under what a lot is worth is a trading style, and the app has no business calling
@@ -1300,25 +1300,25 @@ specific first:
    area (*"Michel / Online results"*). Catalogues overstate by very different amounts — Michel ten
    times the realised price is nothing unusual, Fischer more like two to five — so their results are
    kept apart before they are ever mixed;
-5. **your manual factor** for that catalogue, if you have set one ([Settings →
+5. **your manual percentage** for that catalogue, if you have set one ([Settings →
    Catalogs](collections.md#how-far-a-catalogue-overstates)) — your own estimate, named as such:
-   *"Michel / Online — your factor, catalogue ÷ 10"*;
+   *"Michel / Online — your percentage"*;
 6. every result in the collection;
 7. the **catalogue fallback** percentage above.
 
-The manual factor comes **before** the whole collection on purpose: the collection's results mix
+The manual percentage comes **before** the whole collection on purpose: the collection's results mix
 every catalogue, which is exactly the blur the catalogue group exists to avoid, and three results
 from Fischer should not silence what you said about Michel.
 
-The **catalogue fallback** above is what fills the gap for a catalogue with no manual factor, and
+The **catalogue fallback** above is what fills the gap for a catalogue with no manual percentage, and
 100% is chosen so it changes nothing: before anything has been learned, a catalogue-anchored
 recommendation is exactly the catalogue value *Bid catalogue value* already places. It stops being
 consulted as soon as there is evidence.
 
-There is no setting for the percentage itself, and there is deliberately no way to override it: you
+There is no setting for a learned percentage, and there is deliberately no way to override it: you
 would be tuning against evidence the app is showing you on the same screen. A catalogue's manual
-factor is not an override either — it is only reached while that catalogue has too few results of
-its own, and the catalogue's settings show the factor its results say beside yours, so you can see
+percentage is not an override either — it is only reached while that catalogue has too few results of
+its own, and the catalogue's settings show the percentage its results say beside yours, so you can see
 when the data has overtaken the guess. If a group's percentage
 looks wrong, the answer is another recorded result — which is the strongest reason there is to file
 the lots you merely **watched** as well as the ones you won.

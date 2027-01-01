@@ -21,7 +21,7 @@ import { PLAN_IMAGE_SIDE_LABELS } from "@/lib/offer-photo-plan";
 import { useOfferDetail, useOfferPhotoPlan, useInvalidateOffers } from "../use-offers-query";
 import { useVariantPriceGrid } from "@/app/c/[collectionSlug]/shared/use-variant-price-grid";
 import { Icon } from "@/app/icons";
-import { describeEstimateSource } from "@/lib/offer-price-table";
+import { ESTIMATE_EXPLANATION_WIDTH, EstimateExplanation } from "../estimate-explanation";
 
 // A Ready offer's posting kit (#322), in a window since #2811 merged Bulk listing into the Listing
 // screen: everything that has to reach the platform's own form — the title, the asking price, the
@@ -182,13 +182,15 @@ function PostingKit({
               for some copies' faults (#1560), it is said in the warning tone. */}
           {offer.suggestedPrice && offer.suggestedEstimate && (
             <Tooltip
-              content={`Estimated value — ${describeEstimateSource(offer.suggestedEstimate.source)}${
-                offer.catalogFaultReducedCount > 0
-                  ? ` · ${offer.catalogFaultReducedCount} ${
-                      offer.catalogFaultReducedCount === 1 ? "copy" : "copies"
-                    } lowered for faults`
-                  : ""
-              }`}
+              maxWidth={ESTIMATE_EXPLANATION_WIDTH}
+              content={
+                <EstimateExplanation
+                  estimate={offer.suggestedEstimate}
+                  setCount={offer.setsTotals.setCount}
+                  currency={offer.currency}
+                  faultReducedCount={offer.catalogFaultReducedCount}
+                />
+              }
             >
               <span
                 style={{

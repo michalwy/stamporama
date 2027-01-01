@@ -5,7 +5,7 @@ import {
   isStatedRatio,
   learnedCatalogueRatio,
   MIN_RATIO_SAMPLE,
-  parseCatalogueFactor,
+  formatRatioPercent,
   ratioBucketLabel,
   resolveRealizationRatio,
   type RatioObservation,
@@ -360,7 +360,7 @@ describe("resolveRealizationRatio — the catalogue rungs (#1828)", () => {
     assert.equal(resolved.factorVendor, "Michel");
     assert.equal(
       ratioBucketLabel(resolved, { areaName: null, conditionName: null, catalogueName: "Michel / Deutschland" }),
-      "Michel / Deutschland — your factor from Michel, catalogue ÷ 10"
+      "Michel / Deutschland — your percentage from Michel"
     );
   });
 
@@ -427,21 +427,12 @@ describe("learnedCatalogueRatio", () => {
   });
 });
 
-describe("parseCatalogueFactor", () => {
-  it("reads blank as none", () => {
-    assert.equal(parseCatalogueFactor("  "), null);
-  });
-
-  it("takes a point or a comma, rounded to two places", () => {
-    assert.equal(parseCatalogueFactor("10"), 10);
-    assert.equal(parseCatalogueFactor("2,5"), 2.5);
-    assert.equal(parseCatalogueFactor("3.333"), 3.33);
-  });
-
-  it("refuses what is not a positive number the column can hold", () => {
-    for (const raw of ["0", "0.001", "-2", "abc", "1e3", "10000"]) {
-      assert.equal(parseCatalogueFactor(raw), "invalid", raw);
-    }
+describe("a ratio as a percent", () => {
+  it("prints the collector's own percentage as typed, and a learned one whole", () => {
+    assert.equal(formatRatioPercent(1 / 15, "catalogue-factor"), "6.67%");
+    assert.equal(formatRatioPercent(0.15, "catalogue-factor"), "15%");
+    assert.equal(formatRatioPercent(1 / 1.81, "catalogue"), "55%");
+    assert.equal(formatRatioPercent(0.0667, null), "7%");
   });
 });
 
@@ -468,7 +459,7 @@ describe("ratioBucketLabel", () => {
     assert.equal(ratioBucketLabel({ ...base, level: "fallback" }, names), "No recorded results");
   });
 
-  it("names the catalogue rungs, and the factor as the collector's own", () => {
+  it("names the catalogue rungs, and the percentage as the collector's own", () => {
     const base = { n: 0, observations: [], fromYear: null, toYear: null };
     const named = { ...names, catalogueName: "Michel / Online" };
     assert.equal(
@@ -477,11 +468,11 @@ describe("ratioBucketLabel", () => {
     );
     assert.equal(
       ratioBucketLabel({ ...base, ratio: 0.4, level: "catalogue-factor" }, named),
-      "Michel / Online — your factor, catalogue ÷ 2.5"
+      "Michel / Online — your percentage"
     );
     assert.equal(
       ratioBucketLabel({ ...base, ratio: 0.1, level: "catalogue-factor" }, names),
-      "This catalogue — your factor, catalogue ÷ 10"
+      "This catalogue — your percentage"
     );
   });
 

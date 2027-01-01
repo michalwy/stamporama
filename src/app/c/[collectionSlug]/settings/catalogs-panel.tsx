@@ -15,7 +15,7 @@ import {
   deleteCatalogEditionAction,
 } from "@/app/actions/catalog";
 import type { CatalogNameData, CatalogVendorData } from "@/lib/catalog";
-import { formatCatalogueFactor, MIN_RATIO_SAMPLE } from "@/lib/realization-ratio";
+import { formatRatioPercent, MIN_RATIO_SAMPLE } from "@/lib/realization-ratio";
 import { STANDARD_CATALOGS, hasStandardVendor } from "@/lib/standard-catalogs";
 import { Icon } from "@/app/icons";
 import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
@@ -149,7 +149,7 @@ export function CatalogPanel({ collectionId, initialTree }: CatalogPanelProps) {
               onSaved={onSaved(true)}
               onCancelNew={sel.cancelAdding}
             >
-              <CatalogNameFields isNew vendorName={pane.vendor.name} vendorFactor={pane.vendor.manualFactor} />
+              <CatalogNameFields isNew vendorName={pane.vendor.name} vendorPercent={pane.vendor.manualPercent} />
             </DetailForm>
           ) : pane.kind === "new-edition" ? (
             <DetailForm
@@ -190,7 +190,7 @@ export function CatalogPanel({ collectionId, initialTree }: CatalogPanelProps) {
               <VendorFields
                 defaultName={pane.node.vendor.name}
                 defaultAbbreviation={pane.node.vendor.abbreviation}
-                defaultManualFactor={pane.node.vendor.manualFactor}
+                defaultManualPercent={pane.node.vendor.manualPercent}
               />
             </DetailForm>
           ) : pane.node.level === "name" ? (
@@ -221,10 +221,10 @@ export function CatalogPanel({ collectionId, initialTree }: CatalogPanelProps) {
               <CatalogNameFields
                 defaultName={pane.node.name.name}
                 defaultCurrency={pane.node.name.currency}
-                defaultManualFactor={pane.node.name.manualFactor}
+                defaultManualPercent={pane.node.name.manualPercent}
                 vendorName={pane.node.vendor.name}
-                vendorFactor={pane.node.vendor.manualFactor}
-                learnedFactor={pane.node.name.learnedFactor}
+                vendorPercent={pane.node.vendor.manualPercent}
+                learnedRatio={pane.node.name.learnedRatio}
               />
             </DetailForm>
           ) : (
@@ -318,12 +318,12 @@ function AddChildButton({ onClick, children }: { onClick: () => void; children: 
 function VendorFields({
   defaultName,
   defaultAbbreviation,
-  defaultManualFactor,
+  defaultManualPercent,
   isNew,
 }: {
   defaultName?: string;
   defaultAbbreviation?: string;
-  defaultManualFactor?: string | null;
+  defaultManualPercent?: number | null;
   isNew?: boolean;
 }) {
   return (
@@ -351,21 +351,11 @@ function VendorFields({
           />
         </div>
       </div>
-      {/* The vendor's factor (#3049): said once for all its books, each of which may set its own. */}
-      <div>
-        <LabelWithError htmlFor="f-vendor-factor">Manual factor</LabelWithError>
-        <TextInput
-          id="f-vendor-factor"
-          name="manualFactor"
-          defaultValue={defaultManualFactor ? formatCatalogueFactor(Number(defaultManualFactor)) : ""}
-          placeholder="e.g. 10"
-          inputMode="decimal"
-          style={{ ...INPUT_STYLE, maxWidth: "8rem" }}
-        />
-        <FieldNote>
-          Catalogue ÷ realised price for every catalogue of this vendor that has no factor of its own.
-        </FieldNote>
-      </div>
+      {/* The vendor's percentage (#3049): said once for all its books, each of which may set its own. */}
+      <ManualPercentField id="f-vendor-percent" defaultPercent={defaultManualPercent} placeholder="e.g. 15">
+        What stamps sell for, as a percent of the catalogue price. Used by this vendor&rsquo;s catalogues that
+        have none of their own.
+      </ManualPercentField>
     </Fields>
   );
 }
@@ -373,22 +363,21 @@ function VendorFields({
 function CatalogNameFields({
   defaultName,
   defaultCurrency,
-  defaultManualFactor,
+  defaultManualPercent,
   vendorName,
-  vendorFactor,
-  learnedFactor,
+  vendorPercent,
+  learnedRatio,
   isNew,
 }: {
   defaultName?: string;
   defaultCurrency?: string;
-  defaultManualFactor?: string | null;
-  /** The vendor's factor, which a book with none inherits (#3049). */
+  defaultManualPercent?: number | null;
+  /** The vendor's percentage, which a book with none inherits (#3049). */
   vendorName?: string;
-  vendorFactor?: string | null;
-  learnedFactor?: CatalogNameData["learnedFactor"];
+  vendorPercent?: number | null;
+  learnedRatio?: CatalogNameData["learnedRatio"];
   isNew?: boolean;
 }) {
-  const inherited = vendorFactor ? formatCatalogueFactor(Number(vendorFactor)) : null;
   return (
     <Fields>
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 8rem", gap: "0.75rem" }}>
@@ -422,39 +411,71 @@ function CatalogNameFields({
       {/* How far this catalogue overstates (#1828): the collector's estimate, used only while its
           own results are too few — so the learned figure stands beside it, to show when the data
           has overtaken the guess. */}
-      <div>
-        <LabelWithError htmlFor="f-name-factor">Manual factor</LabelWithError>
-        <TextInput
-          id="f-name-factor"
-          name="manualFactor"
-          defaultValue={defaultManualFactor ? formatCatalogueFactor(Number(defaultManualFactor)) : ""}
-          placeholder={inherited ? `${inherited} from ${vendorName}` : "e.g. 10"}
-          inputMode="decimal"
-          style={{ ...INPUT_STYLE, maxWidth: "8rem" }}
-        />
-        <FieldNote>
-          Catalogue ÷ realised price, used while this catalogue has too few results of its own.
-          {inherited &&
-            (defaultManualFactor
-              ? ` Overrides ${vendorName}'s ${inherited}.`
-              : ` Blank uses ${vendorName}'s factor, ${inherited}.`)}
-        </FieldNote>
-      </div>
-      {learnedFactor && (
-        <DetailFacts
-          rows={[{ label: "Learned factor", value: learnedFactorText(learnedFactor) }]}
-        />
+      <ManualPercentField
+        id="f-name-percent"
+        defaultPercent={defaultManualPercent}
+        placeholder={vendorPercent ? `${vendorPercent} (${vendorName})` : "e.g. 15"}
+      >
+        What stamps sell for, as a percent of the catalogue price. Used until this catalogue has{" "}
+        {MIN_RATIO_SAMPLE} results.
+        {vendorPercent &&
+          (defaultManualPercent
+            ? ` Overrides ${vendorName}'s ${vendorPercent}%.`
+            : ` Blank uses ${vendorName}'s ${vendorPercent}%.`)}
+      </ManualPercentField>
+      {learnedRatio && (
+        <DetailFacts rows={[{ label: "Learned percentage", value: <LearnedPercentage learned={learnedRatio} /> }]} />
       )}
     </Fields>
   );
 }
 
-/** The learned factor as the settings state it: the figure and its `n`, and whether the ladder uses
- *  it yet — below {@link MIN_RATIO_SAMPLE} the manual factor still answers. */
-function learnedFactorText(learned: NonNullable<CatalogNameData["learnedFactor"]>): string {
-  if (learned.factor === null) return "No recorded results yet";
-  const figure = `${formatCatalogueFactor(learned.factor)} · n = ${learned.n}`;
-  return learned.n < MIN_RATIO_SAMPLE ? `${figure} — too few to use yet` : `${figure} — replaces the manual factor`;
+/** The manual percentage (#1828, a percent since #3773): the number, its `%`, and one line of hint. */
+function ManualPercentField({
+  id,
+  defaultPercent,
+  placeholder,
+  children,
+}: {
+  id: string;
+  defaultPercent?: number | null;
+  placeholder: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div>
+      <LabelWithError htmlFor={id}>Manual percentage</LabelWithError>
+      <div style={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
+        <TextInput
+          id={id}
+          name="manualPercent"
+          defaultValue={defaultPercent == null ? "" : String(defaultPercent)}
+          placeholder={placeholder}
+          inputMode="decimal"
+          style={{ ...INPUT_STYLE, maxWidth: "8rem" }}
+        />
+        <span style={{ fontSize: "0.875rem", color: "var(--color-text-muted)" }}>%</span>
+      </div>
+      <FieldNote>{children}</FieldNote>
+    </div>
+  );
+}
+
+/** What the catalogue's own results say, in the words of the field above it, and whether they are used
+ *  yet: below {@link MIN_RATIO_SAMPLE} the manual percentage still answers. */
+function LearnedPercentage({ learned }: { learned: NonNullable<CatalogNameData["learnedRatio"]> }) {
+  if (learned.ratio === null) return <>No recorded results yet</>;
+  return (
+    <>
+      <strong>{formatRatioPercent(learned.ratio, "catalogue")}</strong> of the catalogue price, from {learned.n}{" "}
+      {learned.n === 1 ? "result" : "results"}
+      <FieldNote>
+        {learned.n < MIN_RATIO_SAMPLE
+          ? `Not used yet: it takes ${MIN_RATIO_SAMPLE} results.`
+          : "Used instead of a manual percentage."}
+      </FieldNote>
+    </>
+  );
 }
 
 function EditionFields({ defaultYear, isNew }: { defaultYear?: number; isNew?: boolean }) {

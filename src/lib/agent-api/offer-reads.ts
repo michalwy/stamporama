@@ -238,7 +238,7 @@ export interface AgentOfferPricing {
    *  partition the listing, and a suggestion over one set of nine says so here. */
   readonly suggestedValuedSets: number;
   /** Estimated value per set (#1829), in the **offer's** currency: each copy's catalogue value ×
-   *  the realisation ratio learned from recorded results (or the catalogue's manual factor), averaged
+   *  the realisation ratio learned from recorded results (or the catalogue's manual percentage), averaged
    *  per set. What the offer screen suggests a price from. Still an estimate, not evidence — read it
    *  with `estimatedSource`. A set counts only when **every** stamp of it has a catalogue value
    *  (#3047). Absent when no set does, or no rate reaches the currency. */
@@ -246,7 +246,7 @@ export interface AgentOfferPricing {
   /** Sets the estimate was computed over, read against the listing's set count as `suggested` is. */
   readonly estimatedValuedSets: number;
   /** Where the ratio came from: the bucket and how many results it was learned from, the
-   *  catalogue's manual factor, or how many buckets when the copies resolved several. */
+   *  catalogue's manual percentage, or how many buckets when the copies resolved several. */
   readonly estimatedSource?: string;
   /** Present only while `estimated` is absent because some of a set's stamps have no catalogue value
    *  (#3047): what the stamps that have one come to per set, and how many of the stamps they are. A

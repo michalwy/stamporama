@@ -2,7 +2,8 @@ import "server-only";
 import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { forgetRealizationRatios } from "./realization-ratio-cache";
-import { readLearnedCatalogueFactors } from "./realization-ratios";
+import { factorOfPercent, percentOfFactor, type ManualShare } from "./manual-percentage";
+import { readLearnedCatalogueRatios } from "./realization-ratios";
 import { hasStandardVendor, type StandardCatalogVendor } from "./standard-catalogs";
 import { NotFoundError } from "./platform/not-found";
 
@@ -48,6 +49,14 @@ export interface CatalogNameFlat {
   vendorAbbreviation: string;
 }
 
+/** What the `manualFactor` column takes for it: `stored` itself where the percent typed is the one it is
+ *  shown as, so saving a pane for another field moves no estimate. */
+function storedFactor(manual: ManualShare, stored: { toString(): string } | null): number | null {
+  if (manual === null) return null;
+  if ("factor" in manual) return manual.factor;
+  return factorOfPercent(manual.percent, stored === null ? null : Number(stored));
+}
+
 export interface CatalogEditionData {
   id: string;
   year: number;
@@ -57,12 +66,12 @@ export interface CatalogNameData {
   id: string;
   name: string;
   currency: string;
-  /** The collector's estimate of how far this catalogue overstates, *catalogue ÷ realised* (#1828),
-   * as a 2-dp string; null for none. */
-  manualFactor: string | null;
-  /** What this catalogue's own recorded results say, in the same unit, with its `n` — set only by
+  /** The collector's estimate of what this catalogue's stamps sell for, as a percent of the catalogue
+   * price (#1828, #3773); null for none. */
+  manualPercent: number | null;
+  /** What this catalogue's own recorded results say, as a unitless ratio with its `n` — set only by
    * {@link getCatalogSettingsTree}, the one surface that shows it. */
-  learnedFactor?: { factor: number | null; n: number };
+  learnedRatio?: { ratio: number | null; n: number };
   catalogEditions: CatalogEditionData[];
 }
 
@@ -70,9 +79,9 @@ export interface CatalogVendorData {
   id: string;
   name: string;
   abbreviation: string;
-  /** The factor every book of this vendor inherits while it has none of its own (#3049), as a 2-dp
-   * string; null for none. */
-  manualFactor: string | null;
+  /** The percent every book of this vendor inherits while it has none of its own (#3049); null for
+   * none. */
+  manualPercent: number | null;
   catalogNames: CatalogNameData[];
 }
 
@@ -134,20 +143,20 @@ export async function getCatalogTree(
       },
     },
   });
-  return vendors.map((vendor) => ({
+  return vendors.map(({ manualFactor, ...vendor }) => ({
     ...vendor,
-    manualFactor: vendor.manualFactor === null ? null : vendor.manualFactor.toFixed(2),
+    manualPercent: manualFactor === null ? null : percentOfFactor(Number(manualFactor)),
     catalogNames: vendor.catalogNames
-      .map((name) => ({
+      .map(({ manualFactor: bookFactor, ...name }) => ({
         ...name,
-        manualFactor: name.manualFactor === null ? null : name.manualFactor.toFixed(2),
+        manualPercent: bookFactor === null ? null : percentOfFactor(Number(bookFactor)),
       }))
       .sort((a, b) => BOOK_COLLATOR.compare(a.name, b.name)),
   }));
 }
 
 /**
- * The tree as the catalogue settings show it: each catalogue with the factor learned from its own
+ * The tree as the catalogue settings show it: each catalogue with the share learned from its own
  * recorded results beside the manual one (#1828), so the collector can see when the data has
  * overtaken the guess. The other readers of the tree have no use for it and do not pay for the ratio
  * load.
@@ -157,12 +166,12 @@ export async function getCatalogSettingsTree(
   collectionId: string
 ): Promise<CatalogVendorData[]> {
   const tree = await getCatalogTree(ownerId, collectionId);
-  const learned = await readLearnedCatalogueFactors(collectionId);
+  const learned = await readLearnedCatalogueRatios(collectionId);
   return tree.map((vendor) => ({
     ...vendor,
     catalogNames: vendor.catalogNames.map((name) => ({
       ...name,
-      learnedFactor: learned.get(name.id) ?? { factor: null, n: 0 },
+      learnedRatio: learned.get(name.id) ?? { ratio: null, n: 0 },
     })),
   }));
 }
@@ -170,13 +179,14 @@ export async function getCatalogSettingsTree(
 export async function createCatalogVendor(
   ownerId: string,
   collectionId: string,
-  data: { name: string; abbreviation: string; manualFactor?: number | null }
+  data: { name: string; abbreviation: string; manual?: ManualShare }
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
+  const manualFactor = storedFactor(data.manual ?? null, null);
   await collectionDb(collectionId).catalogVendor.create({
-    data: { collectionId, name: data.name, abbreviation: data.abbreviation, manualFactor: data.manualFactor ?? null },
+    data: { collectionId, name: data.name, abbreviation: data.abbreviation, manualFactor },
   });
-  if (data.manualFactor != null) forgetRealizationRatios();
+  if (manualFactor !== null) forgetRealizationRatios();
 }
 
 /**
@@ -218,19 +228,24 @@ export async function updateCatalogVendor(
   ownerId: string,
   collectionId: string,
   vendorId: string,
-  data: { name: string; abbreviation: string; manualFactor?: number | null }
+  data: { name: string; abbreviation: string; manual?: ManualShare }
 ): Promise<void> {
   await assertVendor(ownerId, collectionId, vendorId);
-  await collectionDb(collectionId).catalogVendor.update({
-    where: { id: vendorId },
-    data: {
-      name: data.name,
-      abbreviation: data.abbreviation,
-      // Omitted leaves the factor alone; null clears it.
-      ...(data.manualFactor !== undefined && { manualFactor: data.manualFactor }),
-    },
+  const { manual } = data;
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    const before =
+      manual && (await tx.catalogVendor.findUniqueOrThrow({ where: { id: vendorId }, select: { manualFactor: true } }));
+    await tx.catalogVendor.update({
+      where: { id: vendorId },
+      data: {
+        name: data.name,
+        abbreviation: data.abbreviation,
+        // Omitted leaves the figure alone; null clears it.
+        ...(manual !== undefined && { manualFactor: storedFactor(manual, before?.manualFactor ?? null) }),
+      },
+    });
   });
-  // The vendor's factor is every factor-less book's (#3049), so the ladder is read again.
+  // The vendor's percentage is that of every book with none (#3049), so the ladder is read again.
   forgetRealizationRatios();
 }
 
@@ -247,11 +262,11 @@ export async function createCatalogName(
   ownerId: string,
   collectionId: string,
   vendorId: string,
-  data: { name: string; currency: string; manualFactor?: number | null }
+  data: { name: string; currency: string; manual?: ManualShare }
 ): Promise<void> {
   await assertVendor(ownerId, collectionId, vendorId);
   await collectionDb(collectionId).catalogName.create({
-    data: { vendorId, name: data.name, currency: data.currency, manualFactor: data.manualFactor ?? null },
+    data: { vendorId, name: data.name, currency: data.currency, manualFactor: storedFactor(data.manual ?? null, null) },
   });
   forgetRealizationRatios();
 }
@@ -260,17 +275,22 @@ export async function updateCatalogName(
   ownerId: string,
   collectionId: string,
   nameId: string,
-  data: { name: string; currency: string; manualFactor?: number | null }
+  data: { name: string; currency: string; manual?: ManualShare }
 ): Promise<void> {
   await assertName(ownerId, collectionId, nameId);
-  await collectionDb(collectionId).catalogName.update({
-    where: { id: nameId },
-    data: {
-      name: data.name,
-      currency: data.currency,
-      // Omitted leaves the factor alone; null clears it.
-      ...(data.manualFactor !== undefined && { manualFactor: data.manualFactor }),
-    },
+  const { manual } = data;
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    const before =
+      manual && (await tx.catalogName.findUniqueOrThrow({ where: { id: nameId }, select: { manualFactor: true } }));
+    await tx.catalogName.update({
+      where: { id: nameId },
+      data: {
+        name: data.name,
+        currency: data.currency,
+        // Omitted leaves the figure alone; null clears it.
+        ...(manual !== undefined && { manualFactor: storedFactor(manual, before?.manualFactor ?? null) }),
+      },
+    });
   });
   forgetRealizationRatios();
 }

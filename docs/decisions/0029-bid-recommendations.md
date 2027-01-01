@@ -11,6 +11,7 @@ their own stamp's area. **Amended in place by #1828** (§2, §9): the catalogue 
 ladder, and each catalogue can carry a manual factor that stands in for `bidFallbackPercent` ahead of
 the collection bucket. **Amended in place by #3049** (§2): a vendor's manual factor is inherited by
 its books that have none, and the collection bucket is asked only for a stamp read in no catalogue.
+**Amended in place by #3773** (§2): the manual figure is typed and shown as a percent of catalogue.
 **Amended in place by #2460** (§1): the market median is brought to today's
 money by the stamp's price trend before it anchors a line.
 
@@ -145,13 +146,22 @@ this rung as the collector's own estimate, never as evidence — as it does `fal
 **A vendor's factor is its books' default, and the collection bucket never crosses catalogues** (#3049,
 decided with the collector on 2026-12-12). A factor set on the vendor (Michel ÷ 10) is used for every
 book of that vendor that has none of its own; a book's own factor wins, and the label names the vendor
-the factor came from (`Michel / Deutschland — your factor from Michel, catalogue ÷ 10`). The collection
+the factor came from (`Michel / Deutschland — your percentage from Michel` since #3773). The collection
 bucket is skipped for a stamp read in a catalogue: a collection whose results are nearly all Fischer
 would otherwise give a Michel value Fischer's overstatement, several times too high. Such a stamp goes
 from its catalogue's results to the factor (book, then vendor) to `bidFallbackPercent`, which every
 surface — the Listing row and the *Apply pricing* preview included — marks as policy, not evidence,
 so the collector is told to set a factor. Learned results are **not** pooled across a vendor's books
 (the collector rejected that rung the same day): results stay per book.
+
+**The collector types and reads a percent of catalogue** (#3773, amended in place; the owner,
+2027-01-01). A divisor looked like a percentage in its field, and one typed as such priced a whole
+catalogue at less than half of what was meant. So the manual figure and the learned one are both shown
+as what a stamp sells for in percent of its catalogue price, and the label reads `Michel / Deutschland —
+your percentage from Michel`, with the percent beside it. **The column still holds the divisor**, with
+ten decimal places so that a typed percent reads back as typed: every value there was keeps its exact
+meaning (15 is shown as 6.67%), no row is rewritten, and the release before reads the same column. Where
+this section says *factor* it means that stored divisor.
 
 **A split lot counts once per bucket.** ADR-0022 §3 splits a mixed lot's hammer price pro-rata by
 catalogue value, which means every line of that lot has, *by construction*, the same market ÷

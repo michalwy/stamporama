@@ -6,7 +6,7 @@ import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { Tooltip } from "./tooltip";
 import { observationSource, soldOnLabel } from "./price-observation-sections";
 import { CollapsibleSection } from "./collapsible-section";
-import { isStatedRatio } from "@/lib/realization-ratio";
+import { formatRatioPercent, isStatedRatio } from "@/lib/realization-ratio";
 import {
   FormatTables,
   Dash,
@@ -49,12 +49,6 @@ import type {
 // dialog toggle reaches the section: a ratio is unitless and carries no catalogue edition, which is
 // exactly why Market value ignores them too.
 
-/** A percentage as it is read aloud — `34%`, not `0.34`. Whole numbers only: a median over a
- * handful of ratios has no decimal place to state. */
-function percent(ratio: number): string {
-  return `${Math.round(ratio * 100)}%`;
-}
-
 function day(value: string | Date): string {
   return new Date(value).toLocaleDateString(undefined, { dateStyle: "medium" });
 }
@@ -93,7 +87,7 @@ function DetailRow({ label, children }: { label: string; children: React.ReactNo
  * What a row was extrapolated with, said beside the condition rather than in a hover.
  *
  * The two stated rungs are drawn in the warning tone and named for what they are: the collection's
- * configured `bidFallbackPercent` (#508), and a catalogue's manual factor (#1828) — neither learned,
+ * configured `bidFallbackPercent` (#508), and a catalogue's manual percentage (#1828) — neither learned,
  * and those are exactly the cases where the figure most needs to be read as a stated one.
  */
 function BucketAside({ row }: { row: EstimatedValueRow }) {
@@ -108,7 +102,7 @@ function BucketAside({ row }: { row: EstimatedValueRow }) {
       }}
     >
       {label}
-      {row.ratio !== null && <> · {percent(row.ratio)}</>}
+      {row.ratio !== null && <> · {formatRatioPercent(row.ratio, row.level)}</>}
       {row.n > 0 && <> · n = {row.n}</>}
       {row.level === "fallback" && <> · policy, not evidence</>}
       {row.level === "catalogue-factor" && <> · your estimate, not evidence</>}
@@ -148,7 +142,7 @@ function EstimateDetails({
         <DetailRow label="Catalogue">
           {cell.catalogueValue} {baseCurrency}
         </DetailRow>
-        {row?.ratio != null && <DetailRow label="Ratio">{percent(row.ratio)}</DetailRow>}
+        {row?.ratio != null && <DetailRow label="Share of catalogue">{formatRatioPercent(row.ratio, row.level)}</DetailRow>}
         <DetailRow label="Estimate">
           <strong>
             ≈ {cell.estimate} {baseCurrency}
@@ -192,7 +186,7 @@ function BucketLots({
     >
       <div style={{ ...mutedSmallStyle, fontWeight: 600 }}>
         {row.bucketLabel ?? "The ratio's bucket"} — {row.n} result{row.n === 1 ? "" : "s"}
-        {row.ratio !== null && <>, median {percent(row.ratio)} of catalogue</>}
+        {row.ratio !== null && <>, median {formatRatioPercent(row.ratio, row.level)} of catalogue</>}
       </div>
       {row.observations.map((o) => (
         <div
@@ -217,7 +211,7 @@ function BucketLots({
           <span style={mutedSmallStyle}>{o.conditionAbbreviation}</span>
           <span style={mutedSmallStyle}>{soldOnLabel(o.soldOn)}</span>
           <span style={{ ...mutedSmallStyle, marginLeft: "auto", whiteSpace: "nowrap" }}>
-            {percent(o.ratio)}
+            {formatRatioPercent(o.ratio, null)}
           </span>
         </div>
       ))}
@@ -236,7 +230,7 @@ function BucketLots({
           <span style={mutedSmallStyle}>{lot.conditionAbbreviation}</span>
           <span style={mutedSmallStyle}>{day(lot.endsAt)}</span>
           <span style={{ ...mutedSmallStyle, marginLeft: "auto", whiteSpace: "nowrap" }}>
-            {percent(lot.ratio)}
+            {formatRatioPercent(lot.ratio, null)}
             {lot.split && <span style={{ opacity: 0.8 }}> (split)</span>}
           </span>
         </div>

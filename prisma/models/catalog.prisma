@@ -501,8 +501,8 @@ model CatalogVendor {
   name         String
   abbreviation String
   // The manual factor every book of this vendor inherits while it has none of its own (#3049) —
-  // catalogue ÷ realised, as on `CatalogName.manualFactor`. Null is no factor. CHECK > 0.
-  manualFactor Decimal? @db.Decimal(6, 2)
+  // catalogue ÷ realised, as on `CatalogName.manualFactor`, shown as a percent. Null is none. CHECK > 0.
+  manualFactor Decimal? @db.Decimal(16, 10)
 
   collection            Collection             @relation(fields: [collectionId], references: [id], onDelete: Cascade)
   catalogNames          CatalogName[]
@@ -530,8 +530,9 @@ model CatalogName {
   // The collector's estimate of how far this catalogue overstates what its stamps fetch, as
   // catalogue ÷ realised — `10` for "Michel runs ten times high" (#1828; ADR-0029 §2 as amended).
   // The realisation-ratio ladder takes its inverse when this catalogue's own results are too few to
-  // learn from, ahead of the collection-wide bucket. Null is no factor. CHECK > 0.
-  manualFactor Decimal? @db.Decimal(6, 2)
+  // learn from, ahead of the collection-wide bucket. Null is no factor. CHECK > 0. **The collector types
+  // and reads 100 ÷ this, a percent of catalogue** (#3773); the places keep a typed percent exact.
+  manualFactor Decimal? @db.Decimal(16, 10)
 
   vendor                 CatalogVendor          @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   catalogEditions        CatalogEdition[]

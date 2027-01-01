@@ -6,7 +6,7 @@ import {
   getStampEstimatedValue,
   getChecklistEstimatedValue,
 } from "../../src/lib/estimated-values";
-import { readLearnedCatalogueFactors } from "../../src/lib/realization-ratios";
+import { readLearnedCatalogueRatios } from "../../src/lib/realization-ratios";
 
 // Estimated value from the learned realization ratio (#602; ADR-0022 §6 as revised).
 //
@@ -376,7 +376,7 @@ describe("estimated value (#602)", () => {
       assert.equal(row.level, "catalogue-factor");
       assert.equal(row.ratio, 0.25);
       assert.equal(row.n, 0);
-      assert.equal(row.bucketLabel, "Michel / Michel Europa — your factor, catalogue ÷ 4");
+      assert.equal(row.bucketLabel, "Michel / Michel Europa — your percentage");
       assert.deepEqual(row.lots, []);
       assert.equal(value.cells.find((c) => c.conditionAbbreviation === "MNH")?.estimate, "12.50");
     });
@@ -404,7 +404,7 @@ describe("estimated value (#602)", () => {
       const row = value.rows.find((r) => r.conditionId === conditionId);
       assert.equal(row?.level, "catalogue-factor");
       assert.equal(row?.ratio, 0.1);
-      assert.equal(row?.bucketLabel, "Michel / Michel Europa — your factor from Michel, catalogue ÷ 10");
+      assert.equal(row?.bucketLabel, "Michel / Michel Europa — your percentage from Michel");
       assert.equal(value.cells.find((c) => c.conditionAbbreviation === "MNH")?.estimate, "5.00");
     });
 
@@ -415,20 +415,20 @@ describe("estimated value (#602)", () => {
       const value = await getStampEstimatedValue(userId, collectionId, plainStampId);
       const row = value.rows.find((r) => r.conditionId === conditionId);
       assert.equal(row?.ratio, 0.125);
-      assert.equal(row?.bucketLabel, "Michel / Michel Europa — your factor, catalogue ÷ 8");
+      assert.equal(row?.bucketLabel, "Michel / Michel Europa — your percentage");
     });
 
-    it("reports each catalogue's learned factor with its n, for the settings", async () => {
+    it("reports each catalogue's learned ratio with its n, for the settings", async () => {
       await learnFortyPercentOf(await stampElsewhere("German", germanyAreaId, editionId));
 
-      const learned = await readLearnedCatalogueFactors(collectionId);
+      const learned = await readLearnedCatalogueRatios(collectionId);
       const michel = learned.get(catalogNameId);
       assert.ok(michel);
       assert.equal(michel.n, 3);
-      assert.ok(michel.factor !== null && Math.abs(michel.factor - 2.5) < 1e-9);
+      assert.ok(michel.ratio !== null && Math.abs(michel.ratio - 0.4) < 1e-9);
       // A catalogue nothing was recorded against says so rather than inventing a figure.
       const others = [...learned].filter(([id]) => id !== catalogNameId);
-      assert.ok(others.every(([, f]) => f.factor === null && f.n === 0));
+      assert.ok(others.every(([, f]) => f.ratio === null && f.n === 0));
     });
   });
 

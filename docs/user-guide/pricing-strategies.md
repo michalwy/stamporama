@@ -177,8 +177,8 @@ figure — *Colnect market was not read yet → Estimated*, or *Estimated is mis
 it is*.
 
 The preview marks an offer whose Estimated rests on the collection's fallback percentage with an
-**Estimated is a fallback** chip: its catalogue has no results and no manual factor, so the figure is
-policy rather than evidence — set a factor in Settings → Catalogs.
+**Estimated is a fallback** chip: its catalogue has no results and no manual percentage, so the figure is
+policy rather than evidence — set one in Settings → Catalogs.
 
 An offer one of whose stamps has **no catalogue price** is skipped before any rule is asked, whatever
 the rules say — *A stamp has no catalogue price* (or *3 stamps have no catalogue price*). An offer that

@@ -560,21 +560,15 @@ function emptyResolver(
 }
 
 /**
- * Each catalogue's learned factor, for the catalogue settings (#1828): *catalogue ÷ realised*, the
- * inverse of the catalogue bucket's median, so it reads in the same unit as the manual factor beside
- * it. Null with `n = 0` for a catalogue nothing has been recorded against.
+ * Each catalogue's learned ratio, for the catalogue settings (#1828): the catalogue bucket's median,
+ * shown as a percent of catalogue like the manual figure beside it (#3773). Null with `n = 0` for a catalogue nothing has been recorded against.
  */
-export async function readLearnedCatalogueFactors(
+export async function readLearnedCatalogueRatios(
   collectionId: string
-): Promise<Map<string, { factor: number | null; n: number }>> {
+): Promise<Map<string, { ratio: number | null; n: number }>> {
   const [resolver, names] = await Promise.all([
     loadRealizationRatios(collectionId),
     collectionDb(collectionId).catalogName.findMany({ where: { vendor: { collectionId } }, select: { id: true } }),
   ]);
-  return new Map(
-    names.map(({ id }) => {
-      const learned = resolver.learnedForCatalogue(id);
-      return [id, { factor: learned.ratio === null ? null : 1 / learned.ratio, n: learned.n }];
-    })
-  );
+  return new Map(names.map(({ id }) => [id, resolver.learnedForCatalogue(id)]));
 }

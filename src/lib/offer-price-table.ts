@@ -42,7 +42,7 @@
 
 import { offerCostTotals, type OfferSetCost } from "./offer-cost";
 import { formatTrendRate, type TrendStatementInput } from "./price-trend";
-import { isStatedRatio, type RatioBucketLevel } from "./realization-ratio";
+import { formatRatioPercent, isStatedRatio, type RatioBucketLevel } from "./realization-ratio";
 
 /** One held copy's estimate: its catalogue value and the ratio its bucket resolved to. */
 export interface CopyEstimateInput {
@@ -61,7 +61,7 @@ export interface CopyEstimateInput {
 }
 
 /**
- * What an estimate's ratio rests on — the bucket and its `n`, or the manual factor (#1828).
+ * What an estimate's ratio rests on — the bucket and its `n`, or the manual percentage (#1828).
  *
  * Named only when every copy resolved the **same** bucket; copies across areas or conditions
  * resolve several, and then only how many is said, the rule the Valuation dialog's set rows follow
@@ -77,12 +77,12 @@ export interface EstimateSource {
   /** The one bucket's `n`; zero when there were several, or at a stated rung. */
   n: number;
   /** Copies behind the figure whose ratio is the collection's fallback percentage (#3049) — nothing
-   *  learned and no manual factor for their catalogue. Absent reads as none. */
+   *  learned and no manual percentage for their catalogue. Absent reads as none. */
   fallbackCopies?: number;
 }
 
 /** True when some of an estimate rests on the fallback percentage (#3049): policy, not evidence, and
- *  the collector is told to set a factor for the catalogue. */
+ *  the collector is told to set a percentage for the catalogue. */
 export function restsOnFallback(source: EstimateSource): boolean {
   return source.level === "fallback" || (source.fallbackCopies ?? 0) > 0;
 }
@@ -90,7 +90,7 @@ export function restsOnFallback(source: EstimateSource): boolean {
 /** What the warning on a fallback-based Estimated says (#3049), on the row's hover and in Apply
  *  pricing's preview. */
 export const FALLBACK_ESTIMATE_HINT =
-  "Estimated rests on the collection's fallback percentage: this catalogue has too few recorded results and no manual factor, and results from other catalogues are never used. Set a manual factor for the catalogue or its vendor in Settings → Catalogs.";
+  "This catalogue has too few results and no manual percentage, so Estimated uses the collection's fallback percentage. Set a manual percentage for the catalogue or its vendor in Settings → Catalogs.";
 
 /**
  * The source as one line — `Polska Ludowa, MNH · 34% · n = 6`. The two stated rungs say they are
@@ -102,25 +102,91 @@ export function describeEstimateSource(source: EstimateSource): string {
     return `${source.bucketCount} ratio buckets`;
   }
   const parts = [source.bucketLabel];
-  if (source.ratio !== null) parts.push(`${Math.round(source.ratio * 100)}%`);
+  if (source.ratio !== null) parts.push(formatRatioPercent(source.ratio, source.level));
   if (source.n > 0) parts.push(`n = ${source.n}`);
   if (source.level === "fallback") parts.push("policy, not evidence");
   else if (source.level === "catalogue-factor") parts.push("your estimate, not evidence");
   return parts.join(" · ");
 }
 
+/** What the hover on Estimated is built from: the figure an offer carries, and how many sets it has. */
+export interface EstimateExplanationInput {
+  estimate: OfferPriceFigureSummary["suggestedEstimate"];
+  /** What a partly valued set comes to, where there is no estimate at all (#3047). */
+  partial?: OfferPriceFigureSummary["estimatePartial"];
+  setCount: number;
+  currency: string;
+  /** Copies whose catalogue value was lowered for faults (#1560), where the surface says so here. */
+  faultReducedCount?: number;
+}
+
+/** The hover on Estimated, in parts: a sentence, labelled facts, and remarks of a sentence each. */
+export interface EstimateExplanation {
+  lead: string;
+  facts: { label: string; value: string }[];
+  /** `warn` for what makes the figure weaker than one learned from results. */
+  notes: { text: string; warn: boolean }[];
+}
+
 /**
- * What the estimate rests on, for the Estimated row's tooltip (#1839) — the bucket and how many
- * results, `Second Republic, 26 results`; the manual factor, which its own label names; or how many
- * buckets, when the copies resolved several. The row itself says only the ratio.
+ * What Estimated is and where its percentage comes from (#3773), as lines to read one by one; it was a
+ * single sentence joined with dashes (#1839), which the collector could not read. An estimate resting
+ * on a figure the collector typed says so in the warning tone, as every surface does (#1828).
  */
-export function describeEstimateBasis(source: EstimateSource): string {
-  if (source.level === null || source.bucketLabel === null) {
-    return `${source.bucketCount} ratio buckets`;
+export function explainEstimate({
+  estimate,
+  partial = null,
+  setCount,
+  currency,
+  faultReducedCount = 0,
+}: EstimateExplanationInput): EstimateExplanation {
+  const facts: EstimateExplanation["facts"] = [];
+  const notes: EstimateExplanation["notes"] = [];
+
+  if (!estimate && partial) {
+    return {
+      lead: "No suggested price yet: some stamps have no catalogue value.",
+      facts: [
+        { label: "Stamps with a value", value: describePartialEstimate(partial) },
+        { label: "Estimate for those", value: `${partial.amount} ${currency} per set` },
+      ],
+      notes: [{ text: "Fill in the missing catalogue values to get a suggested price.", warn: true }],
+    };
   }
-  if (source.level === "catalogue-factor") return `${source.bucketLabel} — your estimate, not evidence`;
-  if (source.level === "fallback") return `${source.bucketLabel} — policy, not evidence`;
-  return `${source.bucketLabel}, ${source.n} result${source.n === 1 ? "" : "s"}`;
+
+  if (estimate) {
+    const { source } = estimate;
+    const one = source.level !== null && source.bucketLabel !== null;
+    const share = formatRatioPercent(estimate.ratio, source.level);
+    facts.push({ label: "Share of catalogue", value: one ? share : `${share} on average` });
+    if (!one) {
+      facts.push({ label: "Comes from", value: `${source.bucketCount} groups of stamps, each with its own share` });
+    } else if (source.level === "fallback") {
+      facts.push({ label: "Comes from", value: "The collection's fallback percentage" });
+    } else if (source.level === "catalogue-factor") {
+      facts.push({ label: "Comes from", value: source.bucketLabel! });
+      notes.push({ text: "This is your own estimate, not learned from results.", warn: true });
+    } else {
+      facts.push({ label: "Learned from", value: source.bucketLabel! }, { label: "Results", value: String(source.n) });
+    }
+    if (estimate.valuedSets < setCount) {
+      facts.push({ label: "Sets counted", value: `${estimate.valuedSets} of ${setCount}` });
+    }
+    if (restsOnFallback(source)) notes.push({ text: FALLBACK_ESTIMATE_HINT, warn: true });
+    if (estimate.partialSets) {
+      notes.push({
+        text: `${estimate.partialSets} set${estimate.partialSets === 1 ? " is" : "s are"} left out: some stamps have no catalogue value.`,
+        warn: false,
+      });
+    }
+  }
+  if (faultReducedCount > 0) {
+    notes.push({
+      text: `${faultReducedCount} ${faultReducedCount === 1 ? "copy is" : "copies are"} valued lower for faults.`,
+      warn: true,
+    });
+  }
+  return { lead: "Suggested price per set: the catalogue value times the share of it that stamps sell for.", facts, notes };
 }
 
 /** True when the source is one of the two stated rungs — drawn in the warning tone. */
@@ -363,9 +429,10 @@ export function describeCatalogueSource(catalogues: readonly string[]): string |
   return `Read in ${catalogues.length} catalogues: ${catalogues.join(", ")}`;
 }
 
-/** The Estimated row's note (#1839): the ratio and nothing more — `58% of catalogue`. */
-export function describeEstimateNote(ratio: number): string {
-  return `${Math.round(ratio * 100)}% of catalogue`;
+/** The Estimated row's note (#1839): the ratio and nothing more — `58% of catalogue`, or the manual
+ *  percentage as the collector typed it, `6.5% of catalogue` (#3773). */
+export function describeEstimateNote(ratio: number, level: RatioBucketLevel | null): string {
+  return `${formatRatioPercent(ratio, level)} of catalogue`;
 }
 
 /** `own` is the offer's own price — the table's last row since #1839. */
