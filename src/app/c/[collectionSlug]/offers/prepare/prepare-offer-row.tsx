@@ -23,6 +23,7 @@ import { OfferCoverWalk } from "../[offerId]/offer-cover-walk";
 import { PrepareCopiesWindow, PrepareItemsWindow } from "./prepare-offer-windows";
 import { PreparePriceField, PrepareReadiness, PrepareTitleField } from "./prepare-offer-parts";
 import type { MarketReadStatus } from "@/lib/colnect-market-queue";
+import type { LinkWalkRow } from "@/lib/link-all-walk";
 
 /** How many pictures a row draws before it says how many more there are — three since #3099, the
  *  fourth's width going to the title and the row's lines, which wrapped. */
@@ -117,6 +118,8 @@ export const PrepareOfferRow = forwardRef<
     /** What the row's ⚡ Link all does in place of opening the Items window to walk (#2820): the
      *  Listing screen walks the stamps itself, so the collector can carry on down the list. */
     onLinkAll?: () => void;
+    /** What that walk says of this row (#3780): the button's words, or what stands in its place. */
+    linkWalk?: Pick<LinkWalkRow, "busy" | "press">;
     /** Opens *Fill catalogue values* for this offer's copies from its Catalogue `—` (#2840). */
     onFillCatalogue?: () => void;
     /** Opens the **Items** window from the list rather than from the row (#3058): a write in the
@@ -125,7 +128,7 @@ export const PrepareOfferRow = forwardRef<
     onOpenItems?: () => void;
   }
 >(function PrepareOfferRow(
-  { collectionId, collectionSlug, areas, offer, selected, onToggle, onStep, onSaved, onChanged, market, showState, actions, actionsWidth = "11rem", below, status, onLinkAll, onFillCatalogue, onOpenItems },
+  { collectionId, collectionSlug, areas, offer, selected, onToggle, onStep, onSaved, onChanged, market, showState, actions, actionsWidth = "11rem", below, status, onLinkAll, linkWalk, onFillCatalogue, onOpenItems },
   ref
 ) {
   const auction = isAuctionListing(offer.listingType);
@@ -327,6 +330,7 @@ export const PrepareOfferRow = forwardRef<
                 offer={offer}
                 onCheckCovers={() => setCheckingCovers(true)}
                 onLinkAll={market.assistantPresent ? (onLinkAll ?? (() => setItemsOpen({ linkAll: true }))) : undefined}
+                linkWalk={linkWalk}
                 collectionId={collectionId}
               />
             )}

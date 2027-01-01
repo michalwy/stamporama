@@ -2460,18 +2460,33 @@ each row's ⋯ menu, and
 **⚡ Link all** beside a row's **N unlinked** chip links that offer's stamps without opening any window,
 so you can carry on with the next rows while it runs. The Assistant opens the Colnect search for one
 stamp at a time; once you match it there, the match is saved, the Colnect tab closes and the next
-search opens. A strip above the list says which stamp is open and how many wait, with **Skip to next stamp**
-and **Stop**. Pressing **⚡ Link all** on another row starts that row **at once**: its stamps go first,
-and a search you left unfinished is skipped (its Colnect tab stays open). Pressed again on the row
-being linked, it starts that row over. It is offered while the Assistant is connected. To link several offers at once, tick
-them and press **Link all (N)** on the selection bar: their unlinked stamps join the same walk in list
-order. A stamp you cannot link (Colnect has no such item, say) never holds the walk up: press **Skip to next stamp**
+search opens. A strip above the list says which stamp is open, how many offers are done (*2 of 5 offers
+done*) and how many stamps wait, with **Skip to next stamp** and **Stop**. Pressing **⚡ Link all** on
+another row starts that row **at once**: its stamps go first, and a search you left unfinished is skipped
+(its Colnect tab stays open). It is offered while the Assistant is connected.
+
+**Every row in the walk says where it stands**, in a line under it from the moment you press:
+
+- *Waiting to be linked*: its turn has not come. Its button reads **Link now** and puts it first.
+- *Linking Mi 2983: …*: its search is being opened, waits for the Colnect pace, or is open and waits for
+  your match. Once the search is open, the button reads **Start over** and opens the row's searches again,
+  for a Colnect tab you closed by mistake, say. Before that a second press does nothing.
+- *Linked*, *Skipped, not linked*, or *Not linked* with the reason: the offer's stamps could not be read,
+  there is nothing to search Colnect for, the search could not be opened, or the match you made was on
+  another stamp. Press the row's button to try again. A skipped stamp you match later in its open tab
+  turns to *Linked*.
+
+The results stay on the rows until you press **Dismiss** on the strip. The browser tab's title shows the
+progress too, as you are usually on the Colnect tab.
+
+To link several offers at once, tick them and press **Link all (N)** on the selection bar: their
+unlinked stamps join the same walk in list order. A stamp you cannot link (Colnect has no such item, say) never holds the walk up: press **Skip to next stamp**
 and the next search opens.
 
-So that Colnect never sees pages opened faster than a person would open them, the walk keeps at
-least **8 seconds** between two searches it opens. The time is counted from one search opening to the
+So that Colnect never sees pages opened faster than a person would open them, the walk keeps
+**3 to 5 seconds** at least between two searches it opens. The time is counted from one search opening to the
 next, so the time you spend matching on a page counts: if you took longer than that, the next search
-opens at once. Otherwise the strip counts down (*next search in 5 s*) until it opens.
+opens at once. Otherwise the strip counts down (*next search in 3 s*) until it opens.
 
 Keep the Listing screen open until the walk ends — in a background tab is fine. Each match is saved
 the moment you make it, but it is this screen that hands the Assistant the next search, so leaving it

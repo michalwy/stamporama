@@ -72,7 +72,7 @@ import { useAreaVendorMaps } from "@/app/c/[collectionSlug]/shared/use-area-vend
 import { catalogueFillEntries, unpricedVariantTreeLine, type CatalogueFillLine } from "@/lib/lot-catalogue-fill";
 import { useVariantPriceGrid } from "@/app/c/[collectionSlug]/shared/use-variant-price-grid";
 import { MATCH_ELEMENT_ID } from "../assistant-match-handoff";
-import { linkWalkSummary } from "@/lib/link-all-walk";
+import { linkWalkCounts, linkWalkProgressLabel, linkWalkRow, linkWalkSummary, type LinkWalkRow } from "@/lib/link-all-walk";
 import {
   GATHER_PAGE_SIZE,
   gatherRemainingPages,
@@ -125,6 +125,16 @@ const BULK_BTN: React.CSSProperties = {
   fontWeight: 600,
   cursor: "pointer",
   whiteSpace: "nowrap",
+};
+
+/** The line under a row that says where a run has it: the listing queue (#2816), Link all (#3780). */
+const RUN_LINE: React.CSSProperties = { padding: "0.25rem 1.25rem 0.375rem 2.5rem", fontSize: "0.75rem" };
+
+const WALK_TONE: Record<LinkWalkRow["tone"], string> = {
+  normal: "var(--color-text-secondary)",
+  success: "var(--color-success)",
+  warning: "var(--color-warning)",
+  error: "var(--color-error)",
 };
 
 const LINK_BTN: React.CSSProperties = {
@@ -728,6 +738,21 @@ export function ListingPanel({
 
   /* ── Link all without the Items window (#2820) ───────────────────────────────────────────────── */
   const { nodeRef: walkNodeRef, payload: walkPayload, ...walk } = useLinkAllWalk(collectionId);
+  // What the walk did is said from the row as it now reads (#3780): which of its stamps it still
+  // reports unlinked, or null for an offer with no row loaded.
+  const rowById = new Map(rows.map((r) => [r.id, r]));
+  const stillUnlinked = (offerId: string): ReadonlySet<string> | null => {
+    const row = rowById.get(offerId);
+    return row ? new Set(row.readyBlockers.flatMap((b) => (b.code === "missing-catalog-id" ? b.stampIds : []))) : null;
+  };
+  const walkCounts = linkWalkCounts(walk.walk, stillUnlinked);
+  const walkRows = new Map<string, LinkWalkRow>();
+  for (const { offerId } of walk.walk.offers) {
+    if (!rowById.has(offerId)) continue;
+    const said = linkWalkRow(walk.walk, offerId, walk.search, stillUnlinked(offerId));
+    if (said) walkRows.set(offerId, said);
+  }
+  const walkProgress = walk.busy ? linkWalkProgressLabel(walk.progress) : null;
   /** Ticked rows with a stamp still unlinked, in the list's order — what the bar's *Link all* walks
    *  (#2838). Offered where any row in view lists against a catalogue. */
   const toLink = rows.filter((r) => selection.has(r.id) && r.readyBlockers.some((b) => b.code === "missing-catalog-id"));
@@ -1332,10 +1357,10 @@ export function ListingPanel({
         icon: "delete",
         danger: true,
         separatorBefore: true,
-        disabled: !ticked || isPending || listingBusy || walk.current !== null,
+        disabled: !ticked || isPending || listingBusy || walk.busy,
         hint: !ticked
           ? tickFirst
-          : listingBusy || walk.current !== null
+          : listingBusy || walk.busy
             ? "Waits while a listing or a Link all is running"
             : undefined,
         onSelect: () => {
@@ -1887,14 +1912,19 @@ export function ListingPanel({
                   }}
                 >
                   <Icon name="assistant" size="sm" />
-                  <span style={{ color: walk.failed ? "var(--color-error)" : "var(--color-text-primary)" }}>
+                  <span style={{ color: walk.current && walk.search.state === "failed" ? "var(--color-error)" : "var(--color-text-primary)" }}>
                     {walk.current
-                      ? `Linking ${formatEntityNo(walk.current.offerNo)} · ${walk.current.label}: ${walk.message ?? "Opening the search…"}`
-                      : (walk.notice ?? "Link all finished")}
+                      ? `Linking ${formatEntityNo(walk.current.offerNo)} · ${walk.current.label}: ${walk.search.message ?? "Opening the search…"}`
+                      : walk.busy
+                        ? "Link all: reading the next offer's stamps…"
+                        : "Link all finished"}
                   </span>
-                  <span>{linkWalkSummary(walk.waiting.length, walk.linked, walk.skipped)}</span>
+                  {walkProgress && (
+                    <span style={{ color: "var(--color-text-primary)", fontWeight: 600, whiteSpace: "nowrap" }}>{walkProgress}</span>
+                  )}
+                  <span>{linkWalkSummary(walkCounts.waiting, walkCounts.linked, walkCounts.skipped, walkCounts)}</span>
                   <span style={{ flex: 1 }} />
-                  {walk.current && (
+                  {walk.busy && (
                     <Tooltip content="Keep this screen open (a background tab is fine) until the walk ends: each match is saved as it is made, and the screen hands over the next search. Leaving it stops the stamps still waiting.">
                       <span style={{ cursor: "help", textDecoration: "underline dotted" }}>Keep this screen open</span>
                     </Tooltip>
@@ -1907,7 +1937,7 @@ export function ListingPanel({
                     </Tooltip>
                   )}
                   <button type="button" onClick={walk.stop} style={LINK_BTN}>
-                    {walk.current ? "Stop" : "Dismiss"}
+                    {walk.busy ? "Stop" : "Dismiss"}
                   </button>
                   {/* The walk's match handoff (#1380): the task in as text, the Assistant's answer back
                       as attributes. Drawn above the rows so it is the node the Assistant finds first. */}
@@ -1995,7 +2025,8 @@ export function ListingPanel({
                       }}
                       showState={tab === "both" || tab === "listable"}
                       status={reviewTab ? <PriceReviewLine offer={offer} /> : undefined}
-                      onLinkAll={() => void walk.enqueue(offer, { now: true })}
+                      onLinkAll={() => walk.enqueueNow(offer)}
+                      linkWalk={walkRows.get(offer.id)}
                       onFillCatalogue={() => void openFill(offer)}
                       onOpenItems={() => setItemsFor(offer)}
                       // Only a Ready row has actions of its own (#3077): none on the Preparing tab, and a
@@ -2021,24 +2052,30 @@ export function ListingPanel({
                         )
                       }
                       below={
-                        handoff?.offerId === offer.id ? (
-                          <div style={{ borderTop: "1px solid var(--color-border)" }}>
-                            <AssistantOutcome handoff={handoff} onDismiss={dismissHandoff} />
-                          </div>
-                        ) : runByOffer.has(offer.id) ? (
-                          <div
-                            style={{
-                              padding: "0.25rem 1.25rem 0.375rem 2.5rem",
-                              fontSize: "0.75rem",
-                              color:
-                                runByOffer.get(offer.id)!.status === "failed"
-                                  ? "var(--color-error)"
-                                  : "var(--color-text-secondary)",
-                            }}
-                          >
-                            {listingRunLabel(runByOffer.get(offer.id)!, photosAhead.photosOf(offer.id))}
-                          </div>
-                        ) : null
+                        <>
+                          {walkRows.has(offer.id) && (
+                            <div style={{ ...RUN_LINE, color: WALK_TONE[walkRows.get(offer.id)!.tone] }}>
+                              {walkRows.get(offer.id)!.label}
+                            </div>
+                          )}
+                          {handoff?.offerId === offer.id ? (
+                            <div style={{ borderTop: "1px solid var(--color-border)" }}>
+                              <AssistantOutcome handoff={handoff} onDismiss={dismissHandoff} />
+                            </div>
+                          ) : runByOffer.has(offer.id) ? (
+                            <div
+                              style={{
+                                ...RUN_LINE,
+                                color:
+                                  runByOffer.get(offer.id)!.status === "failed"
+                                    ? "var(--color-error)"
+                                    : "var(--color-text-secondary)",
+                              }}
+                            >
+                              {listingRunLabel(runByOffer.get(offer.id)!, photosAhead.photosOf(offer.id))}
+                            </div>
+                          ) : null}
+                        </>
                       }
                     />
                   ))}
