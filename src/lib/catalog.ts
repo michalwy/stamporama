@@ -295,6 +295,36 @@ export async function updateCatalogName(
   forgetRealizationRatios();
 }
 
+/** Whose manual percentage is meant: a vendor's, or one catalogue's own. */
+export type ManualPercentTarget = { vendorId: string } | { catalogNameId: string };
+
+/** Set the manual percentage alone (#3776), or clear it with null; the pane's rules for what is stored. */
+export async function setManualPercent(
+  ownerId: string,
+  collectionId: string,
+  target: ManualPercentTarget,
+  percent: number | null
+): Promise<void> {
+  const manual = percent === null ? null : { percent };
+  const select = { manualFactor: true };
+  if ("vendorId" in target) {
+    await assertVendor(ownerId, collectionId, target.vendorId);
+    const where = { id: target.vendorId };
+    await collectionDb(collectionId).$transaction(async (tx) => {
+      const before = await tx.catalogVendor.findUniqueOrThrow({ where, select });
+      await tx.catalogVendor.update({ where, data: { manualFactor: storedFactor(manual, before.manualFactor) } });
+    });
+  } else {
+    await assertName(ownerId, collectionId, target.catalogNameId);
+    const where = { id: target.catalogNameId };
+    await collectionDb(collectionId).$transaction(async (tx) => {
+      const before = await tx.catalogName.findUniqueOrThrow({ where, select });
+      await tx.catalogName.update({ where, data: { manualFactor: storedFactor(manual, before.manualFactor) } });
+    });
+  }
+  forgetRealizationRatios();
+}
+
 export async function deleteCatalogName(
   ownerId: string,
   collectionId: string,

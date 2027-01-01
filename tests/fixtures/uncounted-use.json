@@ -224,6 +224,7 @@
     "operation order_certificate_requirements",
     "operation order_condition_priorities",
     "operation set_area_order",
+    "operation set_catalogue_percentage",
     "operation set_issue_format_order",
     "operation set_postage_stamp_count",
     "operation set_postage_stamp_warning",

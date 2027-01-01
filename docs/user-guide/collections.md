@@ -1142,7 +1142,8 @@ over with the same meaning: a factor of 15 is now 6.67%, and no estimate changed
 meaning 15%, type `15` again.
 
 A **vendor** has a **Manual percentage** too: set it once (`10` on Michel) and every catalogue of that
-vendor without one of its own uses it. A catalogue's own percentage always wins over its vendor's.
+vendor without one of its own uses it. A catalogue's own percentage always wins over its vendor's. An
+[AI assistant](agent-api.md) connected to Stamporama can read these percentages and set them for you.
 
 **Results from another catalogue are never used.** A stamp whose catalogue has too few results and no
 manual percentage (its own or its vendor's) does not borrow the ratio learned from your other catalogues — your

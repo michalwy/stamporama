@@ -93,6 +93,9 @@ export const catalogOperations: OperationList = {
     formats: [id("stamp_format")],
   }),
 
+  get_catalogue_percentages: () => ({}),
+  set_catalogue_percentage: ({ id }) => ({ catalog: id("catalog_name"), percent: "15" }),
+
   list_areas: ({ id }) => ({ under: id("collection_area") }),
   create_area: ({ id }) => ({
     name: TYPED,

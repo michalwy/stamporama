@@ -982,6 +982,14 @@ multiplier or a certificate's percentage when it writes, as the grid's fill butt
 wants recorded, it sends as a price. Clearing a price is the only thing it removes from the
 catalogue: it never deletes a catalogue, a book or an edition.
 
+On **how far each catalogue overstates** — the percentages of
+[Settings → Catalogs](collections.md#how-far-a-catalogue-overstates) — it can **read** every vendor's and
+catalogue's manual percentage beside the one learned from your results, with how many results that is and
+whether it is used already, which a **read only** token can do too; and **set or clear the manual
+percentage** of one catalogue, or of a vendor for all its catalogues without one of their own. Estimated
+values follow at once. Offers you have already priced keep their price until you apply a pricing strategy
+to them again.
+
 On **checklists** — the sets of stamps you count as one complete unit — it can build and tidy them
 for you: *a checklist of the watermark Y stamps of this issue*, *a checklist of all Grosik
 1928–1932*, *take the reprints out of this one*. It can:
