@@ -70,6 +70,7 @@ export interface MarkCheckedTile {
   conditionCheck?: TileConditionCheck | null;
   markCheck?: TileMarkCheck | null;
   markMistake?: boolean;
+  overprintNote?: string | null;
 }
 
 /** The tile states a mark is still worth checking on: the two that a mark can seed. */
@@ -107,10 +108,25 @@ export function tileMarkCheck(
   };
 }
 
-/** The overprint a tile's front read names, if any — drawn under a tile so a collector sees the
- *  AI told it apart from a postmark. */
+/** The overprint a tile's front read names, if any. */
 export function overprintOf(reads: TileConditionReads | null | undefined): string | null {
   return reads?.frontSecond?.overprint ?? reads?.front?.overprint ?? null;
+}
+
+/**
+ * The overprint to name under a tile, or null (#3791): only where the marked condition expects **no
+ * postmark**, since only there can an overprint be mistaken for one. That is read off what the
+ * condition says, never its name — conditions are the collector's own vocabulary — so an unmarked
+ * tile, or a condition that says nothing about a postmark, has no note.
+ */
+export function tileOverprintNote(
+  tile: Pick<MarkCheckedTile, "state" | "mark" | "conditionCheck">,
+  conditions: ReadonlyMap<string, CheckableCondition>
+): string | null {
+  const conditionId = tile.mark?.conditionId;
+  if (!conditionId || !checkable(tile.state)) return null;
+  if (conditions.get(conditionId)?.expectations.postmark !== "none") return null;
+  return overprintOf(tile.conditionCheck?.reads);
 }
 
 /** How many tiles carry a red frame, and how many an amber one. */
@@ -128,8 +144,8 @@ export function markCheckCounts(tiles: readonly { markCheck?: TileMarkCheck | nu
 }
 
 /**
- * Every tile of every batch with its check attached (`markCheck`) and the one bit the *Mistakes*
- * filter reads (`markMistake`: a red frame). Batches and tiles nothing changed for are returned as
+ * Every tile of every batch with its check attached (`markCheck`), the one bit the *Mistakes* filter
+ * reads (`markMistake`: a red frame) and the overprint to name under it (`overprintNote`). Batches and tiles nothing changed for are returned as
  * they were, so a screen memoising on them does not redraw for nothing.
  */
 export function withMarkChecks<B extends { tiles: readonly MarkCheckedTile[] }>(
@@ -141,9 +157,10 @@ export function withMarkChecks<B extends { tiles: readonly MarkCheckedTile[] }>(
     let changed = false;
     const tiles = batch.tiles.map((tile) => {
       const markCheck = tileMarkCheck(tile, conditions, settings);
-      if (!markCheck) return tile;
+      const overprintNote = settings ? tileOverprintNote(tile, conditions) : null;
+      if (!markCheck && !overprintNote) return tile;
       changed = true;
-      return { ...tile, markCheck, markMistake: markCheck.level === "red" };
+      return { ...tile, markCheck, markMistake: markCheck?.level === "red", overprintNote };
     });
     return changed ? ({ ...batch, tiles } as B) : batch;
   });

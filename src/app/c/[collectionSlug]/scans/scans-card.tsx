@@ -12,7 +12,6 @@ import {
   markCheckChipText,
   markCheckCounts,
   markCheckText,
-  overprintOf,
   tilesToCheck,
   withMarkChecks,
   type CheckableCondition,
@@ -4819,7 +4818,7 @@ function TileCell({
   const aiBadge = tileAiBadgeText(stripTileAi(tile));
   /** The mark check (#3426): a red frame where the AI saw what the marked condition rules out. */
   const check = selectable ? (tile.markCheck ?? null) : null;
-  const overprint = selectable ? overprintOf(tile.conditionCheck?.reads) : null;
+  const overprint = selectable ? (tile.overprintNote ?? null) : null;
 
   const style: React.CSSProperties = {
     display: "block",
@@ -4973,7 +4972,8 @@ function TileCell({
         )}
       </div>
       {/* **An overprint the AI told apart from a postmark** (#3426), so a mint stamp with a violet
-          handstamp is seen to have been looked at, not missed. */}
+          handstamp is seen to have been looked at, not missed. Only under a tile whose marked
+          condition expects no postmark (#3791): anywhere else there is nothing to mistake. */}
       {overprint && (
         <div
           data-testid="tile-overprint-note"

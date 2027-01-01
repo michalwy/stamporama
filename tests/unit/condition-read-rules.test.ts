@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   CONDITION_READ_SCHEMA,
+  CONDITION_SYSTEM_PROMPT,
   conditionRequestText,
   fillAnswerOf,
   fillRequestText,
@@ -46,6 +47,15 @@ describe("the what-is-seen read (#3425)", () => {
       gum: { seen: "unsure", clear: false, where: "" },
       hinge: { seen: "unsure", clear: false, where: "" },
     });
+  });
+
+  it("tells a face value of the design apart from an overprint (#3791)", () => {
+    const rule = CONDITION_SYSTEM_PROMPT.split("\n").find((l) => l.startsWith("- overprint:")) ?? "";
+    assert.match(rule, /face value is NOT an overprint/);
+    assert.match(rule, /surcharge with a new value/);
+    // The postmark's own rule still keeps a handstamped overprint from being taken for a cancel.
+    const postmark = CONDITION_SYSTEM_PROMPT.split("\n").find((l) => l.startsWith("- postmark:")) ?? "";
+    assert.match(postmark, /Do NOT count as a postmark: an overprint or surcharge/);
   });
 
   it("reads no side that was not sent", () => {

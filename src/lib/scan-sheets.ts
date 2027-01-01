@@ -2977,6 +2977,9 @@ export interface ScanTileData {
   /** Whether {@link markCheck} is a red frame; what the Marks filter's *Mistakes* reads. Client-only,
    * as `markCheck` is. */
   markMistake?: boolean;
+  /** The overprint to name under the tile (#3791), on one marked with a condition that expects no
+   * postmark. Client-only, as `markCheck` is. */
+  overprintNote?: string | null;
   /** The copy a `consumed` tile became (#567). Null on every other tile, and also on a consumed
    * one whose copy was deleted afterwards — the tile stays consumed either way, because its images
    * left with the copy.

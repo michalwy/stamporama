@@ -421,8 +421,12 @@ never flagged red.
   the tile, to look at the piece).
 - **Marks → Mistakes** narrows every card to the tiles with a red frame. It appears only while there
   is one.
-- A tile whose front shows an overprint the AI told apart from a postmark says so under its picture
-  (*overprint “Groszy” · not a cancel*), so you can see it was looked at, not missed.
+- A tile **marked with a condition that expects no postmark** (*Postmark: none* in Settings →
+  Conditions, such as MNH) whose front shows an overprint says so under its picture (*overprint
+  “Groszy” · not a cancel*), so you can see it was looked at, not missed. An unmarked tile, or one
+  marked as used, has no such line: there is no postmark to rule out. A face value that is part of
+  the stamp's design is not an overprint, even printed in gold across the picture; a tile read before
+  the AI was told so keeps its old answer.
 - In the **identification dialog**, a red line under *Condition* when the condition chosen there
   contradicts what was seen — the last moment before it reaches the copy. It follows the field, so a
   condition you pick there is checked too, and it offers *Change to …* and *Mark is right*.
