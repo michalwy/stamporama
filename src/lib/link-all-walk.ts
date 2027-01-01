@@ -79,6 +79,8 @@ export interface LinkWalkOffer {
   phase: "asked" | "read" | "unread" | "nothing";
   /** The stamps to link, once read — those another offer already brought to the walk included. */
   stampIds: string[];
+  /** Asked for by its row's own press, not from the bar: such offers go first, in the order pressed. */
+  pressed: boolean;
   /** Of a run that has ended: its result stays on its row, and no longer counts in the progress. */
   past: boolean;
 }
@@ -150,12 +152,19 @@ export function askLinkWalk(
     offerNo: o.offerNo,
     phase: "asked" as const,
     stampIds: again.get(o.id)?.stampIds ?? [],
+    pressed: first,
     past: false,
   }));
   const replaced = new Set(asked.map((o) => o.id));
   const ended = !linkWalkBusy(walk);
   const kept = walk.offers.filter((o) => !replaced.has(o.offerId)).map((o) => (ended ? { ...o, past: true } : o));
-  return { walk: { ...walk, offers: first ? [...added, ...kept] : [...kept, ...added] }, asked };
+  if (!first) return { walk: { ...walk, offers: [...kept, ...added] }, asked };
+  // Behind the rows pressed before it and not read yet: they are read in the order they were pressed.
+  const ahead = (o: LinkWalkOffer) => o.pressed && o.phase === "asked";
+  return {
+    walk: { ...walk, offers: [...kept.filter(ahead), ...added, ...kept.filter((o) => !ahead(o))] },
+    asked,
+  };
 }
 
 const withOffer = (walk: LinkWalk, offerId: string, patch: Partial<LinkWalkOffer>): LinkWalk => ({
@@ -172,16 +181,59 @@ export function linkWalkUnread(walk: LinkWalk, offerId: string): LinkWalk {
 }
 
 /**
- * The offer's stamps, read: put at the end of the walk, minus those it already holds — or, for a row's
- * own press (`first`, #2844), all of them at the front. The open search is the caller's to leave.
+ * Where a row's own press puts its offer, settled **as it is pressed** and not when its stamps have been
+ * read, by which time the search before it may have opened (#3784):
+ *
+ * - `now`: a search is open, or could not be opened (`leave`). It is left and this row starts at once
+ *   (#2844, the owner: a search left unmatched must not hold up the next row).
+ * - `next`: the row waits already (*Link now*), and nothing is open to be left: first in the line.
+ * - `line`: behind the rows pressed before it, ahead of what the bar added (the owner, 2027-01-01: rows
+ *   pressed one after another wait in a queue, where the one not opened yet used to be skipped).
  */
-export function linkWalkRead(walk: LinkWalk, offerId: string, stamps: readonly LinkWalkStamp[], first: boolean): LinkWalk {
-  if (stamps.length === 0) return withOffer(walk, offerId, { phase: "nothing", stampIds: [] });
-  const ids = new Set(stamps.map((s) => s.stampId));
-  const held = new Set([...(walk.current ? [walk.current] : []), ...walk.waiting].map((s) => s.stampId));
-  const added = first ? [...stamps] : stamps.filter((s) => !held.has(s.stampId));
-  const waiting = first ? [...added, ...walk.waiting.filter((s) => !ids.has(s.stampId))] : [...walk.waiting, ...added];
-  return withOffer({ ...walk, waiting }, offerId, { phase: "read", stampIds: [...ids] });
+export type LinkWalkPress = { place: "now"; leave: string } | { place: "next" } | { place: "line" };
+
+export function linkWalkPress(walk: LinkWalk, offerId: string, search: LinkWalkSearch): LinkWalkPress {
+  if (walk.current && (search.state === "opened" || search.state === "failed")) {
+    return { place: "now", leave: walk.current.stampId };
+  }
+  const offer = walk.offers.find((o) => o.offerId === offerId);
+  return offer && holds(walk, offer).waiting > 0 ? { place: "next" } : { place: "line" };
+}
+
+/**
+ * The offer's stamps, read: put at the end of the walk, minus those it already holds, or where its
+ * row's `press` says. `leaves` when the search now open is to be left for them, which is the caller's
+ * to do; it never is once the walk has moved on from the one that was open at the press.
+ */
+export function linkWalkRead(
+  walk: LinkWalk,
+  offerId: string,
+  stamps: readonly LinkWalkStamp[],
+  press: LinkWalkPress | null = null
+): { walk: LinkWalk; leaves: boolean } {
+  if (stamps.length === 0) return { walk: withOffer(walk, offerId, { phase: "nothing", stampIds: [] }), leaves: false };
+  const stampIds = stamps.map((s) => s.stampId);
+  const placed = (waiting: LinkWalkStamp[]) => withOffer({ ...walk, waiting }, offerId, { phase: "read", stampIds });
+  const without = (taken: readonly LinkWalkStamp[]) => {
+    const ids = new Set(taken.map((s) => s.stampId));
+    return walk.waiting.filter((s) => !ids.has(s.stampId));
+  };
+
+  if (press?.place === "now" && walk.current?.stampId === press.leave) {
+    return { walk: placed([...stamps, ...without(stamps)]), leaves: true };
+  }
+  const unopened = stamps.filter((s) => s.stampId !== walk.current?.stampId);
+  if (press?.place === "next") return { walk: placed([...unopened, ...without(unopened)]), leaves: false };
+  if (press) {
+    const before = new Set(walk.offers.flatMap((o) => (o.pressed && o.offerId !== offerId ? o.stampIds : [])));
+    const inLine = new Set(walk.waiting.map((s) => s.stampId).filter((id) => before.has(id)));
+    const added = unopened.filter((s) => !inLine.has(s.stampId));
+    const rest = without(added);
+    const at = rest.reduce((end, s, i) => (inLine.has(s.stampId) ? i + 1 : end), 0);
+    return { walk: placed([...rest.slice(0, at), ...added, ...rest.slice(at)]), leaves: false };
+  }
+  const held = new Set(walk.waiting.map((s) => s.stampId));
+  return { walk: placed([...walk.waiting, ...unopened.filter((s) => !held.has(s.stampId))]), leaves: false };
 }
 
 /** Leave the open stamp with its outcome and take the next one waiting, if any. */

@@ -9,6 +9,7 @@ import {
   linkWalkIgnoresPress,
   linkWalkMoveOn,
   linkWalkOffersOf,
+  linkWalkPress,
   linkWalkProgress,
   linkWalkProgressLabel,
   linkWalkRead,
@@ -22,6 +23,7 @@ import {
   linkWalkWaitMs,
   type LinkWalk,
   type LinkWalkItem,
+  type LinkWalkPress,
   type LinkWalkSearch,
   type LinkWalkStamp,
 } from "../../src/lib/link-all-walk";
@@ -129,11 +131,17 @@ const MATCHED = { kind: "matched", checked: false } as const;
 const unlinked = (...ids: string[]) => new Set(ids);
 
 /** Read an offer's stamps the way the page does: added, and the walk started where nothing is open. */
-function read(walk: LinkWalk, offerId: string, ids: string[], first = false): LinkWalk {
-  const next = linkWalkRead(walk, offerId, stampsOf(offerId, ...ids), first);
-  if (first && ids.length > 0) return linkWalkMoveOn(next, next.current ? { kind: "skipped" } : null);
+function read(walk: LinkWalk, offerId: string, ids: string[], press: LinkWalkPress | null = null): LinkWalk {
+  const { walk: next, leaves } = linkWalkRead(walk, offerId, stampsOf(offerId, ...ids), press);
+  if (leaves) return linkWalkMoveOn(next, { kind: "skipped" });
   return !next.current && next.waiting.length > 0 ? linkWalkMoveOn(next, null) : next;
 }
+/** A row's own press, its stamps read at once. */
+function press(walk: LinkWalk, offerId: string, ids: string[], search: LinkWalkSearch): LinkWalk {
+  const where = linkWalkPress(walk, offerId, search);
+  return read(askLinkWalk(walk, offers(offerId), true).walk, offerId, ids, where);
+}
+const order = (walk: LinkWalk) => [walk.current?.stampId, ...walk.waiting.map((s) => s.stampId)];
 const row = (walk: LinkWalk, id: string, search = OPENED, missing: Set<string> | null = null) =>
   linkWalkRow(walk, id, search, missing);
 
@@ -211,7 +219,7 @@ describe("a second press (#3780)", () => {
   it("does nothing while the first is being answered", () => {
     let walk = askLinkWalk(EMPTY_LINK_WALK, offers("a"), true).walk;
     assert.equal(linkWalkIgnoresPress(walk, "a", OPENING), true, "its stamps are being read");
-    walk = read(walk, "a", ["1"], true);
+    walk = read(walk, "a", ["1"], { place: "line" });
     assert.equal(linkWalkIgnoresPress(walk, "a", OPENING), true);
     assert.equal(linkWalkIgnoresPress(walk, "a", HELD), true);
     assert.equal(linkWalkIgnoresPress(walk, "a", OPENED), false, "an open search can be started over (#2844)");
@@ -233,16 +241,79 @@ describe("the order searches are handed over in is as before (#3780)", () => {
     let walk = askLinkWalk(EMPTY_LINK_WALK, offers("a", "b")).walk;
     walk = read(read(walk, "a", ["1", "2"]), "b", ["3"]);
     assert.deepEqual([walk.current?.stampId, ...walk.waiting.map((s) => s.stampId)], ["1", "2", "3"]);
-    walk = read(askLinkWalk(walk, offers("c"), true).walk, "c", ["4", "3"], true);
+    walk = press(walk, "c", ["4", "3"], OPENED);
     assert.deepEqual([walk.current?.stampId, ...walk.waiting.map((s) => s.stampId)], ["4", "3", "2"]);
     assert.deepEqual(walk.outcomes["1"], { kind: "skipped" });
   });
 
   it("starts an open row over from its first stamp", () => {
-    let walk = read(askLinkWalk(EMPTY_LINK_WALK, offers("a"), true).walk, "a", ["1", "2"], true);
-    walk = read(askLinkWalk(walk, offers("a"), true).walk, "a", ["1", "2"], true);
+    let walk = press(EMPTY_LINK_WALK, "a", ["1", "2"], OPENING);
+    walk = press(walk, "a", ["1", "2"], OPENED);
     assert.deepEqual([walk.current?.stampId, ...walk.waiting.map((s) => s.stampId)], ["1", "2"]);
     assert.deepEqual(walk.outcomes, {}, "opened again, so not skipped");
+  });
+});
+
+describe("rows pressed one after another (#3784)", () => {
+  it("wait in the order pressed while the search before them has not opened", () => {
+    for (const search of [OPENING, HELD]) {
+      let walk = press(EMPTY_LINK_WALK, "a", ["1", "2"], search);
+      walk = press(walk, "b", ["3"], search);
+      walk = press(walk, "c", ["4"], search);
+      assert.deepEqual(order(walk), ["1", "2", "3", "4"]);
+      assert.deepEqual(walk.outcomes, {}, "nothing is skipped");
+      assert.equal(row(walk, "b")?.label, "Waiting to be linked");
+    }
+  });
+
+  it("go ahead of what the bar added, and take a stamp of theirs out of it", () => {
+    let walk = askLinkWalk(EMPTY_LINK_WALK, offers("a", "b")).walk;
+    walk = read(read(walk, "a", ["1", "2"]), "b", ["3", "4"]);
+    walk = press(walk, "c", ["5"], HELD);
+    walk = press(walk, "d", ["6", "4"], HELD);
+    assert.deepEqual(order(walk), ["1", "5", "6", "4", "2", "3"]);
+  });
+
+  it("do not open a stamp twice that an earlier row brought", () => {
+    let walk = press(EMPTY_LINK_WALK, "a", ["1", "2"], OPENING);
+    walk = press(walk, "b", ["1", "2", "3"], OPENING);
+    assert.deepEqual(order(walk), ["1", "2", "3"]);
+  });
+
+  it("still start at once over a search that is open or has failed (#2844)", () => {
+    for (const search of [OPENED, FAILED]) {
+      let walk = press(EMPTY_LINK_WALK, "a", ["1"], OPENING);
+      walk = press(walk, "b", ["2"], OPENING);
+      walk = press(walk, "c", ["3"], search);
+      assert.deepEqual(order(walk), ["3", "2"]);
+      assert.deepEqual(Object.keys(walk.outcomes), ["1"]);
+    }
+  });
+
+  it("is settled at the press, not by what has opened since", () => {
+    const walk = press(EMPTY_LINK_WALK, "a", ["1"], OPENING);
+    const where = linkWalkPress(walk, "b", OPENING);
+    assert.deepEqual(where, { place: "line" });
+    // And a search that was open at the press but has been matched since is not left: the next is not open.
+    const two = press(EMPTY_LINK_WALK, "a", ["1", "2"], OPENING);
+    const over = linkWalkPress(two, "b", OPENED);
+    const moved = linkWalkMoveOn(askLinkWalk(two, offers("b"), true).walk, MATCHED);
+    assert.deepEqual(order(read(moved, "b", ["3"], over)), ["2", "3"]);
+  });
+
+  it("Link now puts a waiting row next, and drops nothing that has not opened", () => {
+    let walk = press(EMPTY_LINK_WALK, "a", ["1"], OPENING);
+    walk = press(press(walk, "b", ["2"], OPENING), "c", ["3"], OPENING);
+    walk = press(walk, "c", ["3"], HELD);
+    assert.deepEqual(order(walk), ["1", "3", "2"]);
+    assert.deepEqual(walk.outcomes, {});
+  });
+
+  it("says it reads the row pressed first", () => {
+    let walk = askLinkWalk(EMPTY_LINK_WALK, offers("a"), true).walk;
+    walk = askLinkWalk(walk, offers("b"), true).walk;
+    assert.equal(row(walk, "a")?.label, "Link all: reading its stamps…");
+    assert.equal(row(walk, "b")?.label, "Waiting to be linked");
   });
 });
 

@@ -12,6 +12,7 @@ import {
   linkWalkIgnoresPress,
   linkWalkMoveOn,
   linkWalkOffersOf,
+  linkWalkPress,
   linkWalkProgress,
   linkWalkRead,
   linkWalkStamps,
@@ -19,6 +20,7 @@ import {
   linkWalkWaitMs,
   type LinkWalk,
   type LinkWalkOutcome,
+  type LinkWalkPress,
   type LinkWalkSearch,
   type LinkWalkStamp,
 } from "@/lib/link-all-walk";
@@ -158,33 +160,38 @@ export function useLinkAllWalk(collectionId: string) {
     wasBusy.current = busy;
   }, [busy, collectionId, invalidateAll]);
 
-  /** Read an asked offer's stamps and add them to the walk, starting it when nothing is open. */
+  /** Read an asked offer's stamps and add them to the walk, starting it when nothing is open. `press`
+   *  is where a row's own ⚡ puts them; they are added once `after`, the press before it, has been. */
   const readOffer = useCallback(
-    async (offer: { id: string; offerNo: number }, first: boolean) => {
+    async (offer: { id: string; offerNo: number }, press: LinkWalkPress | null = null, after?: Promise<void>) => {
       const no = walkNo.current;
-      let items;
-      try {
-        const detail = await queryClient.fetchQuery({
+      const read = queryClient
+        .fetchQuery({
           queryKey: offerKeys.detail(collectionId, offer.id),
           queryFn: () => fetchOfferDetail(collectionId, offer.id),
-        });
-        items = detail.platformItems;
-      } catch {
-        if (no === walkNo.current) setWalk({ ...ref.current, ...linkWalkUnread(ref.current, offer.id) });
+        })
+        .then(
+          (detail) => linkWalkStamps(offer, detail.platformItems, []),
+          () => null
+        );
+      await after;
+      const stamps = await read;
+      if (no !== walkNo.current) return;
+      if (!stamps) {
+        setWalk({ ...ref.current, ...linkWalkUnread(ref.current, offer.id) });
         return;
       }
-      if (no !== walkNo.current) return;
-      const stamps = linkWalkStamps(offer, items, []);
-      const now = { ...ref.current, ...linkWalkRead(ref.current, offer.id, stamps, first) };
-      // A row's own ⚡ (#2844) is the collector saying "this one, now": its stamps go first, and a
-      // search left open — a stamp Colnect does not have, say — is skipped rather than waited on.
-      // Pressed again on the row that is open, it starts that row over.
-      if (stamps.length > 0 && first) moveOn(now, now.current ? leftUnmatched() : null);
-      else if (!now.current && now.waiting.length > 0) moveOn(now, null);
-      else setWalk(now);
+      const { walk: next, leaves } = linkWalkRead(ref.current, offer.id, stamps, press);
+      if (leaves) moveOn(next, leftUnmatched());
+      else if (!next.current && next.waiting.length > 0) moveOn(next, null);
+      else setWalk({ ...ref.current, ...next });
     },
     [collectionId, leftUnmatched, moveOn, queryClient, setWalk]
   );
+
+  // The last row pressed, until its stamps are in the walk: rows pressed one after another are linked in
+  // that order, whichever's stamps the server answers first (#3784).
+  const lastPress = useRef<Promise<void>>(Promise.resolve());
 
   /** A row's own ⚡ Link all: ignored while the same press is still being answered (#3780). */
   const enqueueNow = useCallback(
@@ -192,8 +199,9 @@ export function useLinkAllWalk(collectionId: string) {
       const now = ref.current;
       const search = { state: searchState(now.heldUntil, handoffRef.current), message: null };
       if (linkWalkIgnoresPress(now, offer.id, search)) return;
+      const press = linkWalkPress(now, offer.id, search);
       setWalk({ ...now, ...askLinkWalk(now, [offer], true).walk });
-      void readOffer(offer, true);
+      lastPress.current = readOffer(offer, press, lastPress.current);
     },
     [readOffer, setWalk]
   );
@@ -207,7 +215,7 @@ export function useLinkAllWalk(collectionId: string) {
       setWalk({ ...ref.current, ...next });
       for (const offer of asked) {
         if (no !== walkNo.current) return;
-        await readOffer(offer, false);
+        await readOffer(offer);
       }
     },
     [readOffer, setWalk]
@@ -222,6 +230,7 @@ export function useLinkAllWalk(collectionId: string) {
   /** Drop the open search and everything waiting, the offers not read yet included. */
   const stop = useCallback(() => {
     walkNo.current++;
+    lastPress.current = Promise.resolve();
     clearHold();
     setWalk(IDLE);
     dismiss();
