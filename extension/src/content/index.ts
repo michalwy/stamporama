@@ -943,6 +943,9 @@ if (!window.__stamporamaAssistantLoaded) {
       void readColnectSale(msg.saleCode).then(sendResponse, (e: unknown) =>
         sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) })
       );
+      return true;
+    }
+  );
 
   // Reading which picture Colnect shows for a stamp (#3788) — one page, for the identify dialog's
   // *It could be* list. Only reads, for the market list's reason.
@@ -952,9 +955,6 @@ if (!window.__stamporamaAssistantLoaded) {
       void readColnectPhoto(msg.colnectId).then(sendResponse, (e: unknown) =>
         sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) })
       );
-      return true;
-    }
-  );
       return true;
     }
   );
