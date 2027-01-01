@@ -4,6 +4,7 @@ import { colnectSearchUrl, colnectStampUrl } from "@/lib/colnect-link";
 import { catalogSearchValue } from "@/lib/catalog-number";
 import type { AreaCatalogEntry } from "@/lib/areas";
 import { Icon } from "@/app/icons";
+import { PREVIEW_DELAY_MS } from "@/app/photo-viewer";
 import { CHIP_SIZE } from "./chip-styles";
 import { Tooltip } from "./tooltip";
 
@@ -50,6 +51,12 @@ export function colnectSearchQueryFor(
   return query || null;
 }
 
+export interface ColnectChipPreview {
+  content: React.ReactNode;
+  /** The link itself was pressed, which opens Colnect. */
+  onOpen?: () => void;
+}
+
 export function ColnectChip({
   colnectId,
   /** The catalog number to search Colnect for when no item-ID is recorded (#441), from
@@ -57,10 +64,14 @@ export function ColnectChip({
   searchQuery,
   /** Slightly larger variant used on the flat stamp list, which sizes its chips up. */
   size = "small",
+  preview,
 }: {
   colnectId: string | null | undefined;
   searchQuery?: string | null;
   size?: "small" | "medium";
+  /** What resting on the **catalog link** shows instead of its hint (#3788): the identify dialog's
+   * comparison with Colnect's picture. Nothing for a search — there is no page to take one from. */
+  preview?: ColnectChipPreview | null;
 }) {
   const url = colnectStampUrl(colnectId);
   const searchUrl = url ? null : colnectSearchUrl(searchQuery);
@@ -69,8 +80,14 @@ export function ColnectChip({
   const label = url
     ? `Open Colnect item-ID ${colnectId?.trim()} on colnect.com`
     : `No Colnect item-ID recorded — search colnect.com for ${searchQuery?.trim()}`;
+  const shown = url ? preview : null;
   return (
-    <Tooltip content={label}>
+    // The preview waits for the pointer to rest, as every picture preview does (#632) — and here the
+    // wait is also what keeps a pointer passing by from sending anything to Colnect.
+    <Tooltip
+      content={shown ? shown.content : label}
+      {...(shown && { maxWidth: "none", delay: PREVIEW_DELAY_MS })}
+    >
       <a
         href={href}
         target="_blank"
@@ -80,7 +97,10 @@ export function ColnectChip({
           ...CHIP,
           ...CHIP_SIZE[size],
         }}
-        onClick={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
+          shown?.onOpen?.();
+        }}
       >
         Colnect
         {/* An arrow leaves for a known page, a lens goes looking (#441). */}

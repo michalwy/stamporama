@@ -61,6 +61,16 @@ import {
   type MarketHandoffState,
 } from "../core/colnect-market-handoff";
 import {
+  parsePhotoHandoff,
+  PHOTO_CAPABLE_ATTRIBUTE,
+  PHOTO_ELEMENT_ID,
+  PHOTO_MESSAGE_ATTRIBUTE,
+  PHOTO_REQUEST_ATTRIBUTE,
+  PHOTO_STATE_ATTRIBUTE,
+  PHOTO_URL_ATTRIBUTE,
+  type PhotoHandoffState,
+} from "../core/colnect-photo-handoff";
+import {
   RATING_ELEMENT_ID,
   RATING_MESSAGE_ATTRIBUTE,
   RATING_REQUEST_ATTRIBUTE,
@@ -85,6 +95,8 @@ import type {
   WriteBuyerResponse,
   ColnectMarketRequest,
   ColnectMarketResponse,
+  ColnectPhotoRequest,
+  ColnectPhotoResponse,
   ColnectApplyProgressNotice,
   ColnectCloseRequest,
   ColnectCloseResponse,
@@ -610,6 +622,45 @@ async function pumpMarket(): Promise<void> {
   } else reportMarket(handoff.requestId, "error", res.error);
 }
 
+// ── The Colnect photo handoff (#3788) ────────────────────────────────────────
+// The market's two motions on a tenth node, for one stamp's page: no `running`, since the page that
+// asked draws the wait itself, and then the picture's address on `data-photo-url`.
+
+const photosHandled = new Set<string>();
+
+function reportPhoto(requestId: string, state: PhotoHandoffState, message: string, imageUrl: string | null): void {
+  const el = document.getElementById(PHOTO_ELEMENT_ID);
+  // Another stamp's read may have taken the node meanwhile; an answer goes only to its own question.
+  if (!el || parsePhotoHandoff(el.textContent)?.requestId !== requestId) return;
+  if (imageUrl) el.setAttribute(PHOTO_URL_ATTRIBUTE, imageUrl);
+  else el.removeAttribute(PHOTO_URL_ATTRIBUTE);
+  el.setAttribute(PHOTO_MESSAGE_ATTRIBUTE, message);
+  el.setAttribute(PHOTO_REQUEST_ATTRIBUTE, requestId);
+  // The state last: the page reacts to it and finds the rest already there.
+  el.setAttribute(PHOTO_STATE_ATTRIBUTE, state);
+}
+
+async function pumpPhoto(): Promise<void> {
+  const handoff = parsePhotoHandoff(document.getElementById(PHOTO_ELEMENT_ID)?.textContent);
+  if (!handoff || photosHandled.has(handoff.requestId)) return;
+  photosHandled.add(handoff.requestId);
+
+  let res: ColnectPhotoResponse | undefined;
+  try {
+    res = (await chrome.runtime.sendMessage({
+      type: "colnect-photo",
+      colnectId: handoff.task.colnectId,
+    } satisfies ColnectPhotoRequest)) as ColnectPhotoResponse | undefined;
+  } catch (e) {
+    const why = e instanceof Error ? e.message : String(e);
+    reportPhoto(handoff.requestId, "error", `The Assistant could not be reached from this page (${why}). Reload this page.`, null);
+    return;
+  }
+  if (!res) reportPhoto(handoff.requestId, "error", "The Assistant stopped before the picture was read.", null);
+  else if (res.ok) reportPhoto(handoff.requestId, "done", "", res.imageUrl);
+  else reportPhoto(handoff.requestId, res.challenged ? "challenged" : "error", res.error, null);
+}
+
 /**
  * Whether this page is still following `requestId` — which is what decides who activates the offer
  * (#412).
@@ -675,6 +726,9 @@ if (!window.__stamporamaAssistantInstanceLoaded) {
     ASSISTANT_PRESENT_ATTRIBUTE,
     chrome.runtime.getManifest().version
   );
+  // And that this build reads a stamp's Colnect picture (#3788): asked on a hover, where waiting out a
+  // build that ignores the node would be a dead panel on every link.
+  document.documentElement.setAttribute(PHOTO_CAPABLE_ATTRIBUTE, "1");
 
   // How a Colnect run is going (#689), arriving over the whole length of it — minutes to hours. It
   // comes back onto the same node the worklist went out on, and is dropped where the screen has been
@@ -698,6 +752,7 @@ if (!window.__stamporamaAssistantInstanceLoaded) {
   void pumpExport();
   void pumpClose();
   void pumpMarket();
+  void pumpPhoto();
   void pumpRating();
   void pumpBuyerMessage();
 
@@ -724,6 +779,7 @@ if (!window.__stamporamaAssistantInstanceLoaded) {
       void pumpExport();
       void pumpClose();
       void pumpMarket();
+      void pumpPhoto();
       void pumpRating();
       void pumpBuyerMessage();
     });

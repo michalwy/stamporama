@@ -438,6 +438,16 @@ than drives. An offer on Colnect's **Check Colnect market** writes a `MarketTask
   extension decides nothing about it — which listings are the collector's own, or what a price is in
   the offer's currency, is the instance's to work out.
 
+### Reading a stamp's Colnect picture (#3788)
+
+Resting the pointer on a suggestion's *Colnect* link in the tile identify dialog asks for one thing:
+the address of the picture on that stamp's page. A tenth handoff node,
+`stamporama-assistant-colnect-photo` (`src/core/colnect-photo-handoff.ts`); the worker
+(`src/background/colnect-photo.ts`) reads one stamp at a time through the market read's tab, and
+`src/platform/colnect/photo.ts` is the only reader. The address goes back rather than the bytes, which
+Colnect's picture server lets no other site read; the page draws it. `<html>` carries
+`data-stamporama-assistant-colnect-photo` so that the page asks only a build that can answer.
+
 ## Find in Stamporama (#529)
 
 The one gesture that is **not** a toolbar click: a selection on any page, right-clicked →

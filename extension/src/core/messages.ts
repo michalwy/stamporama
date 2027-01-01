@@ -551,6 +551,25 @@ export type ColnectSaleFetchResponse =
   /** `challenged`: as {@link ColnectMarketFetchResponse}'s — a lot page that meets it ends the read (#3247). */
   | { ok: false; error: string; challenged?: true };
 
+// instance content script (on the tile identify dialog) → background: "which picture does Colnect show
+// for this stamp" (#3788). One page read, answered in this message.
+export interface ColnectPhotoRequest {
+  type: "colnect-photo";
+  colnectId: string;
+}
+/** `imageUrl` null: the stamp's page shows no picture. `challenged`: as {@link ColnectMarketFetchResponse}'s. */
+export type ColnectPhotoResponse =
+  | { ok: true; imageUrl: string | null }
+  | { ok: false; error: string; challenged?: true };
+
+// background → content script on a **colnect.com** page: read that picture's address off the stamp's own
+// page (#3788). There for the market list's reason, and a read for the same one.
+export interface ColnectPhotoFetchRequest {
+  type: "colnect-photo-fetch";
+  colnectId: string;
+}
+export type ColnectPhotoFetchResponse = ColnectPhotoResponse;
+
 export type BackgroundRequest =
   | MatchRequest
   | ConfirmRequest
@@ -728,6 +747,7 @@ export type BackgroundMessage =
   | ColnectExportRequest
   | ColnectCloseRequest
   | ColnectMarketRequest
+  | ColnectPhotoRequest
   | ListRequest
   | ListingSubmittedNotice
   | ListedHereNotice

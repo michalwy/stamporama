@@ -91,6 +91,8 @@ import type {
 } from "@/lib/tile-identify-history";
 import { IdentifyHistory } from "./identify-history";
 import { AiPickerHint } from "./ai-picker-hint";
+import { useAssistantReadsColnectPhotos } from "./assistant-photo-handoff";
+import { ColnectPhotoPanel, noteColnectOpened, type PanelScan } from "./colnect-photo-panel";
 import { MeasuredMark, MeasuredNarrowing } from "../shared/measured-marks";
 import {
   IDENTIFY_PIECE_MIN_WIDTH,
@@ -913,6 +915,7 @@ export function TileIdentifyDialog({
               tilesKey={ids.join(",")}
               onSuggest={(hint) => run(() => requestTileSuggestionsAction(collectionId, ids, hint), false, true)}
               onIdentifyAs={(pick) => onIdentifyAs(pick, pieces)}
+              scan={panelScanOf(pieces)}
               // Only with a picture to compare: a swept back-only tile can have none left.
               onCompare={
                 hasPictures
@@ -1534,6 +1537,7 @@ function CandidateShortlist({
   tilesKey,
   onSuggest,
   onIdentifyAs,
+  scan,
   onCompare,
 }: {
   collectionId: string;
@@ -1566,6 +1570,8 @@ function CandidateShortlist({
    *  collector's hint when they gave one (#3206). */
   onSuggest: (hint?: string) => void;
   onIdentifyAs: (pick: TileStampPick) => void;
+  /** The piece's picture, held beside Colnect's when a row's *Colnect* link is hovered (#3788). */
+  scan: PanelScan | null;
   /** Open the reference comparison on a possibility (#1005); absent where there is no picture of the
    * piece to compare. */
   onCompare?: (stampId: string) => void;
@@ -1721,6 +1727,7 @@ function CandidateShortlist({
           disabled={disabled}
           onRemove={() => onRemove(c.stampId)}
           onIdentifyAs={onIdentifyAs}
+          scan={scan}
           // A stamp on no issue has no tree to read its references from.
           onCompare={onCompare && c.issueId ? () => onCompare(c.stampId) : undefined}
         />
@@ -2053,6 +2060,7 @@ function CandidateRow({
   disabled,
   onRemove,
   onIdentifyAs,
+  scan,
   onCompare,
 }: {
   collectionId: string;
@@ -2071,8 +2079,10 @@ function CandidateRow({
   disabled: boolean;
   onRemove: () => void;
   onIdentifyAs: (pick: TileStampPick) => void;
+  scan: PanelScan | null;
   onCompare?: () => void;
 }) {
+  const readsColnectPhotos = useAssistantReadsColnectPhotos();
   const { data: members = [] } = useIssueMembers(
     collectionId,
     candidate.issueId ?? "",
@@ -2273,6 +2283,20 @@ function CandidateRow({
                   vendorMap={vendorMap}
                   primaryVendorId={primaryVendorId}
                   compact
+                  colnectPreview={
+                    readsColnectPhotos && node.colnectId
+                      ? {
+                          content: (
+                            <ColnectPhotoPanel
+                              collectionId={collectionId}
+                              colnectId={node.colnectId.trim()}
+                              scan={scan}
+                            />
+                          ),
+                          onOpen: noteColnectOpened,
+                        }
+                      : null
+                  }
                 />
               )}
               {marks}
@@ -2337,6 +2361,18 @@ function CandidateRow({
       </span>
     </div>
   );
+}
+
+/** The picture that stands for what is being identified beside Colnect's (#3788): the front of the
+ * first piece that has one, else whatever side there is. A run says which tile it is showing. */
+function panelScanOf(pieces: readonly IdentifiedPiece[]): PanelScan | null {
+  const sides = pieces.flatMap((piece) => piece.sides.map((side) => ({ piece, side })));
+  const shown = sides.find(({ side }) => side.side === "front") ?? sides[0];
+  if (!shown) return null;
+  return {
+    photoId: shown.side.photoId,
+    label: pieces.length > 1 ? `Your scan — tile ${shown.piece.position + 1}` : "Your scan",
+  };
 }
 
 /** The *It could be* row's geometry (#3189), named once because the *more* link under the reason
