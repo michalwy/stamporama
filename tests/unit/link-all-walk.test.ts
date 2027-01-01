@@ -1,13 +1,29 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  askLinkWalk,
+  EMPTY_LINK_WALK,
+  linkWalkBusy,
+  linkWalkChecked,
+  linkWalkCounts,
+  linkWalkIgnoresPress,
+  linkWalkMoveOn,
+  linkWalkOffersOf,
+  linkWalkProgress,
+  linkWalkProgressLabel,
+  linkWalkRead,
+  linkWalkRow,
+  linkWalkUnread,
   LINK_WALK_GAP_JITTER_MS,
   LINK_WALK_MIN_GAP_MS,
   linkWalkGapMs,
   linkWalkStamps,
   linkWalkSummary,
   linkWalkWaitMs,
+  type LinkWalk,
   type LinkWalkItem,
+  type LinkWalkSearch,
+  type LinkWalkStamp,
 } from "../../src/lib/link-all-walk";
 
 function item(over: Partial<LinkWalkItem> & { stampId: string }): LinkWalkItem {
@@ -97,5 +113,178 @@ describe("linkWalkWaitMs (#2842)", () => {
   });
   it("defaults to the walk's own gap", () => {
     assert.equal(linkWalkWaitMs(0, 0), LINK_WALK_MIN_GAP_MS);
+  });
+});
+
+/* ── What the rows and the strip say (#3780) ─────────────────────────────────────────────────────── */
+
+const stampsOf = (offerId: string, ...ids: string[]): LinkWalkStamp[] =>
+  ids.map((id) => ({ stampId: id, offerId, offerNo: 1, url: `https://colnect.example/${id}`, label: `Mi ${id}` }));
+const offers = (...ids: string[]) => ids.map((id, i) => ({ id, offerNo: i + 1 }));
+const OPENING: LinkWalkSearch = { state: "opening", message: null };
+const OPENED: LinkWalkSearch = { state: "opened", message: "Match it in the Assistant window." };
+const HELD: LinkWalkSearch = { state: "held", message: "next search in 3 s (Colnect pace)…" };
+const FAILED: LinkWalkSearch = { state: "failed", message: "No tab could be opened" };
+const MATCHED = { kind: "matched", checked: false } as const;
+const unlinked = (...ids: string[]) => new Set(ids);
+
+/** Read an offer's stamps the way the page does: added, and the walk started where nothing is open. */
+function read(walk: LinkWalk, offerId: string, ids: string[], first = false): LinkWalk {
+  const next = linkWalkRead(walk, offerId, stampsOf(offerId, ...ids), first);
+  if (first && ids.length > 0) return linkWalkMoveOn(next, next.current ? { kind: "skipped" } : null);
+  return !next.current && next.waiting.length > 0 ? linkWalkMoveOn(next, null) : next;
+}
+const row = (walk: LinkWalk, id: string, search = OPENED, missing: Set<string> | null = null) =>
+  linkWalkRow(walk, id, search, missing);
+
+describe("a row in the walk (#3780)", () => {
+  it("says it waits from the press on, before any stamp is read", () => {
+    const { walk } = askLinkWalk(EMPTY_LINK_WALK, offers("a", "b"));
+    assert.deepEqual([row(walk, "a")?.label, row(walk, "a")?.busy], ["Link all: reading its stamps…", "Linking…"]);
+    assert.deepEqual([row(walk, "b")?.label, row(walk, "b")?.busy], ["Waiting to be linked", "Waiting…"]);
+    assert.equal(row(walk, "c"), null, "a row not asked for says nothing");
+    assert.equal(linkWalkBusy(walk), true);
+  });
+
+  it("names the stamp being linked and what it waits on", () => {
+    let walk = askLinkWalk(EMPTY_LINK_WALK, offers("a", "b")).walk;
+    walk = read(walk, "a", ["1", "2"]);
+    walk = read(walk, "b", ["3"]);
+    assert.equal(row(walk, "a", OPENING)?.label, "Linking Mi 1 (1 of 2): Opening the search…");
+    assert.equal(row(walk, "a", HELD)?.label, "Linking Mi 1 (1 of 2): next search in 3 s (Colnect pace)…");
+    assert.equal(row(walk, "a", OPENED)?.press, "Start over");
+    assert.deepEqual([row(walk, "b")?.label, row(walk, "b")?.press], ["Waiting to be linked", "Link now"]);
+    walk = linkWalkMoveOn(walk, MATCHED);
+    assert.equal(row(walk, "a")?.label, "Linking Mi 2 (2 of 2): Match it in the Assistant window.");
+  });
+
+  it("is linked at once, then as its fresh row says", () => {
+    let walk = read(askLinkWalk(EMPTY_LINK_WALK, offers("a")).walk, "a", ["1"]);
+    walk = linkWalkMoveOn(walk, MATCHED);
+    const stale = row(walk, "a", OPENED, unlinked("1"));
+    assert.deepEqual([stale?.label, stale?.busy], ["Linked — updating the row…", "Updating…"]);
+    walk = linkWalkChecked(walk, "1");
+    assert.deepEqual([row(walk, "a", OPENED, unlinked())?.label, row(walk, "a", OPENED, unlinked())?.tone], ["Linked", "success"]);
+    assert.equal(row(walk, "a", OPENED, unlinked("1"))?.label, "Not linked: the match was made on another stamp.");
+  });
+
+  it("gives the reason where it was not linked", () => {
+    const asked = askLinkWalk(EMPTY_LINK_WALK, offers("a", "b", "c", "d")).walk;
+    let walk = linkWalkUnread(asked, "a");
+    walk = read(walk, "b", []);
+    walk = read(walk, "c", ["1"]);
+    assert.equal(row(walk, "a")?.label, "Not linked: its stamps could not be read.");
+    assert.equal(row(walk, "a")?.press, "Try again");
+    assert.match(row(walk, "b")!.label, /no stamp that can be searched for on Colnect/);
+    assert.equal(row(walk, "c", FAILED)?.label, "Could not open the search for Mi 1: No tab could be opened.");
+    assert.equal(row(walk, "c", FAILED)?.press, "Try again");
+    walk = linkWalkMoveOn(walk, { kind: "failed", message: "No tab could be opened" });
+    assert.equal(row(walk, "c", OPENED, unlinked("1"))?.label, "Not linked: No tab could be opened.");
+    walk = linkWalkMoveOn(read(walk, "d", ["2"]), { kind: "skipped" });
+    assert.equal(row(walk, "d", OPENED, unlinked("2"))?.label, "Skipped, not linked");
+    assert.equal(row(walk, "d", OPENED, unlinked())?.label, "Linked", "matched later in the tab left open");
+  });
+
+  it("adds up an offer of several stamps", () => {
+    let walk = read(askLinkWalk(EMPTY_LINK_WALK, offers("a")).walk, "a", ["1", "2", "3"]);
+    walk = linkWalkMoveOn(walk, MATCHED);
+    walk = linkWalkMoveOn(walk, { kind: "skipped" });
+    walk = linkWalkMoveOn(walk, MATCHED);
+    walk = linkWalkChecked(linkWalkChecked(walk, "1"), "3");
+    assert.equal(row(walk, "a", OPENED, unlinked("2"))?.label, "2 of 3 stamps linked · 1 skipped");
+    assert.equal(row(walk, "a", OPENED, unlinked())?.label, "All 3 stamps linked");
+  });
+
+  it("follows a stamp another offer brought to the walk", () => {
+    let walk = askLinkWalk(EMPTY_LINK_WALK, offers("a", "b")).walk;
+    walk = read(read(walk, "a", ["1"]), "b", ["1"]);
+    assert.equal(walk.waiting.length, 0, "opened once");
+    assert.deepEqual(linkWalkOffersOf(walk, "1"), ["a", "b"]);
+    assert.match(row(walk, "b")!.label, /^Linking Mi 1/);
+    walk = linkWalkMoveOn(walk, MATCHED);
+    assert.equal(row(walk, "b")?.label, "Linked");
+    assert.equal(linkWalkCounts(walk, () => null).linked, 1, "one stamp, counted once");
+  });
+});
+
+describe("a second press (#3780)", () => {
+  it("does nothing while the first is being answered", () => {
+    let walk = askLinkWalk(EMPTY_LINK_WALK, offers("a"), true).walk;
+    assert.equal(linkWalkIgnoresPress(walk, "a", OPENING), true, "its stamps are being read");
+    walk = read(walk, "a", ["1"], true);
+    assert.equal(linkWalkIgnoresPress(walk, "a", OPENING), true);
+    assert.equal(linkWalkIgnoresPress(walk, "a", HELD), true);
+    assert.equal(linkWalkIgnoresPress(walk, "a", OPENED), false, "an open search can be started over (#2844)");
+    assert.equal(linkWalkIgnoresPress(walk, "a", FAILED), false);
+    assert.equal(linkWalkIgnoresPress(walk, "b", OPENING), false, "another row is another press");
+  });
+
+  it("from the bar leaves an offer the walk still works on as it is", () => {
+    let walk = askLinkWalk(EMPTY_LINK_WALK, offers("a", "b")).walk;
+    walk = read(read(walk, "a", ["1"]), "b", ["2"]);
+    const again = askLinkWalk(walk, offers("a", "b", "c"));
+    assert.deepEqual(again.asked.map((o) => o.id), ["c"]);
+    assert.equal(again.walk.waiting.length, 1);
+  });
+});
+
+describe("the order searches are handed over in is as before (#3780)", () => {
+  it("appends from the bar, a row's own press first and the open stamp skipped (#2844)", () => {
+    let walk = askLinkWalk(EMPTY_LINK_WALK, offers("a", "b")).walk;
+    walk = read(read(walk, "a", ["1", "2"]), "b", ["3"]);
+    assert.deepEqual([walk.current?.stampId, ...walk.waiting.map((s) => s.stampId)], ["1", "2", "3"]);
+    walk = read(askLinkWalk(walk, offers("c"), true).walk, "c", ["4", "3"], true);
+    assert.deepEqual([walk.current?.stampId, ...walk.waiting.map((s) => s.stampId)], ["4", "3", "2"]);
+    assert.deepEqual(walk.outcomes["1"], { kind: "skipped" });
+  });
+
+  it("starts an open row over from its first stamp", () => {
+    let walk = read(askLinkWalk(EMPTY_LINK_WALK, offers("a"), true).walk, "a", ["1", "2"], true);
+    walk = read(askLinkWalk(walk, offers("a"), true).walk, "a", ["1", "2"], true);
+    assert.deepEqual([walk.current?.stampId, ...walk.waiting.map((s) => s.stampId)], ["1", "2"]);
+    assert.deepEqual(walk.outcomes, {}, "opened again, so not skipped");
+  });
+});
+
+describe("the strip's progress (#3780)", () => {
+  it("is not finished while an offer is still to be read", () => {
+    let walk = askLinkWalk(EMPTY_LINK_WALK, offers("a", "b", "c")).walk;
+    walk = linkWalkMoveOn(read(walk, "a", ["1"]), MATCHED);
+    assert.equal(walk.current, null);
+    assert.equal(linkWalkBusy(walk), true, "b and c are not read yet");
+    assert.equal(linkWalkProgressLabel(linkWalkProgress(walk)), "1 of 3 offers done");
+    walk = linkWalkUnread(read(walk, "b", []), "c");
+    assert.equal(linkWalkBusy(walk), false);
+    assert.equal(linkWalkProgressLabel(linkWalkProgress(walk)), "3 of 3 offers done");
+    const counts = linkWalkCounts(walk, () => null);
+    assert.equal(
+      linkWalkSummary(counts.waiting, counts.linked, counts.skipped, counts),
+      "1 linked · 1 offer could not be read · 1 offer with nothing to search for"
+    );
+  });
+
+  it("counts the stamps of a single offer, and says nothing of a single stamp", () => {
+    let walk = read(askLinkWalk(EMPTY_LINK_WALK, offers("a")).walk, "a", ["1", "2"]);
+    assert.equal(linkWalkProgressLabel(linkWalkProgress(walk)), "0 of 2 stamps done");
+    walk = linkWalkMoveOn(walk, MATCHED);
+    assert.equal(linkWalkProgressLabel(linkWalkProgress(walk)), "1 of 2 stamps done");
+    const one = read(askLinkWalk(EMPTY_LINK_WALK, offers("a")).walk, "a", ["1"]);
+    assert.equal(linkWalkProgressLabel(linkWalkProgress(one)), null);
+  });
+
+  it("counts a new run from nothing and keeps the last one's results on its rows", () => {
+    let walk = linkWalkMoveOn(read(askLinkWalk(EMPTY_LINK_WALK, offers("a")).walk, "a", ["1"]), { kind: "skipped" });
+    walk = askLinkWalk(walk, offers("b"), true).walk;
+    assert.equal(linkWalkProgress(walk).total, 1);
+    assert.equal(linkWalkCounts(walk, () => null).skipped, 0);
+    assert.equal(row(walk, "a", OPENED, unlinked("1"))?.label, "Skipped, not linked");
+  });
+
+  it("counts a match that landed on another stamp as not linked", () => {
+    let walk = linkWalkMoveOn(read(askLinkWalk(EMPTY_LINK_WALK, offers("a")).walk, "a", ["1"]), MATCHED);
+    assert.equal(linkWalkCounts(walk, () => unlinked("1")).linked, 1, "until its row is read again");
+    walk = linkWalkChecked(walk, "1");
+    const counts = linkWalkCounts(walk, () => unlinked("1"));
+    assert.deepEqual([counts.linked, counts.notLinked], [0, 1]);
   });
 });

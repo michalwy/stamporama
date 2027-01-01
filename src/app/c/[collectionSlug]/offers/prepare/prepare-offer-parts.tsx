@@ -14,6 +14,7 @@ import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { OfferPriceStrip } from "../[offerId]/offer-price-table";
 import { NotMarkedReadyChip, ReadyWhenPhotosDoneChip } from "../offer-badges";
 import type { MarketReadStatus } from "@/lib/colnect-market-queue";
+import type { LinkWalkRow } from "@/lib/link-all-walk";
 import { ColnectPriceCells } from "./prepare-colnect-market";
 import type { ColnectVerdictHandler } from "../colnect-listing-warnings";
 import { MergeOffersButton, SHARED_CHIP } from "../colnect-merge-dialog";
@@ -154,6 +155,14 @@ const CHIP_ACTION: React.CSSProperties = {
   fontWeight: 600,
 };
 
+/** The button's hover, by what it says: the walk gives it other words on a row it holds (#3780). */
+const LINK_ALL_HINT: Record<"Link all" | NonNullable<LinkWalkRow["press"]>, string> = {
+  "Link all": "Link these stamps one after another with the Assistant, as Link all on the offer's page does",
+  "Link now": "Link this offer next: the search open now is skipped",
+  "Start over": "Open this offer's searches again, from its first unlinked stamp",
+  "Try again": "Try to link these stamps again",
+};
+
 /**
  * What still stands between the offer and Ready, as **chips** (#2810): a short label each, the full
  * sentence in its hover, so a row is read at a glance — the reasons are fixed in different places, so
@@ -167,12 +176,16 @@ export function PrepareReadiness({
   offer,
   onCheckCovers,
   onLinkAll,
+  linkWalk,
   collectionId,
 }: {
   offer: PrepareOffer;
   onCheckCovers: () => void;
   /** Link the unlinked stamps one after another, as the offer page's Link all does. */
   onLinkAll?: () => void;
+  /** Where the Listing screen's walk has this offer (#3780): what stands in the button's place while
+   *  a press would do nothing, or the button's other words. */
+  linkWalk?: Pick<LinkWalkRow, "busy" | "press">;
   /** For *Merge…* beside *Same Colnect ID · N offers* (#3073); without it the chip stands alone. */
   collectionId?: string;
 }) {
@@ -207,10 +220,15 @@ export function PrepareReadiness({
           {chip.kind === "shared" && collectionId && (
             <MergeOffersButton collectionId={collectionId} offerId={offer.id} />
           )}
-          {chip.kind === "unlinked" && onLinkAll && (
-            <Tooltip content="Link these stamps one after another with the Assistant, as Link all on the offer's page does">
+          {chip.kind === "unlinked" && onLinkAll && linkWalk?.busy && (
+            <span style={{ ...CHIP, ...TONE.muted }}>
+              <Icon name="assistant" size="xs" /> {linkWalk.busy}
+            </span>
+          )}
+          {chip.kind === "unlinked" && onLinkAll && !linkWalk?.busy && (
+            <Tooltip content={LINK_ALL_HINT[linkWalk?.press ?? "Link all"]}>
               <button type="button" onClick={onLinkAll} style={CHIP_ACTION}>
-                <Icon name="assistant" size="xs" /> Link all
+                <Icon name="assistant" size="xs" /> {linkWalk?.press ?? "Link all"}
               </button>
             </Tooltip>
           )}
