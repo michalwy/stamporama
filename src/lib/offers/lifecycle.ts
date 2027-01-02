@@ -14,7 +14,8 @@ import {
 } from "../offer-rules";
 import { approvalStamp } from "../offer-refresh-rules";
 import { isPhotoReadinessBlocker } from "../offer-photo-readiness";
-import { deleteOfferPhotoBytes, enqueueOfferPhotoGeneration } from "../offer-photo-generation";
+import { enqueueOfferPhotoGeneration, offerPhotoStorageRefs } from "../offer-photo-generation";
+import { deletePhotoStorageRefs } from "../photos";
 import { readOfferCommitments } from "../trade-reservations";
 import { describeCommittedCopies } from "../trade-reservation-rules";
 import type { JobClass } from "../platform/job-classes";
@@ -495,9 +496,6 @@ export async function deleteOffer(
       "This offer has sold sets and cannot be deleted. Withdraw it instead."
     );
   }
-  // Generated listing images (#311) hang off the offer. The cascade drops their rows but never the
-  // files, so their bytes go first, while the rows can still be read.
-  await deleteOfferPhotoBytes(collectionId, offerId);
   // A lot leaves its post first, so the lots after it move up and a post left with none goes (#1544,
   // #2116) — the key alone would leave a gap in the numbering, or a post of no lot.
   const { facebookPostId: postId } = await collectionDb(collectionId).offer.findUniqueOrThrow({
@@ -505,10 +503,15 @@ export async function deleteOffer(
     select: { facebookPostId: true },
   });
   const posts = await groupPosts();
-  await collectionDb(collectionId).$transaction(async (tx) => {
+  const files = await collectionDb(collectionId).$transaction(async (tx) => {
+    // Its images (#311) hang off the offer: the cascade drops their rows, never the files. They go
+    // once this has committed (#3798) — a set sold since the check above refuses the delete.
+    const files = await offerPhotoStorageRefs(tx, offerId);
     await posts.detachLot(tx, offerId);
     await tx.offer.delete({ where: { id: offerId, collectionId } });
+    return files;
   });
+  await deletePhotoStorageRefs(files);
   // A post left with one lot is laid out as text, so that lot's captioned photo goes too (#1861).
   if (postId) await posts.syncLotPhotos(collectionId, postId);
   await posts.pruneLotPhotos(collectionId);

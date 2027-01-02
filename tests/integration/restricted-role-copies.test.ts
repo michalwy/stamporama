@@ -29,4 +29,5 @@ runsAsTheRestrictedRole("copies and locations", [
   "piece-condition.test.ts",
   "ref-card-template-duplicate.test.ts",
   "ref-schemes.test.ts",
+  "refused-delete-photo-files.test.ts",
 ]);

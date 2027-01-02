@@ -1182,12 +1182,6 @@ export async function getPhotoForServing(
   };
 }
 
-/** Delete all stored bytes for an item's photos. Called before deleting the `Item` — Prisma
- * cascade drops the `Photo` rows, but not the files (#112 byte cleanup on delete). */
-export async function deletePhotoBytesForItem(collectionId: string, itemId: string): Promise<void> {
-  await deletePhotoBytesForOwner(collectionId, { itemId });
-}
-
 /** Where a purchase's photos' bytes are (#2011), read **before** the purchase is deleted — the
  * cascade drops the rows, never the files — and deleted with {@link deletePhotoStorageRefs} only
  * **after** the delete went through, since it can be refused (a lot still holding copies). */
@@ -1239,21 +1233,11 @@ export async function stampPhotoStorageRefs(
   });
 }
 
-/** Delete the bytes {@link purchasePhotoStorageRefs}, {@link copyPhotoStorageRefs} or
- * {@link stampPhotoStorageRefs} read,
- * best-effort. */
+/** Delete the bytes {@link purchasePhotoStorageRefs}, {@link copyPhotoStorageRefs},
+ * {@link stampPhotoStorageRefs} or `offerPhotoStorageRefs` read, best-effort. **Only after the delete
+ * of their rows has committed** (#3798): one that is refused must keep its files. */
 export async function deletePhotoStorageRefs(refs: readonly PhotoStorageRef[]): Promise<void> {
   await Promise.all(refs.map((r) => deleteVariants(r.storageBackend, r.storageKey, r.mime)));
-}
-
-async function deletePhotoBytesForOwner(collectionId: string, owner: PhotoOwner): Promise<void> {
-  const rows = await collectionDb(collectionId).photo.findMany({
-    where: owner,
-    select: { storageBackend: true, storageKey: true, mime: true },
-  });
-  await Promise.all(
-    rows.map((r) => deleteVariants(r.storageBackend, r.storageKey, r.mime))
-  );
 }
 
 /** Total bytes of all committed photos in a collection (#144). Photos are polymorphic — each hangs
