@@ -2116,6 +2116,8 @@ export function ScansCard({
           // the refetch, so they come back parked with the note box already in front of the
           // collector who has the doubt in mind this second.
           onChanged={(touchedCopy) => settleOutcome(touchedCopy, false)}
+          // A tile whose perforation says it is another stamp (#3806): unticked, as its box would.
+          onUntick={(id) => setSelected((s) => toggleTile(s, id))}
           onClose={closeDialog}
         />
       )}

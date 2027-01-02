@@ -53,6 +53,7 @@ import {
   reidentifyTileCopy,
   removeTileCandidate,
   returnTilesToQueue,
+  setTilePerforation,
 } from "@/lib/scan-tiles";
 import {
   runCandidateStampIdsFrom,
@@ -637,6 +638,25 @@ export async function noteTileAction(
     return {
       status: "error",
       message: e instanceof Error ? e.message : "Failed to save the note. Please try again.",
+    };
+  }
+}
+
+/** Correct the perforation the app read off a tile's picture (#3806), or take the correction back with
+ * null, which leaves the reading. */
+export async function setTilePerforationAction(
+  collectionId: string,
+  tileId: string,
+  correction: string | null
+): Promise<ScanActionState> {
+  const session = await getSession();
+  try {
+    await setTilePerforation(session.user.id, collectionId, tileId, correction);
+    return { status: "success" };
+  } catch (e) {
+    return {
+      status: "error",
+      message: e instanceof Error ? e.message : "Failed to save the perforation. Please try again.",
     };
   }
 }

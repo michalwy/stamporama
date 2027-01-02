@@ -40,8 +40,9 @@ export type AxisPerforation =
 export type ReadPerforationType = "comb_or_harrow" | "line";
 
 export type TilePerforation =
-  /** No figure to show: the scan has no stated scale, or nobody has read the picture yet. */
-  | { readonly kind: "unmeasured" }
+  /** No figure to show: the scan has no stated scale, or the picture has not been read yet at the one it
+   * has. */
+  | { readonly kind: "unmeasured"; readonly reason: "no_scale" | "not_read" }
   /** The picture was read and says nothing usable. */
   | { readonly kind: "unreadable" }
   /** No teeth on any side. `sure` is all four seen straight. */
@@ -178,7 +179,8 @@ export function tilePerforation(
 ): TilePerforation {
   const value = parsePerforation(correction);
   if (correction && value) return { kind: "corrected", text: correction, value };
-  if (!reading || !scale || !readingStands(reading, scale)) return { kind: "unmeasured" };
+  if (!scale) return { kind: "unmeasured", reason: "no_scale" };
+  if (!reading || !readingStands(reading, scale)) return { kind: "unmeasured", reason: "not_read" };
   if (!reading.sides) return { kind: "unreadable" };
 
   const { top, right, bottom, left } = reading.sides;
@@ -228,18 +230,85 @@ export function isRoughPerforation(perforation: TilePerforation): boolean {
 
 /**
  * The value in the words a catalogue uses, horizontal first: `14 x 14`, `12½ x ?`, `imperf`, or the
- * collector's own text. Null when there is none.
+ * collector's own text. Null when there is none. A screen passes `×` for the sign between the two.
  */
-export function perforationText(perforation: TilePerforation): string | null {
+export function perforationText(perforation: TilePerforation, times: "x" | "×" = "x"): string | null {
   switch (perforation.kind) {
     case "corrected":
       return perforation.text;
     case "imperforate":
       return "imperf";
     case "gauge":
-      return `${axisText(perforation.horizontal)} x ${axisText(perforation.vertical)}`;
+      return `${axisText(perforation.horizontal)} ${times} ${axisText(perforation.vertical)}`;
     default:
       return null;
+  }
+}
+
+/** A tile's perforation as the identify screens say it (#3806). */
+export interface PerforationWords {
+  /** The large line: the value, or that there is none. */
+  readonly value: string;
+  /** How far to rely on it, which decides its colour. */
+  readonly tone: "sure" | "rough" | "none";
+  /** How the sheet was perforated, as far as the corners tell. */
+  readonly type: string | null;
+  /** Where the value comes from, or why there is none. */
+  readonly detail: string;
+}
+
+export function perforationWords(perforation: TilePerforation): PerforationWords {
+  switch (perforation.kind) {
+    case "unmeasured":
+      return {
+        value: "Not measured",
+        tone: "none",
+        type: null,
+        detail: perforation.reason === "no_scale" ? "the scan has no known resolution" : "the scan has not been read yet",
+      };
+    case "unreadable":
+      return { value: "Could not be read", tone: "none", type: null, detail: "no two sides of the piece read clearly" };
+    case "corrected":
+      return {
+        value: perforation.value.kind === "imperf" ? "Imperforate" : perforation.text,
+        tone: "sure",
+        type: null,
+        detail: "corrected by hand",
+      };
+    case "imperforate":
+      return perforation.sure
+        ? { value: "Imperforate", tone: "sure", type: null, detail: "four straight edges" }
+        : { value: "Probably imperforate", tone: "rough", type: null, detail: "three straight edges, one not readable" };
+    case "gauge": {
+      const text = perforationText(perforation, "×") as string;
+      const rough = isRoughPerforation(perforation);
+      const figure = (axis: AxisPerforation) =>
+        axis.kind === "gauge" ? axis.gauge.toFixed(1) : axis.kind === "straight" ? "straight" : "?";
+      return {
+        value: rough ? `about ${text}` : text,
+        tone: rough ? "rough" : "sure",
+        type:
+          perforation.type === null ? null : perforation.type === "line" ? "line" : "comb or harrow",
+        detail: rough
+          ? "not every side could be read"
+          : `read from the scan: ${figure(perforation.horizontal)} × ${figure(perforation.vertical)}`,
+      };
+    }
+  }
+}
+
+/** The same in one line, for a row that names several things of its tile: `Perforation 14 × 14, comb or
+ * harrow`. Null where the scan was not measured, which a row does not stop to say. */
+export function perforationLine(perforation: TilePerforation): string | null {
+  const words = perforationWords(perforation);
+  switch (perforation.kind) {
+    case "unmeasured":
+      return null;
+    case "unreadable":
+      return "Perforation could not be read";
+    default:
+      if (/imperforate$/i.test(words.value)) return words.value;
+      return `Perforation ${words.value}${words.type ? `, ${words.type}` : ""}`;
   }
 }
 

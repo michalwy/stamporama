@@ -1587,6 +1587,43 @@ measuring the same stamp — and a size taken on a piece stood the right way up 
 height rather than the other way about. The turned picture is what the copy gets when the tile is
 identified. A tile that has already become a copy is not turned here: its pictures are the copy's.
 
+#### The perforation, read off the scan
+
+Open a tile and its **perforation is already there**, at the top of the column beside the picture,
+before you choose anything: *14 × 14*, horizontal first, with *comb or harrow* or *line* beside it
+and the raw figures it came from. Stamporama measures every tile by itself when the card is cut, and
+once for tiles that were waiting before; there is nothing to press, and no AI is asked.
+
+**It is quick and rough.** It tells a 10 from a 13. For two variants close to each other — 10½ and
+10¾ — measure by hand, on [the scan](#measuring-on-the-scan) or on the stamp itself. When it is not
+sure, it says so:
+
+| It says | It means |
+| --- | --- |
+| *14 × 14* | All four sides were read, and each two opposite ones agree. |
+| *about 12½ × ?* | Some sides were torn, cut off or not clear. Good for a glance, and never compared with anything. |
+| *Imperforate* | Four straight edges. *Probably imperforate* is three, with one not readable. |
+| *Could not be read* | No clear teeth on any two sides, or a scan on a light background: the teeth are read against a dark one. **Measure by hand** puts the viewer's **Perforation** tool down. |
+| *Not measured* | The card states no [scanning profile](collections.md#scanning-profiles), and a figure without a scale would be invented. Waiting tiles say it too for the short while before they are measured after an update. |
+
+*Comb or harrow* is one answer on purpose: both leave the same corners, and one stamp cannot tell
+them apart. Nothing is said about the type when the corners are between the two.
+
+**Tick several tiles and each has its own row**, and **a warning stands above them when they have
+different perforations**: *#1 reads 14 × 14, #2 and #3 read about 11¼*. They differ from **½ on the
+same side**; a difference of ¼ is ordinary measuring noise and says nothing. A perforated stamp beside
+an imperforate one is a difference too. The tile that stands out is coloured, with **Take out of this
+run** beside it, which unticks it and leaves it on the card. Nothing is taken out for you, and you can
+identify them together all the same.
+
+**Correct it when you know better.** *Correct…* opens a field for what you measured, written as a
+catalogue does — `11½`, `11.5 x 12`, `comb 11½ x 11`, `imperf`. With a run gauged in the viewer the
+same button reads **Keep the measured 13¾…** and opens on that figure. Your value stays on the tile,
+is what the other tiles and the shortlist are compared with from then on, and is never replaced by a
+new reading; turn the tile a quarter and its two figures change places with the picture. *Back to the
+scan's reading* takes it back. It belongs to the tile and not to the stamp: once the tile is a copy,
+what the stamp is perforated is what its catalogue entry says.
+
 #### Measuring on the scan
 
 Many variants differ by a measurement — the perforation, the size of the design, the gap between two
@@ -1662,7 +1699,8 @@ but below **1:1** you are placing the marks to within more than one of those pix
 line says so while that is the case.
 
 **Nothing is written down.** A measurement is a reading you take and use; it is not saved on the
-copy or the stamp. What you concluded from it belongs on the stamp you identify the piece as, or in
+copy or the stamp — though you can keep a gauge as a waiting tile's
+[perforation](#the-perforation-read-off-the-scan). What you concluded from it belongs on the stamp you identify the piece as, or in
 the note of a piece you set aside — or in a [snapshot](#marking-a-detail-and-keeping-a-snapshot),
 where the line and its figure are drawn into a photo. A tile with no cut box behind it — nothing in
 the ordinary scan flow — has no tools at all, because there is then no way to know what its pixels
@@ -1997,13 +2035,14 @@ Each piece beside the form is labelled with both numbers — *#2 · tile 5* is t
 ticked, the fifth tile on the card — so the two cannot be mixed up. Ticking a whole card with its
 batch box ticks it in card order, so a run ticked that way keeps the card's order.
 
-**Ticking tiles is you saying they are the same.** The app takes your word for it: it does not check
-the assertion and it does not offer to find duplicates for you, because telling two shades or two
-perforations apart is the work you are doing here, not something to guess from a thumbnail. What it
-does do is put **all of the pieces on screen beside the form**, small, for the whole of the
-identification — which is how you catch a stamp that does not belong in the run *before* it becomes
-fifteen copies rather than after. Click any one of them to look at it at full resolution in the usual
-viewer, and use the *← All N pieces* button to come back.
+**Ticking tiles is you saying they are the same.** The app takes your word for it: it does not find
+duplicates for you, because telling two shades apart is the work you are doing here, not something to
+guess from a thumbnail. It does **warn you when the ticked tiles have
+[different perforations](#the-perforation-read-off-the-scan)**, in the tiles' own window and again
+above the rows here. And it puts **all of the pieces on screen beside the form**, small, for the whole
+of the identification — which is how you catch a stamp that does not belong in the run *before* it
+becomes fifteen copies rather than after. Click any one of them to look at it at full resolution in
+the usual viewer, and use the *← All N pieces* button to come back.
 
 **Step along the run without going back to the grid.** With one piece open, the *‹* and *›* buttons —
 or the <kbd>←</kbd> and <kbd>→</kbd> keys — move to the piece ticked before or after it, with
@@ -2228,9 +2267,12 @@ leave.
   and the copy you choose makes *In collection* — and nothing else — the row's own disposition. Each
   row has its own; two rows cannot replace the same copy. Give the row another stamp and its choice
   goes with the old one.
-- **Where a stamp states a perforation or a watermark, what you read off the piece marks it**, exactly
-  as it does on a shortlist: gauge a run in the viewer, or say which watermark you see, and the
-  stamps it fits are marked.
+- **Every row says its tile's [perforation](#the-perforation-read-off-the-scan)**, as it was read off
+  the scan or corrected. When it does not fit what the row's stamp states, the row says so — *Perforation
+  14 × 14, comb or harrow — the stamp states 11¼* — which is a tile on the wrong stamp, or a variant.
+- **Where a stamp states a perforation or a watermark, what was read off the piece marks it**, exactly
+  as it does on a shortlist: the tile's perforation does it by itself, a run you gauge in the viewer
+  takes its place, and for the watermark you say which one you see.
 
 The footer says how many copies will be created before anything is; **Identify N tiles** creates one
 copy per tile, each of its own stamp and each keeping **its own pictures**, numbered in the order you
@@ -2609,7 +2651,7 @@ base stamp is one of the answers — so nothing is suggested. That is what candi
 possibilities that are not variants of one another, two different issues, or a base stamp you have
 not settled yet.
 
-**What you measure marks the list.** Once the shortlist is up, gauging a perforation in the viewer beside it — the [ruler and gauge](#measuring-on-the-scan) — marks the stamps whose own perforation the reading fits, so a run of teeth counted on the piece answers *which of these is it* without you holding two numbers in your head. Each stamp on the list shows what it states, and the ones the reading fits are ticked. Two neighbouring gauges can both be ticked on the same reading: the tolerance is a quarter step either way, which is deliberate — the list is meant to narrow the question, not to answer it. For the watermark, where there is nothing to measure, the list carries a **Watermark seen** dropdown offering only the watermarks these stamps actually differ by; pick what you can see in the [watermark view](#looking-for-a-watermark) and the matching rows are ticked the same way.
+**What was measured marks the list.** The [perforation read off the scan](#the-perforation-read-off-the-scan) marks it as soon as it is up: a stamp is ticked when its own perforation is within ¼ of the reading, and shown as not fitting from ¾ — what lies between is left unmarked, the reading being a rough one. With several tiles ticked, only what all of them agree about is marked. Gauging a perforation in the viewer beside it — the [ruler and gauge](#measuring-on-the-scan) — takes over from it while the gauge is there, and marks the stamps whose own perforation that fits, so a run of teeth counted on the piece answers *which of these is it* without you holding two numbers in your head. Each stamp on the list shows what it states, and the ones the reading fits are ticked. Two neighbouring gauges can both be ticked on the same reading: the tolerance is a quarter step either way, which is deliberate — the list is meant to narrow the question, not to answer it. For the watermark, where there is nothing to measure, the list carries a **Watermark seen** dropdown offering only the watermarks these stamps actually differ by; pick what you can see in the [watermark view](#looking-for-a-watermark) and the matching rows are ticked the same way.
 
 Nothing here picks or writes anything. Marks are a suggestion drawn on rows that stay exactly as pressable as before, and identifying the tile is still your press on the stamp you settled on. A stamp that states nothing for an attribute is neither ticked nor ruled out — the app has no opinion where nothing was recorded — and if your stamps carry no perforations or watermarks at all, none of this appears. Fill them in on the stamps themselves ([stamp attributes](collections.md#stamp-attributes)) and it starts working.
 

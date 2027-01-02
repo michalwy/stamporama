@@ -546,6 +546,7 @@
     "action scans.ts#setBackTurnoverAction",
     "action scans.ts#setBatchKindAction",
     "action scans.ts#setBatchLabelAction",
+    "action scans.ts#setTilePerforationAction",
     "action scans.ts#turnTileSideAction",
     "action scans.ts#unpairTileBackAction",
     "action stamp-size-presets.ts#applyStampSizeAction",

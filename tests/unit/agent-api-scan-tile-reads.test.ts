@@ -103,7 +103,7 @@ describe("a tile's perforation, as the agent reads it (#3805)", () => {
       { status: "corrected", value: "comb 11½ x 11" }
     );
     assert.deepEqual(agentPerforation({ kind: "unreadable" }), { status: "unreadable" });
-    assert.equal(agentPerforation({ kind: "unmeasured" }), null);
+    assert.equal(agentPerforation({ kind: "unmeasured", reason: "no_scale" }), null);
   });
 });
 

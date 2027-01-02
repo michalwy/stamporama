@@ -41,6 +41,7 @@ import {
   bumpTileSuggestionAction,
   discardTilesAction,
   noteTileAction,
+  setTilePerforationAction,
   parkTilesAction,
   removeTileCandidateAction,
   requestTileSuggestionsAction,
@@ -65,6 +66,8 @@ import {
 } from "@/lib/tile-candidates";
 import { tilePhotoRoles, describeFreeSlots, type TilePhotoRole } from "@/lib/tile-photo-roles";
 import { perforationMatches, type PerforationMatch } from "@/lib/perforation";
+import type { TilePerforation } from "@/lib/tile-perforation";
+import { tilesPerforationMatches } from "@/lib/tile-perforation-compare";
 import { StampPickerBrowser } from "@/app/c/[collectionSlug]/inventory/stamp-picker-browser";
 import {
   ReferenceCompareDialog,
@@ -72,7 +75,7 @@ import {
   type ReferenceSubject,
 } from "../shared/reference-compare-dialog";
 import { orderedCatalogLabels } from "@/app/c/[collectionSlug]/inventory/stamp-picker-shared";
-import { PhotoThumb } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
+import { PhotoThumb, photoFullUrl, photoThumbUrl } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
 import { EntityNoChip } from "@/app/c/[collectionSlug]/shared/entity-no-chip";
 import { useIssueMembers } from "@/app/c/[collectionSlug]/inventory/use-inventory-query";
 import {
@@ -94,6 +97,7 @@ import { AiPickerHint } from "./ai-picker-hint";
 import { useAssistantReadsColnectPhotos } from "./assistant-photo-handoff";
 import { ColnectPhotoPanel, noteColnectOpened, type PanelScan } from "./colnect-photo-panel";
 import { MeasuredMark, MeasuredNarrowing } from "../shared/measured-marks";
+import { TilePerforationPanel, TilesPerforationPanel } from "../shared/tile-perforation-panel";
 import {
   IDENTIFY_PIECE_MIN_WIDTH,
   IDENTIFY_SIDE_COLUMN_WIDTH,
@@ -241,6 +245,8 @@ export function identifiedPieceOf(t: SelectedTile): IdentifiedPiece {
     ai: isSelectableTile(t.tile) ? runTileAiPicks(t.tile.candidates) : null,
     // What the AI saw (#3426), for the condition step's red line.
     conditionCheck: isSelectableTile(t.tile) ? (t.tile.conditionCheck ?? null) : null,
+    // What was read of its perforation (#3805), for the run's row (#3806).
+    perforation: isSelectableTile(t.tile) ? (t.tile.perforation ?? null) : null,
   };
 }
 
@@ -372,6 +378,9 @@ interface Props {
    * nothing. Parking itself does close, its question having been answered at the button.
    */
   onChanged: (touchedCopy: boolean) => void;
+  /** Untick one of a run's tiles (#3806), for one whose perforation says it is another stamp: it stays
+   * on the card, and the dialog stays on the rest. */
+  onUntick: (tileId: string) => void;
   onClose: () => void;
 }
 
@@ -437,6 +446,7 @@ export function TileIdentifyDialog({
   onReidentify,
   onDone,
   onChanged,
+  onUntick,
   onClose,
 }: Props) {
   const [error, setError] = useState<string | null>(null);
@@ -520,6 +530,8 @@ export function TileIdentifyDialog({
    */
   const [gauge, setGauge] = useState<number | null>(null);
   const onGauge = useCallback((next: number | null) => setGauge(next), []);
+  /** *Measure by hand* (#3806): asks the viewer for its Perforation tool. */
+  const [perforationAsk, setPerforationAsk] = useState(0);
 
   /**
    * Whether *Discard* has been pressed on a **run** and is asking to be confirmed.
@@ -588,6 +600,11 @@ export function TileIdentifyDialog({
       else onDone(touchedCopy);
     });
   };
+
+  /** Correct what was read of a tile's perforation, or go back to the reading (#3806). The dialog stays:
+   * the piece is still to be identified, now with that value. */
+  const correctPerforation = (tileId: string, text: string | null) =>
+    run(() => setTilePerforationAction(collectionId, tileId, text), false, true);
 
   const discard = (
     <DialogSecondaryButton
@@ -819,6 +836,7 @@ export function TileIdentifyDialog({
           pieces={pieces}
           scanning={scanning}
           onGauge={onGauge}
+          perforationAsk={perforationAsk}
           // Standing a sideways piece the right way up (#1006) — here, where the tile is still being
           // worked, and on no step after it. Not on a consumed tile: its pictures went to the copy
           // it became. The dialog stays open, since turning a piece is how looking at it starts.
@@ -846,6 +864,38 @@ export function TileIdentifyDialog({
             flexDirection: "column",
           }}
         >
+          {/* The perforation the app read off the scan (#3806), before anything is chosen: one value
+              for one tile, and one each for a run, where tiles that differ are said to. */}
+          {tile && !settled && tile.perforation && (
+            <TilePerforationPanel
+              key={tile.id}
+              perforation={tile.perforation}
+              gauge={gauge}
+              disabled={pending}
+              // Only where the viewer can measure: a side with no box has no scale.
+              onMeasure={
+                pieces[0].sides.some((s) => s.box) ? () => setPerforationAsk((n) => n + 1) : undefined
+              }
+              onCorrect={(text) => correctPerforation(tile.id, text)}
+            />
+          )}
+          {count > 1 && (
+            <TilesPerforationPanel
+              tiles={tiles.map(({ tile: t }) => ({
+                id: t.id,
+                front: t.frontPhotoId
+                  ? {
+                      src: photoFullUrl(collectionId, t.frontPhotoId),
+                      thumbSrc: photoThumbUrl(collectionId, t.frontPhotoId),
+                    }
+                  : null,
+                perforation: t.perforation ?? null,
+              }))}
+              disabled={pending}
+              onCorrect={correctPerforation}
+              onTakeOut={onUntick}
+            />
+          )}
           {/* **A set, said at once** (#3420): ticked tiles whose AI reads put them on different
               stamps of one issue are a set rather than one stamp, and the line opens the run on its
               checklist placed by the AI (#3411) — the picker's hint (#3413), moved up to here. */}
@@ -903,6 +953,7 @@ export function TileIdentifyDialog({
               areas={areas}
               candidates={merged}
               gauge={gauge}
+              perforations={tiles.map((t) => t.tile.perforation ?? null)}
               tileCount={count}
               parked={parked}
               canIdentify={canIdentify}
@@ -1527,6 +1578,7 @@ function CandidateShortlist({
   areas,
   candidates,
   gauge,
+  perforations,
   tileCount,
   parked,
   canIdentify,
@@ -1547,6 +1599,9 @@ function CandidateShortlist({
   candidates: MergedTileCandidate[];
   /** What the viewer's perforation gauge reads right now (#740), or null for no reading. */
   gauge: number | null;
+  /** What was read of each tile's perforation (#3805), which marks the rows while nothing is gauged by
+   * hand (#3806). */
+  perforations: readonly (TilePerforation | null)[];
   /** How many tiles the shortlist is being read for, so a possibility written on only some of them
    * can say so. One is the ordinary case and says nothing. */
   tileCount: number;
@@ -1608,6 +1663,10 @@ function CandidateShortlist({
    * shortlist of stamps that state neither gets no narrowing row and no marks: there is nothing for
    * a reading to say about it, and a control that can only ever answer *no idea* is furniture. */
   const anyPerforation = candidates.some((c) => c.candidate.perforation);
+  /** A gauge taken by hand wins while it is there: it was taken to settle what the scan did not. */
+  const perforationOf = (printed: string | null): PerforationMatch =>
+    gauge !== null ? perforationMatches(gauge, printed) : tilesPerforationMatches(perforations, printed);
+  const markedByScan = gauge === null && candidates.some((c) => perforationOf(c.candidate.perforation) !== "unknown");
 
   const add = (
     <button
@@ -1677,6 +1736,13 @@ function CandidateShortlist({
       {(anyPerforation || watermarks.length > 0) && (
         <MeasuredNarrowing
           gauge={gauge}
+          marked={
+            !markedByScan
+              ? null
+              : tileCount === 1
+                ? "Marked by the perforation above."
+                : "Marked where the tiles’ perforations agree."
+          }
           anyPerforation={anyPerforation}
           watermarks={watermarks}
           watermarkId={watermarkId}
@@ -1704,7 +1770,7 @@ function CandidateShortlist({
           key={c.stampId}
           collectionId={collectionId}
           candidate={c}
-          perforation={perforationMatches(gauge, c.perforation)}
+          perforation={perforationOf(c.perforation)}
           // A watermark is compared by identity — one dictionary row against another — so there is
           // no tolerance and no parser. A candidate stating none is `unknown` rather than ruled out:
           // an attribute nobody has filled in yet is not evidence against the stamp.

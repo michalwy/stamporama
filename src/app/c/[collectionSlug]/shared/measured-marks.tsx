@@ -25,12 +25,16 @@ import { Tooltip } from "./tooltip";
  */
 export function MeasuredNarrowing({
   gauge,
+  marked,
   anyPerforation,
   watermarks,
   watermarkId,
   onWatermark,
 }: {
   gauge: number | null;
+  /** What the rows are marked by while nothing is gauged (#3806) — the perforation read off the scan —
+   * or null where nothing is. */
+  marked: string | null;
   anyPerforation: boolean;
   watermarks: { id: string; name: string }[];
   watermarkId: string;
@@ -51,7 +55,7 @@ export function MeasuredNarrowing({
         (gauge === null ? (
           // Said only where it can be acted on, and said as an invitation rather than as a warning:
           // most tiles are identified without a gauge ever being taken.
-          <span>Gauge a run on the piece to mark the ones it fits.</span>
+          <span>{marked ?? "Gauge a run on the piece to mark the ones it fits."}</span>
         ) : (
           <span style={{ color: "var(--color-text-secondary)" }}>
             <Icon name="measure" size="xs" /> Measured{" "}

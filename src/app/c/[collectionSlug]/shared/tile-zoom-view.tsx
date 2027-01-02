@@ -4,6 +4,7 @@ import type { TileConditionCheck } from "@/lib/tile-mark-check";
 import type { ScanningSetup } from "@/lib/scanning-profile";
 import type { TileMark } from "@/lib/tile-marks";
 import type { RunTileAiPick } from "@/lib/ai-suggestions/run-placements";
+import type { TilePerforation } from "@/lib/tile-perforation";
 import {
   useCallback,
   useEffect,
@@ -259,6 +260,9 @@ interface Props {
    * missing, the figure is not a perforation at all, and the viewer being unmounted.
    */
   onGauge?: (gauge: number | null) => void;
+  /** Asks for the Perforation tool from beside the viewer (#3806, *Measure by hand*): each new number
+   * puts it down once, as a press on its button would. */
+  perforationAsk?: number;
   /**
    * Stand the side on screen the right way up (#1006) — absent wherever the pictures are not this
    * tile's to turn: every step of the chain after the tile dialog, and a tile that has become a copy.
@@ -334,6 +338,9 @@ export interface IdentifiedPiece {
    * when the condition chosen there contradicts it. Absent where nothing was read or the check is
    * off. */
   conditionCheck?: TileConditionCheck | null;
+  /** The tile's perforation as read off its front or corrected (#3805), which a run's row says and
+   * compares with the stamp it is given (#3806). Absent on a tile already identified. */
+  perforation?: TilePerforation | null;
 }
 
 /**
@@ -390,6 +397,7 @@ export function IdentifiedPieceAside({
   pieces,
   scanning,
   onGauge,
+  perforationAsk,
   onTurn,
   turning,
   runOrder,
@@ -404,6 +412,8 @@ export function IdentifiedPieceAside({
    * perforation is measured on **one** of them, and there is no run-wide answer to report. Opening
    * the loupe on a piece starts one; going back to the grid ends it. */
   onGauge?: (gauge: number | null) => void;
+  /** {@link Props.perforationAsk}, for the one piece of a single tile. */
+  perforationAsk?: number;
   /** Turning a piece's side (#1006), for whichever viewer is open — only the tile dialog passes it,
    * and only for tiles whose pictures are still their own. */
   onTurn?: (tileId: string, side: TileSideView["side"], turn: QuarterTurn) => void;
@@ -457,6 +467,7 @@ export function IdentifiedPieceAside({
         position={shown[0].position}
         scanning={scanning}
         onGauge={onGauge}
+        perforationAsk={perforationAsk}
         onTurn={onTurn ? (side, turn) => onTurn(shown[0].tileId, side, turn) : undefined}
         turning={turning}
         pairing={pairing}
@@ -961,6 +972,7 @@ export function TileZoomView({
   position,
   scanning,
   onGauge,
+  perforationAsk,
   onTurn,
   turning,
   subject = "tile",
@@ -1243,6 +1255,14 @@ export function TileZoomView({
     setMarks(null);
     setHistory(NO_MARKS);
     setEditing(null);
+    setSelected(null);
+  }
+  // Asked for from beside the viewer (#3806), adjusted while rendering for the same reason.
+  const [perforationAsked, setPerforationAsked] = useState(perforationAsk);
+  if (perforationAsked !== perforationAsk) {
+    setPerforationAsked(perforationAsk);
+    setChosenTool("perforation");
+    setMarks(null);
     setSelected(null);
   }
   // …and the note's ref with it, once the new picture is in: a blur arriving from the old picture's
