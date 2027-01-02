@@ -10,8 +10,10 @@ import {
   useState,
   type CSSProperties,
   type ReactNode,
+  type SyntheticEvent,
 } from "react";
 import { createPortal } from "react-dom";
+import { useEscapeLayer } from "@/app/escape-stack";
 
 interface TooltipProps {
   /**
@@ -204,12 +206,15 @@ function TooltipBubble({
   placement,
   align,
   maxWidth,
+  pinned = false,
   children,
 }: {
   rect: DOMRect;
   placement: TooltipPlacement;
   align: "center" | "start" | "end";
   maxWidth: string;
+  /** Held open by a press (#3818), so it takes the pointer: {@link PinnedBubble}. */
+  pinned?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLSpanElement>(null);
@@ -277,7 +282,7 @@ function TooltipBubble({
   return (
     <span
       ref={ref}
-      role="tooltip"
+      role={pinned ? undefined : "tooltip"}
       style={{
         position: "fixed",
         top,
@@ -296,10 +301,70 @@ function TooltipBubble({
         width: "max-content",
         maxWidth,
         textAlign: "left",
-        pointerEvents: "none",
+        pointerEvents: pinned ? "auto" : "none",
       }}
     >
       {children}
     </span>
+  );
+}
+
+/**
+ * A tooltip's bubble **held open by a press** (#3818): it stays while the pointer goes elsewhere, and
+ * closes on Escape or a press outside it. For a bubble worth looking at for longer than the pointer
+ * rests, and for a finger, which cannot rest at all.
+ *
+ * Drawn beside the `Tooltip` it continues, never inside it, and that one is given no content meanwhile.
+ */
+export function PinnedBubble({
+  anchor,
+  label,
+  onClose,
+  children,
+}: {
+  /** The control it was opened from. A press on it is that control's own business. */
+  anchor: HTMLElement;
+  /** What it is, for a screen reader. */
+  label: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [rect] = useState(() => anchor.getBoundingClientRect());
+  const outer = useContext(NestedTooltip);
+  const latest = useRef({ onClose, outer });
+  useEffect(() => {
+    latest.current = { onClose, outer };
+  });
+
+  useEscapeLayer(onClose);
+
+  useEffect(() => {
+    function onPointerDown(e: MouseEvent) {
+      const target = e.target as Node;
+      if (ref.current?.contains(target) || anchor.contains(target)) return;
+      latest.current.onClose();
+    }
+    document.addEventListener("mousedown", onPointerDown, true);
+    return () => document.removeEventListener("mousedown", onPointerDown, true);
+  }, [anchor]);
+
+  // The hint of a row around the control stands down while this is up: a portal's pointer events reach
+  // the row's own handlers, so a pointer on the bubble would otherwise bring that hint up over it.
+  useEffect(() => {
+    const entered = latest.current.outer;
+    entered?.enter();
+    return () => entered?.leave();
+  }, []);
+
+  const keep = (e: SyntheticEvent) => e.stopPropagation();
+  return createPortal(
+    // What is pressed in here is not a press on the row it was opened from.
+    <span ref={ref} role="dialog" aria-label={label} onClick={keep} onMouseDown={keep} onDoubleClick={keep}>
+      <TooltipBubble rect={rect} placement="top" align="center" maxWidth="none" pinned>
+        {children}
+      </TooltipBubble>
+    </span>,
+    document.body
   );
 }

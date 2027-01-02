@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 import { parseColnectVariants, type ColnectPhotoAnswer } from "./colnect-photo-reads";
 
 // The page half of the **Colnect photo handoff** (#3788): how "which picture does Colnect show for this
-// stamp" crosses from *It could be* into the Assistant, and how the answer comes back.
+// stamp" crosses from a *Colnect* button into the Assistant, and how the answer comes back.
 //
 // The market handoff's contract (#2454) — a task as JSON in a hidden node, the answer as `data-*`
 // attributes on that same node — with the node made for the one read and removed after it, since no
@@ -30,10 +30,22 @@ const VARIANTS_ATTRIBUTE = "data-photo-variants";
  *  take the script, and the Assistant gives the read itself twenty — so its own error comes first. */
 const PHOTO_TIMEOUT_MS = 70_000;
 
+const htmlListeners = new Set<() => void>();
+let htmlObserver: MutationObserver | null = null;
+
+/** One observer for the page, however many buttons ask: a list draws one on every row (#3818). */
 function subscribeToHtml(onChange: () => void): () => void {
-  const observer = new MutationObserver(onChange);
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: [CAPABLE_ATTRIBUTE] });
-  return () => observer.disconnect();
+  htmlListeners.add(onChange);
+  if (!htmlObserver) {
+    htmlObserver = new MutationObserver(() => htmlListeners.forEach((listener) => listener()));
+    htmlObserver.observe(document.documentElement, { attributes: true, attributeFilter: [CAPABLE_ATTRIBUTE] });
+  }
+  return () => {
+    htmlListeners.delete(onChange);
+    if (htmlListeners.size > 0) return;
+    htmlObserver?.disconnect();
+    htmlObserver = null;
+  };
 }
 
 /** Whether the Assistant here reads Colnect's pictures. Watched, because the extension states it as its

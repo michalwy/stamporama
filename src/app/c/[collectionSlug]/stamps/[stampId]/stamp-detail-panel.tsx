@@ -20,6 +20,7 @@ import {
   FieldGrid,
 } from "@/app/c/[collectionSlug]/shared/detail-page";
 import { StampIdentity } from "@/app/c/[collectionSlug]/shared/stamp-identity";
+import { stampPicture } from "@/app/c/[collectionSlug]/shared/colnect-photo-panel";
 import { EntityNoChip } from "@/app/c/[collectionSlug]/shared/entity-no-chip";
 import {
   STAMP_ATTRIBUTE_FIELDS,
@@ -132,6 +133,7 @@ export function StampDetailPanel({
             stamp={{ ...stamp, issueFormatId: stamp.issueFormat?.id ?? null }}
             vendorMap={vendorMap}
             primaryVendorId={primaryVendorId}
+            picture={stampPicture(collectionId, stamp.photos)}
           />
           <CopyCountBadge
             collectionId={collectionId}

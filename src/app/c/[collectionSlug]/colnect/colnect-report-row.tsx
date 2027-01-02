@@ -17,6 +17,7 @@ import { colnectSearchUrl } from "@/lib/colnect-link";
 import { Icon } from "@/app/icons";
 import { StampIdentity } from "@/app/c/[collectionSlug]/shared/stamp-identity";
 import { ColnectChip, colnectSearchQueryFor } from "@/app/c/[collectionSlug]/shared/colnect-chip";
+import { stampPicture } from "@/app/c/[collectionSlug]/shared/colnect-photo-panel";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { RowActionsMenu, type RowAction } from "@/app/c/[collectionSlug]/shared/row-actions-menu";
 import { PhotoThumb } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
@@ -284,6 +285,7 @@ export function ColnectReportRowView({
                 // The issue stands in for a name the stamp does not have; where it knows neither,
                 // nothing is printed and the catalog chips carry the row on their own.
                 unnamed={issue}
+                picture={stampPicture(collectionId, row.photos)}
               />
               {onLinkColnect && searchUrl && (
                 <Tooltip content="Open that search and match it in the Assistant, without leaving this report. The item-ID appears here on its own.">

@@ -1,7 +1,8 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import { ColnectParentItemChip } from "@/app/c/[collectionSlug]/shared/colnect-chip";
+import { ColnectChip, ColnectParentItemChip } from "@/app/c/[collectionSlug]/shared/colnect-chip";
+import { copyPicture } from "@/app/c/[collectionSlug]/shared/colnect-photo-panel";
 import { conditioned } from "@/lib/piece-condition";
 import { isMissingCatalogPrice } from "@/lib/valuation";
 import type { OfferPlatformItem } from "@/lib/offers/detail";
@@ -1061,10 +1062,12 @@ export function OfferPlatformItemsCard({
                         <span style={MUTED}>Colnect {item.colnectParent.colnectId}</span>
                       )}
                       {item.colnectParent.catalogUrl ? (
-                        <a href={item.colnectParent.catalogUrl} target="_blank" rel="noopener noreferrer" style={LINK}>
-                          Catalog
-                          <Icon name="externalLink" size="xs" />
-                        </a>
+                        <ColnectChip
+                          colnectId={item.colnectParent.colnectId}
+                          label="Catalog"
+                          look="link"
+                          picture={{ own: copyPicture(collectionId, photosByRow.get(rowKey) ?? []) }}
+                        />
                       ) : (
                         <>
                           {item.colnectParent.searchUrl && (
@@ -1272,10 +1275,12 @@ export function OfferPlatformItemsCard({
                             </span>
                           </Tooltip>
                         )}
-                        <a href={item.catalogUrl} target="_blank" rel="noopener noreferrer" style={LINK}>
-                          Catalog
-                          <Icon name="externalLink" size="xs" />
-                        </a>
+                        <ColnectChip
+                          colnectId={item.colnectItemId}
+                          label="Catalog"
+                          look="link"
+                          picture={{ own: copyPicture(collectionId, photosByRow.get(rowKey) ?? []) }}
+                        />
                       </>
                     ) : (
                       <>

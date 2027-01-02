@@ -1,7 +1,10 @@
 "use client";
 
+import type { ComponentProps } from "react";
 import { PhotoThumb } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
 import { useStampPhotos } from "@/app/c/[collectionSlug]/stamps/use-stamps-query";
+import { stampPicture } from "./colnect-photo-panel";
+import { StampIdentity } from "./stamp-identity";
 
 /**
  * **A stamp's picture on a row of a piece's stamps** (#2390) — the stamps-on-piece list and the
@@ -34,4 +37,14 @@ export function PieceStampThumb({
       tabIndex={-1}
     />
   );
+}
+
+/** {@link StampIdentity} on such a row, its *Colnect* button showing the same picture (#3818). */
+export function PieceStampIdentity({
+  collectionId,
+  stampId,
+  ...identity
+}: { collectionId: string; stampId: string } & Omit<ComponentProps<typeof StampIdentity>, "collectionId" | "picture">) {
+  const { data: photos } = useStampPhotos(collectionId, stampId);
+  return <StampIdentity {...identity} picture={stampPicture(collectionId, photos ?? [])} />;
 }

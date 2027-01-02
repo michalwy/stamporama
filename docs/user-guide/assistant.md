@@ -633,13 +633,25 @@ passed over for another tab or a fresh one, and a read that still gets no answer
 minute a stamp with a message saying which stamp it was on. Reload or close your Colnect tabs and
 press the button again.
 
-## Seeing Colnect's picture of a suggested stamp
+## Seeing Colnect's picture of a stamp
 
-On a [card-scan tile](ai-suggestions.md#on-the-tile), rest the pointer on **Photo**, beside the
-**Colnect** link of a stamp under *It could be*: your scan and Colnect's picture of that stamp appear
-side by side, so you can compare them without opening the page. If it is the one, press right there:
-the tile is identified as that stamp, as with a press anywhere else on the row. Move away and the
-pictures are gone. The **Colnect** link opens the stamp's page on Colnect.
+Wherever a stamp has a **Colnect** button, the button has a picture icon at its left. Rest the pointer
+on the icon: Colnect's picture of that stamp appears, with your own beside it, so you can compare them
+without opening the page. Move away and they are gone. The word **Colnect** still opens the stamp's page.
+
+Your own picture is the one that fits the place:
+
+- your **scan**, where you are identifying one: a [card-scan tile](ai-suggestions.md#on-the-tile) or a
+  series;
+- the photo of **your copy**, on a copy, an offer's item or a line of an auction lot;
+- your **catalogue photo**, on a stamp.
+
+Where there is none, you see Colnect's alone.
+
+**Press the icon** to keep the pictures open, for instance to read about the variants: they stay until
+you press the icon again, press anywhere else or press **Esc**. Where pressing the row picks the stamp,
+as under *It could be*, pressing the icon picks it too, since your pointer is standing there when you
+recognise the stamp. On a touch screen, a tap on the icon always shows the pictures.
 
 Each picture is one visit to Colnect, in your own session, so the Assistant makes it only for the stamp
 you rest on — passing over one asks for nothing — and only once: a picture you have seen comes back
@@ -661,7 +673,8 @@ link. *Update the Assistant to see variants here* means that your Assistant is f
 If Colnect wants to check that you are not a robot, the Assistant stops asking and the panel says so.
 Press the **Colnect** link, answer Colnect there, and the pictures come back.
 
-Without the Assistant, or with a version too old to read the pictures, there is no **Photo** on the row.
+Without the Assistant, or with a version too old to read the pictures, the **Colnect** button has no
+icon. Neither has one for a stamp without a Colnect ID: that one searches Colnect for its number.
 
 ## Clickable Stamporama links
 

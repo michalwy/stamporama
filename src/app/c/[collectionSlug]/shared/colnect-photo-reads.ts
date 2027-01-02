@@ -4,8 +4,9 @@
 // Every read is a visit to a page on Colnect in the collector's own session, and Colnect stops a
 // browser that makes too many (#3247). So:
 //
-//   - a stamp is asked for only while its *Photo* spot is being looked at — never in advance;
-//   - one read at a time; of the spots passed meanwhile only the one still looked at is read next;
+//   - a stamp is asked for only while its picture is being looked at — the pointer on its button's icon,
+//     or the panel pinned (#3818) — never in advance;
+//   - one read at a time; of the icons passed meanwhile only what is still looked at is read next;
 //   - what was read is kept until the page is reloaded, "Colnect has no picture" included;
 //   - a challenge stops the reading. It starts again once the collector has opened Colnect from a
 //     row's link — where the challenge is answered — or after a while. Never by asking on regardless.
@@ -97,7 +98,8 @@ function viewOf(answer: ColnectPhotoAnswer): ColnectPhotoView {
 export interface ColnectPhotoReads {
   subscribe(onChange: () => void): () => void;
   view(colnectId: string): ColnectPhotoView;
-  /** The pointer rests on this stamp's *Photo* spot. Returns what to call when it leaves. */
+  /** A panel for this stamp is on screen. Returns what to call when it goes. Two can be up at once: one
+   *  pinned, one under the pointer. */
   look(colnectId: string): () => void;
   /** The collector opened Colnect from a link: a challenge can have been answered there. */
   openedColnect(): void;
@@ -112,7 +114,8 @@ export function createColnectPhotoReads({
 }): ColnectPhotoReads {
   const views = new Map<string, ColnectPhotoView>();
   const listeners = new Set<() => void>();
-  let looking: string | null = null;
+  /** What is looked at and has no answer to this look yet, the latest look last. */
+  let wanted: { id: string }[] = [];
   let reading: string | null = null;
   let stoppedUntil = -Infinity;
 
@@ -124,13 +127,14 @@ export function createColnectPhotoReads({
   };
 
   function readNext(): void {
-    const id = looking;
-    if (id === null || reading !== null || isSettled(id)) return;
+    if (reading !== null || wanted.length === 0) return;
     if (now() < stoppedUntil) {
-      views.set(id, CHALLENGED);
+      for (const look of wanted) views.set(look.id, CHALLENGED);
+      wanted = [];
       changed();
       return;
     }
+    const { id } = wanted[wanted.length - 1];
     reading = id;
     views.delete(id);
     changed();
@@ -140,9 +144,10 @@ export function createColnectPhotoReads({
         if (answer.state === "challenged") stoppedUntil = now() + CHALLENGE_PAUSE_MS;
         views.set(id, viewOf(answer));
         reading = null;
+        // Answered, a failed read included: that is asked again on the next look, never by itself.
+        wanted = wanted.filter((look) => look.id !== id);
         changed();
-        // A failed read is asked again on the next look, never by itself while this one lasts.
-        if (looking !== id) readNext();
+        readNext();
       });
   }
 
@@ -153,12 +158,14 @@ export function createColnectPhotoReads({
     },
     view: (colnectId) => views.get(colnectId) ?? WAITING,
     look(colnectId) {
-      looking = colnectId;
+      if (isSettled(colnectId)) return () => {};
+      const look = { id: colnectId };
+      wanted.push(look);
       // What an earlier look failed with is not this one's answer.
-      if (reading !== colnectId && !isSettled(colnectId) && views.delete(colnectId)) changed();
+      if (reading !== colnectId && views.delete(colnectId)) changed();
       readNext();
       return () => {
-        if (looking === colnectId) looking = null;
+        wanted = wanted.filter((other) => other !== look);
       };
     },
     openedColnect() {
