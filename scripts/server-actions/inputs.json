@@ -552,7 +552,7 @@
   "src/app/actions/purchases.ts#confirmCopyApiReviewsAction": ["collectionId: string","scope: { itemIds: Array<string> } | { lotId: string }"],
   "src/app/actions/purchases.ts#createLotAction": ["collectionId: string","purchaseId: string","formData: Form{price, title}"],
   "src/app/actions/purchases.ts#createLotWithStampsAction": ["collectionId: string","purchaseId: string","formData: Form{certificateStatusId, checklistId, conditionId, forSale, forTrade, formatId, inCollection, locationId, locationRef, photoChangeSet, price, stampId, title}"],
-  "src/app/actions/purchases.ts#createPurchaseAction": ["collectionId: string","formData: Form{contactId, contactName, currency, kind, platformId, platformName, purchasedAt, shippingCost, status, title}"],
+  "src/app/actions/purchases.ts#createPurchaseAction": ["collectionId: string","formData: Form{contactId, contactName, currency, kind, lotCheckId, lotPrice, lotTitle, platformId, platformName, purchasedAt, shippingCost, status, title}"],
   "src/app/actions/purchases.ts#createPurchaseExpenseAction": ["collectionId: string","purchaseId: string","formData: Form{label, price}"],
   "src/app/actions/purchases.ts#deleteLotAction": ["collectionId: string","lotId: string"],
   "src/app/actions/purchases.ts#deletePurchaseAction": ["collectionId: string","purchaseId: string"],

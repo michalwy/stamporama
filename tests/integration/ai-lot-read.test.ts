@@ -276,6 +276,9 @@ describe("Reading an auction lot with the AI (#3266)", () => {
     ]);
     assert.equal(parseSavedLotLines([{ stampId: "a", conditionIds: [], quantity: 0 }]), null);
     assert.equal(parseSavedLotLines("lines"), null);
+    const line = { stampId: "a", conditionIds: [], quantity: 1 };
+    assert.equal(parseSavedLotLines(Array(480).fill(line))?.length, 480, "a lot checked from eight full photos");
+    assert.equal(parseSavedLotLines(Array(481).fill(line)), null);
   });
 
   it("offers nothing without a key, and a read says why", async () => {

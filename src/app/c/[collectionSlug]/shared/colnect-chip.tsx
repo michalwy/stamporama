@@ -8,7 +8,7 @@ import { Icon } from "@/app/icons";
 import { PREVIEW_DELAY_MS } from "@/app/photo-viewer";
 import { useAssistantReadsColnectPhotos } from "./assistant-photo-handoff";
 import { CHIP_SIZE } from "./chip-styles";
-import { ColnectPhotoPanel, noteColnectOpened, type OwnPicture } from "./colnect-photo-panel";
+import { ColnectPhotoPanel, noteColnectOpened, type DrawnPicture, type OwnPicture } from "./colnect-photo-panel";
 import { PinnedBubble, Tooltip } from "./tooltip";
 
 // The Colnect tag shown next to a stamp's catalog numbers when the stamp has a Colnect
@@ -83,7 +83,7 @@ export function colnectSearchQueryFor(
 /** What the picture half of a *Colnect* button shows and does (#3818). */
 export interface ColnectPicture {
   /** The collector's own picture, drawn beside Colnect's. Null or absent: Colnect's alone. */
-  own?: OwnPicture | null;
+  own?: OwnPicture | DrawnPicture | null;
   /** What the catalogue here calls the stamp with this Colnect item-ID, where it is at hand (#3812). */
   nameOf?: (colnectId: string) => string | null;
   /** `row`: the button stands on a row whose press picks the stamp, and a press on the icon is that

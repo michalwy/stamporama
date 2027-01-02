@@ -44,6 +44,12 @@ export function LotNumber({ n, group, faint = false }: { n: number; group: LotGr
 
 const percent = (fraction: number) => `${fraction * 100}%`;
 
+/** The frame of one stamp on its photo. */
+export const lotPlaceId = (entryId: string) => `lot-place-${entryId}`;
+
+/** A light line round a frame: a photo is as light or dark as it is, whatever the theme. */
+const EDGE = "0 0 0 1px rgba(255, 255, 255, 0.85)";
+
 /**
  * One photo with a frame round each of its stamps. A press on a stamp goes to its row. What is not needed is
  * drawn faintly, so that what matters stands out on a page of sixty.
@@ -80,13 +86,14 @@ export function LotPhoto({
         const number = numberOf.get(e.id) ?? 0;
         const frame: CSSProperties =
           e.id === picked
-            ? { border: `3px solid ${tone.border}`, boxShadow: "0 0 0 3px var(--color-ring-strong)" }
+            ? { border: `3px solid ${tone.strong}`, boxShadow: `${EDGE}, 0 0 0 5px var(--color-ring-strong)` }
             : faint
               ? { border: "1.5px solid rgba(255, 255, 255, 0.45)" }
-              : { border: `3px ${e.group === "check" ? "dashed" : "solid"} ${tone.border}` };
+              : { border: `3px ${e.group === "check" ? "dashed" : "solid"} ${tone.strong}`, boxShadow: EDGE };
         return (
           <button
             key={e.id}
+            id={lotPlaceId(e.id)}
             type="button"
             aria-label={`Stamp ${number}`}
             onClick={() => onPick(e.id)}

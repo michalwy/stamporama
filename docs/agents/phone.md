@@ -401,6 +401,7 @@ desktop-only.
 - **Its pieces are the desk's too** (`shared/lot-check-parts.tsx`, `lot-check-photo.tsx`, `use-lot-check.ts`): `thumb` draws them for a finger. The order, the numbers, the folds and the words are `ai-suggestions/lot-check-view.ts`, pure; a verdict is never worked out in a component, except what the typed price comes to, which is the same `judgePrice`.
 - **Following a read**: `GET …/lot-checks/<id>?known=` every 2 s (`LOT_CHECK_POLL_MS`) while a photo is `reading`. `known` is `lotCheckProgress` of what the screen has, so nothing is judged again until a photo has moved on.
 - **I am buying it** opens *Start a purchase* with `?lot=`, filled in by `boughtLot`. `startPurchaseOnPhone` calls `giveLotCheckToPurchase` (`purchase-lot-check.ts`) in its transaction: the photos **move** to the purchase, the check keeps showing them, and a lot is bought once.
+- **Full app** opens the same check at the desk (#3817).
 
 ## Start a purchase (#2006)
 

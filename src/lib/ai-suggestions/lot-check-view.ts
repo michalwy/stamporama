@@ -173,3 +173,32 @@ export function boughtLot(view: LotCheckView, limit: number): BoughtLot {
     photoIds: view.photos.flatMap((p) => p.photoId ?? []),
   };
 }
+
+/** One line of an auction lot: a stamp of the checked lot, with the others that are the same in the same condition. */
+export interface CheckedLotLine {
+  stampId: string;
+  /** Empty when the photo did not say. */
+  conditionIds: string[];
+  quantity: number;
+  title: string;
+  numbers: string[];
+}
+
+/** What a checked lot holds, as an auction lot's lines. `unknown` counts the stamps no line can be made of. */
+export function checkedLotLines(view: LotCheckView): { lines: CheckedLotLine[]; unknown: number } {
+  const { groups } = lotRows(view);
+  const lines = new Map<string, CheckedLotLine>();
+  let unknown = 0;
+  for (const { entry } of LOT_GROUPS.flatMap((g) => groups[g])) {
+    const { stamp, conditionIds } = entry;
+    if (!stamp) {
+      unknown += 1;
+      continue;
+    }
+    const key = [stamp.stampId, ...conditionIds].join(" ");
+    const line = lines.get(key);
+    if (line) line.quantity += 1;
+    else lines.set(key, { stampId: stamp.stampId, conditionIds, quantity: 1, title: lotStampTitle(entry), numbers: stamp.numbers });
+  }
+  return { lines: [...lines.values()], unknown };
+}

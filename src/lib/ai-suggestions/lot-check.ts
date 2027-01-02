@@ -5,6 +5,7 @@ import { assertCollectionOwner } from "../collection-owner";
 import { COMMON_CURRENCIES } from "../currencies";
 import type { DbTransaction } from "../db";
 import { collectionDb, instanceTaskDb } from "../db-handles";
+import { PHONE_PURCHASE_STAMP_LIMIT } from "../phone-purchase-rules";
 import { addLotCheckPhotos, deletePhotoStorageRefs, readStoredPhoto, type PhotoStorageRef } from "../photos";
 import { withDecodeRoomFor } from "../photos/decode-room";
 import { getCollectionBaseCurrency } from "../pricing";
@@ -14,6 +15,7 @@ import { kickQueue, type JobOutcome } from "../platform/jobs";
 import { NotFoundError } from "../platform/not-found";
 import { logError } from "../platform/server-log";
 import { sharedQueue, type Asked, type SharedQueueSpec, type Taking } from "../platform/shared-queue";
+import type { CheckedLotBought } from "../purchases";
 import { openAiAccess } from "./access";
 import { assessLot, type LotEntry, type LotEntryAnswer, type LotPriceAnswer, type LotStampLabel } from "./lot-check-assess";
 import { findInCatalogue, offeredStamps, type FoundStamp } from "./lot-check-catalogue";
@@ -44,6 +46,7 @@ import {
   type ReadStamp,
 } from "./lot-check-rules";
 import { POSTMARKS, type LotGroup, type LotReason } from "./lot-check-verdict";
+import { boughtLot } from "./lot-check-view";
 import { DEFAULT_LOT_PHOTO_MODEL, currentLotPhotoModelId } from "./models";
 import { AI_LOT_PHOTO_WORKER } from "./queue";
 import { areaPaths } from "./read-tile";
@@ -612,6 +615,20 @@ export async function getLotCheck(ownerId: string, collectionId: string, checkId
       leftOut: r.leftOut,
     })),
   };
+}
+
+/** A checked lot as a purchase starts with it (#3817): its stamps noted and the price asked; `purchaseId` once it is
+ *  one already. Null when it is not this collection's. */
+export async function lotCheckToBuy(
+  ownerId: string,
+  collectionId: string,
+  checkId: string
+): Promise<{ currency: string; purchaseId: string | null; bought: CheckedLotBought } | null> {
+  const check = await getLotCheck(ownerId, collectionId, checkId);
+  if (!check) return null;
+  const { currency, stamps } = boughtLot(check, PHONE_PURCHASE_STAMP_LIMIT);
+  const bought = { checkId, price: check.price.asked, title: null, stampIds: stamps.map((s) => s.stampId) };
+  return { currency, purchaseId: check.purchaseId, bought };
 }
 
 /** How far each photo of a check is, in one word a screen compares with what it has; null when the check is gone. */

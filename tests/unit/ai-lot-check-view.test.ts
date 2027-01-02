@@ -5,6 +5,7 @@ import type { LotGroup } from "@/lib/ai-suggestions/lot-check-verdict";
 import { lotCheckProgress } from "@/lib/ai-suggestions/lot-check-rules";
 import {
   boughtLot,
+  checkedLotLines,
   lotCheckLine,
   lotRangeText,
   lotRows,
@@ -38,6 +39,7 @@ function entry(id: string, checkPhotoId: string, position: number, group: LotGro
     reasonText: null,
     goal: null,
     conditions: [],
+    conditionIds: [],
     value: null,
     sameAs: null,
     place: { x: 0, y: 0, width: 0.1, height: 0.1 },
@@ -170,6 +172,21 @@ it("opens the purchase with what is needed first, each stamp once", () => {
   assert.equal(bought.more, 1);
   assert.deepEqual([bought.amount, bought.currency, bought.photoIds], ["120.00", "PLN", ["file-p1", "file-p2"]]);
   assert.equal(boughtLot({ ...view, price: { ...view.price, asked: null } }, 9).amount, "");
+});
+
+it("makes an auction lot's lines of it, a stamp twice in one condition counted on one", () => {
+  const view = lot([
+    entry("a", "p1", 1, "no", { conditionIds: ["u"] }),
+    entry("b", "p1", 2, "wanted", { conditionIds: ["mnh", "mh"] }),
+    entry("c", "p1", 3, "no", { stamp: label("b"), conditionIds: ["mnh", "mh"] }),
+    entry("d", "p1", 4, "no", { stamp: label("b"), conditionIds: ["u"] }),
+    entry("e", "p2", 1, "wanted", { stamp: label("b"), conditionIds: ["mnh", "mh"], sameAs: "b" }),
+    entry("f", "p2", 2, "check", { stamp: null }),
+    entry("g", "p2", 3, "wanted", { leftOut: true }),
+  ]);
+  const { lines, unknown } = checkedLotLines(view);
+  assert.deepEqual(lines.map((l) => [l.stampId, l.conditionIds.join("/"), l.quantity]), [["b", "mnh/mh", 2], ["a", "u", 1], ["b", "u", 1]]);
+  assert.equal(unknown, 1);
 });
 
 it("lists an earlier check in one line", () => {

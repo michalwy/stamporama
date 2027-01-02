@@ -755,7 +755,7 @@ bidding record with it.
 
 A lot's contents are a list of lines, and each line is a **stamp, a condition, a certificate, a
 physical format and a quantity** — the same five things a catalogue price is recorded against.
-There are three ways in:
+There are four ways in:
 
 - On the **sale's own screen** each lot is a **card you expand** — the same arrangement a
   [purchase order](purchases.md) and an [offer](offers.md) use for their contents — with the lines
@@ -768,6 +768,9 @@ There are three ways in:
   Capturing a listing and saying what is in it is one act — you are reading the description as you
   type — and it is optional: a lot can always be described later. If a line is refused, nothing is
   saved, so you never end up with a lot that looks entered but is empty.
+- **From photos** — [check the lot](ai-suggestions.md#checking-a-lot-at-the-desk) under **Intake → Worth
+  buying?**, then press **It is at an auction**: the recognised stamps become the lines of a new lot, or
+  of one you watch already.
 
 With [AI suggestions](ai-suggestions.md#reading-an-auction-lot) on, the contents dialog also has
 **✦ Read lot** beside **+ Add line**: paste the listing's description, pick or paste up to six of its

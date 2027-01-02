@@ -275,6 +275,12 @@ Click **Add purchase**. (For stamps you already own, click **Add opening balance
 Save records the purchase. Its lines — the stamps you bought (lots) and any non-inventory
 expenses — are added afterwards during intake.
 
+A lot you have [checked from photos](ai-suggestions.md#checking-a-lot-at-the-desk) opens this dialog too,
+with **I am buying it**, and asks for two things more: what you **paid for the lot** and **what it is**.
+Such a purchase starts with one open lot at that price. Its photos go to the purchase's **Photos**, and
+the recognised stamps are listed on its screen under **Stamps noted**. They are a note, not copies: you
+take the stamps in as on any purchase.
+
 ## Purchases started on the phone
 
 A purchase you start on the phone ([Starting a purchase](phone.md#starting-a-purchase)) arrives here as

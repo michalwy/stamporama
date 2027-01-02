@@ -615,12 +615,39 @@ export async function getPurchase(
   };
 }
 
-/** Create a purchase header. FX rate is frozen at save. Line items (lots and expenses)
- * are added later during intake (#121), so a fresh purchase has none. */
+/** What a purchase may hold from its first moment: one open lot at what was paid, and the stamps noted on it. */
+interface PurchaseStart {
+  /** Null while nobody said what was paid: then no lot is opened. */
+  price: number | null;
+  title: string | null;
+  /** In the order they are to be listed, each once. */
+  stampIds: readonly string[];
+}
+
+/** A lot decided on with its photos (#3817), which the purchase starts out with. */
+export interface CheckedLotBought extends PurchaseStart {
+  checkId: string;
+}
+
+const startRows = ({ price, title, stampIds }: PurchaseStart) => ({
+  ...(price === null ? {} : { lots: { create: { title, price: money(price), status: "open" } } }),
+  notedStamps: { create: stampIds.map((stampId, position) => ({ stampId, position })) },
+});
+
+async function assertStampsOfCollection(collectionId: string, stampIds: readonly string[]): Promise<void> {
+  if (stampIds.length === 0) return;
+  const found = await collectionDb(collectionId).stamp.count({ where: { id: { in: [...stampIds] }, collectionId } });
+  if (found !== stampIds.length) throw new Error("A stamp picked is not in this collection.");
+}
+
+/** Create a purchase header. FX rate is frozen at save. Line items (lots and expenses) are added later
+ * during intake (#121), so a fresh purchase has none, unless it is a **checked lot bought** (#3817): that
+ * one starts with its lot, the stamps recognised noted on it, and the check's photos. */
 export async function createPurchase(
   ownerId: string,
   collectionId: string,
-  data: PurchaseCreateInput
+  data: PurchaseCreateInput,
+  bought?: CheckedLotBought
 ): Promise<PurchaseData> {
   await assertCollectionOwner(ownerId, collectionId);
   const col = await collectionDb(collectionId).collection.findUnique({
@@ -630,13 +657,18 @@ export async function createPurchase(
   const baseCurrency = col!.baseCurrency;
 
   const kind: PurchaseKind = data.kind ?? "purchase";
+  if (bought) {
+    if (kind !== "purchase") throw new Error("A checked lot becomes a purchase, not an opening balance.");
+    await assertStampsOfCollection(collectionId, bought.stampIds);
+    await assertLotCheckOpen(collectionId, bought.checkId);
+  }
   const header = await resolveHeader(collectionId, baseCurrency, kind, data);
 
   // In a transaction for the number's sake (#432): the counter bump and the row it belongs to have
   // to stand or fall together, or a failed create would burn a number. An opening balance takes the
   // same `p` sequence — it is the same document on the same list, reached by the same quick jump.
-  const created = await collectionDb(collectionId).$transaction(async (tx) =>
-    tx.purchase.create({
+  const created = await collectionDb(collectionId).$transaction(async (tx) => {
+    const purchase = await tx.purchase.create({
       data: {
         collectionId,
         purchaseNo: await allocateEntityNumber(tx, collectionId, "purchase"),
@@ -645,11 +677,14 @@ export async function createPurchase(
         // its status out, so the one write that sets it is this one.
         ...(kind === "opening_balance" ? { status: "arrived" satisfies PurchaseStatus } : {}),
         ...header,
-        // No line items here — lots and expenses are created during intake (#121).
+        // Without a checked lot no line items here — lots and expenses are created during intake (#121).
+        ...(bought ? startRows(bought) : {}),
       },
       select: { id: true },
-    })
-  );
+    });
+    if (bought) await giveLotCheckToPurchase(tx, collectionId, bought.checkId, purchase.id);
+    return purchase;
+  });
 
   return (await getPurchase(ownerId, collectionId, created.id))!;
 }
@@ -680,12 +715,7 @@ export async function startPurchaseOnPhone(
     select: { baseCurrency: true },
   });
 
-  if (input.stampIds.length > 0) {
-    const found = await collectionDb(collectionId).stamp.count({
-      where: { id: { in: input.stampIds }, collectionId },
-    });
-    if (found !== input.stampIds.length) throw new Error("A stamp picked is not in this collection.");
-  }
+  await assertStampsOfCollection(collectionId, input.stampIds);
   // The photos taken (#2011) are checked before anything is written, so a lost upload refuses the
   // purchase rather than leaving one behind that the collector would start again.
   if (input.photoUploadIds.length > 0) {
@@ -714,12 +744,7 @@ export async function startPurchaseOnPhone(
         kind: "purchase",
         ...header,
         toCompleteSince: new Date(),
-        lots: {
-          create: { title: input.description, price: money(input.amount), status: "open" },
-        },
-        notedStamps: {
-          create: input.stampIds.map((stampId, position) => ({ stampId, position })),
-        },
+        ...startRows({ price: input.amount, title: input.description, stampIds: input.stampIds }),
       },
       select: { id: true },
     });

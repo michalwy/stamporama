@@ -17,12 +17,19 @@ export const noteColnectOpened = () => reads.openedColnect();
 /** Each picture's box. Fixed, so the panel keeps its place when the picture arrives; the two and their
  *  lines under them stay under half of an ordinary window's height, which is what lets the panel open above or
  *  below the spot rather than over it. */
-const PICTURE_SIZE = "22rem";
+export const OWN_PICTURE_REM = 22;
+const PICTURE_SIZE = `${OWN_PICTURE_REM}rem`;
 
 /** The collector's own picture, as the panel shows it beside Colnect's. */
 export interface OwnPicture {
   src: string;
   thumbSrc: string;
+  label: string;
+}
+
+/** A part of a picture, drawn by whoever has it (#3817) at {@link OWN_PICTURE_REM} a side. */
+export interface DrawnPicture {
+  drawn: ReactNode;
   label: string;
 }
 
@@ -70,7 +77,7 @@ export function ColnectPhotoPanel({
   /** What the catalogue here calls the stamp with this Colnect item-ID, where it is at hand. */
   nameOf?: (colnectId: string) => string | null;
   /** Null where there is none: Colnect's is then shown alone. */
-  own?: OwnPicture | null;
+  own?: OwnPicture | DrawnPicture | null;
 }) {
   const view = useSyncExternalStore(
     reads.subscribe,
@@ -81,7 +88,12 @@ export function ColnectPhotoPanel({
 
   return (
     <span style={{ display: "flex", gap: "0.625rem" }}>
-      {own && <Picture src={own.src} behind={own.thumbSrc} caption={own.label} />}
+      {own &&
+        ("drawn" in own ? (
+          <Picture drawn={own.drawn} caption={own.label} />
+        ) : (
+          <Picture src={own.src} behind={own.thumbSrc} caption={own.label} />
+        ))}
       <span style={{ display: "flex", flexDirection: "column", gap: "0.375rem" }}>
         {view.state === "photo" ? (
           <ColnectPicture key={view.imageUrl} imageUrl={view.imageUrl} />
@@ -196,12 +208,15 @@ function ColnectPicture({ imageUrl }: { imageUrl: string }) {
 
 function Picture({
   src,
+  drawn,
   behind,
   caption,
   onError,
   children,
 }: {
   src?: string;
+  /** In place of `src`: what fills the box. */
+  drawn?: ReactNode;
   /** The thumbnail, drawn until the picture itself is there. */
   behind?: string;
   caption: string;
@@ -227,7 +242,9 @@ function Picture({
           backgroundSize: "contain",
         }}
       >
-        {src ? (
+        {drawn ? (
+          drawn
+        ) : src ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
             src={src}

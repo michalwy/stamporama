@@ -9,6 +9,7 @@ import {
 } from "@/app/dialog-shell";
 import { COMMON_CURRENCIES } from "@/lib/currencies";
 import { NumericInput } from "@/app/c/[collectionSlug]/shared/numeric-input";
+import type { BoughtLot } from "@/lib/ai-suggestions/lot-check-view";
 import type { PurchaseListItem } from "@/lib/purchases";
 import { PURCHASE_STATUSES, PURCHASE_STATUS_META } from "@/lib/purchase-status";
 import { OPENING_BALANCE_TITLE_MAX, type PurchaseKind } from "@/lib/purchase-kind";
@@ -63,6 +64,8 @@ export interface PurchaseFormDialogProps {
    * date, currency, status, shipping — are already in the loaded list row, so editing
    * needs no extra fetch. */
   purchase?: PurchaseHeaderFields;
+  /** A checked lot being bought (#3817): the purchase starts with it as its one lot. */
+  lot?: BoughtLot;
   isPending: boolean;
   error?: string;
   onClose: () => void;
@@ -80,6 +83,7 @@ export function PurchaseFormDialog({
   baseCurrency,
   today,
   purchase,
+  lot,
   isPending,
   error,
   onClose,
@@ -122,6 +126,7 @@ export function PurchaseFormDialog({
       >
         <DialogBody>
           <input type="hidden" name="kind" value="purchase" />
+          {lot && <BoughtLotFields lot={lot} isPending={isPending} />}
           {/* Supplier + platform */}
           <div style={{ display: "flex", gap: "0.75rem", ...FIELD_GAP }}>
             <div style={{ flex: 1 }}>
@@ -174,7 +179,7 @@ export function PurchaseFormDialog({
               <select
                 id="purchase-currency"
                 name="currency"
-                defaultValue={purchase?.currency ?? baseCurrency}
+                defaultValue={purchase?.currency ?? lot?.currency ?? baseCurrency}
                 disabled={isPending}
                 style={{ ...INPUT_STYLE, cursor: "pointer" }}
               >
@@ -225,6 +230,48 @@ export function PurchaseFormDialog({
         />
       </form>
     </DialogShell>
+  );
+}
+
+/** What a checked lot brings to its purchase: what was paid for it, and what it was. */
+function BoughtLotFields({ lot, isPending }: { lot: BoughtLot; isPending: boolean }) {
+  const photos = lot.photoIds.length;
+  const noted = lot.stamps.length;
+  return (
+    <>
+      <input type="hidden" name="lotCheckId" value={lot.checkId} />
+      <div style={{ display: "flex", gap: "0.75rem", marginBottom: "0.5rem" }}>
+        <div style={{ flex: 1 }}>
+          <LabelWithError htmlFor="purchase-lot-price">Paid for the lot</LabelWithError>
+          <NumericInput
+            kind="amount"
+            id="purchase-lot-price"
+            name="lotPrice"
+            placeholder="0.00"
+            defaultValue={lot.amount}
+            disabled={isPending}
+            required
+            data-autofocus-select
+            style={INPUT_STYLE}
+          />
+        </div>
+        <div style={{ flex: 2 }}>
+          <LabelWithError htmlFor="purchase-lot-title">What it is</LabelWithError>
+          <TextInput
+            id="purchase-lot-title"
+            name="lotTitle"
+            placeholder="e.g. Stockcard, Danzig"
+            disabled={isPending}
+            style={INPUT_STYLE}
+          />
+        </div>
+      </div>
+      <p style={{ margin: "0 0 1rem", fontSize: "0.75rem", lineHeight: 1.4, color: "var(--color-text-muted)" }}>
+        {photos === 1 ? "Its photo goes" : `Its ${photos} photos go`} to the purchase
+        {noted > 0 && `, and the ${noted === 1 ? "stamp" : `${noted} stamps`} recognised ${noted === 1 ? "is" : "are"} noted on it`}
+        {lot.more > 0 && ` (${lot.more} more would be too many)`}.
+      </p>
+    </>
   );
 }
 

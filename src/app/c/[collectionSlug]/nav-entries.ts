@@ -23,6 +23,8 @@ export interface NavScreen {
   exact?: boolean;
   /** Branches under its path that are entries of their own and so do not light it (#502). */
   except?: string[];
+  /** Left out while the collection has no AI suggestions: without them the screen does nothing. */
+  needsAi?: boolean;
 }
 
 export type NavNode =
@@ -210,6 +212,9 @@ export const NAV_SECTIONS: Record<SectionKey, NavNode[]> = {
         { path: "/auctions/sales", label: "Sales", pinnedLabel: "Auction sales" },
       ],
     },
+    // A lot on offer read from its photos and held against the goals and the price (#3817). After the
+    // lists, because it is opened when somebody offers something, not every day.
+    { type: "item", screen: { path: "/worth-buying", label: "Worth buying?", icon: "lotCheck", needsAi: true } },
   ],
   // The screens that serve **both** directions, under a heading of their own (#762). A trade is the
   // one part of the hobby where the two directions are the same act (#646); one address book holds

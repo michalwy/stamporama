@@ -9,8 +9,10 @@ import {
   listPurchasesPaginated,
   setPurchaseNote,
   updatePurchase,
+  type PurchaseCreateInput,
   type PurchaseStatus,
 } from "../../purchases";
+import { lotCheckToBuy } from "../../ai-suggestions/lot-check";
 import { createLot, deleteEmptyLot, getPurchaseDetail, updateLot } from "../../lots";
 import {
   createPurchaseExpense,
@@ -505,7 +507,23 @@ const CREATE_PURCHASE_PARAMETERS: readonly ParameterSpec[] = [
   },
   CURRENCY_PARAMETER,
   SHIPPING_PARAMETER,
+  {
+    name: "lot_check",
+    in: "body",
+    type: "string",
+    required: false,
+    description:
+      "The id of the checked lot this purchase is, from `list_lot_checks`. The purchase then starts with that lot at the price asked, in the check's currency, with the stamps recognised noted on it, and the lot's photos become the purchase's. A lot is bought once. Without a price on the check, add the lot with `add_purchase_lot`.",
+  },
 ];
+
+/** The checked lot this purchase is (#3817), or a refusal that says what to do instead. */
+async function checkedLot(context: OperationContext, checkId: string) {
+  const lot = await lotCheckToBuy(context.ownerId, context.collectionId, checkId);
+  if (!lot) throw notFound(`No lot check "${checkId}" is in this collection. \`list_lot_checks\` lists the ones kept.`);
+  if (lot.purchaseId) throw invalidRequest(`That lot is the purchase "${lot.purchaseId}" already.`);
+  return lot;
+}
 
 export async function resolvePlatformParam(
   context: OperationContext,
@@ -527,18 +545,25 @@ export async function addPurchase(
   const shipping = optionalString(params, "shipping_cost");
   const purchasedAt = parseIsoDate(requiredString(params, "purchased_at"), "purchased_at");
   const header = await loadCollectionHeader(context);
+  const checkId = optionalString(params, "lot_check");
+  const lot = checkId !== null ? await checkedLot(context, checkId) : null;
+  const currency = optionalString(params, "currency") ?? lot?.currency ?? header.baseCurrency;
+  if (lot && lot.bought.price !== null && currency !== lot.currency) {
+    throw invalidRequest(`The lot was priced in ${lot.currency}. Leave \`currency\` out, or change the check with \`update_lot_check\` first.`);
+  }
 
-  const created = await createPurchase(context.ownerId, context.collectionId, {
+  const purchase: PurchaseCreateInput = {
     kind: "purchase",
     // Ids only, never names: the domain would create a contact from a name it does not know.
     contactId: sellerValue !== null ? await resolveSellerParam(context, sellerValue, "seller") : null,
     platformId: platformValue !== null ? await resolvePlatformParam(context, platformValue) : null,
     purchasedAt,
-    currency: optionalString(params, "currency") ?? header.baseCurrency,
+    currency,
     shippingCost: shipping !== null ? parseAmount(shipping, "shipping_cost") : null,
     // Where the collector's own form starts a new order. Moving it is theirs.
     status: "preparing",
-  });
+  };
+  const created = await createPurchase(context.ownerId, context.collectionId, purchase, lot?.bought);
 
   const row = await collectionDb(context.collectionId).purchase.findUniqueOrThrow({
     where: { id: created.id },
@@ -552,7 +577,7 @@ export const createPurchaseOperation: Operation = {
   method: "POST",
   path: "/purchases",
   description:
-    "Enter a purchase: who it was bought from and through, when, in what currency, and what the shipping cost. It starts with no lots — add them with `add_purchase_lot`, and anything bought with the stamps that is not stock with `add_purchase_expense`. Check `list_purchases` first so an order is not entered twice. The copies themselves are identified in the app, never here.",
+    "Enter a purchase: who it was bought from and through, when, in what currency, and what the shipping cost. It starts with no lots — add them with `add_purchase_lot`, and anything bought with the stamps that is not stock with `add_purchase_expense`. A lot the collector checked from photos is named by `lot_check` and comes with the purchase. Check `list_purchases` first so an order is not entered twice. The copies themselves are identified in the app, never here.",
   writes: true,
   parameters: CREATE_PURCHASE_PARAMETERS,
   result: {

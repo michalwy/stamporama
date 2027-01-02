@@ -16,6 +16,7 @@ import {
   deleteLotCheck,
   getLotCheck,
   listLotChecks,
+  lotCheckToBuy,
   lotCheckProgressOf,
   readLotPhotoAgain,
   removeLotPhoto,
@@ -25,8 +26,10 @@ import {
   type LotCheckView,
 } from "../../src/lib/ai-suggestions/lot-check";
 import { MAX_LOT_CHECKS_KEPT, MAX_LOT_PHOTO_ATTEMPTS, lotCheckProgress } from "../../src/lib/ai-suggestions/lot-check-rules";
-import { boughtLot } from "../../src/lib/ai-suggestions/lot-check-view";
-import { startPurchaseOnPhone } from "../../src/lib/purchases";
+import { boughtLot, checkedLotLines } from "../../src/lib/ai-suggestions/lot-check-view";
+import { parseSavedLotLines, saveAuctionLotReadLines } from "../../src/lib/ai-suggestions/lot-ai";
+import { createAuctionLot, createAuctionSale } from "../../src/lib/auctions";
+import { createPurchase, startPurchaseOnPhone } from "../../src/lib/purchases";
 import { stageUpload } from "../../src/lib/photos";
 import { getStorage } from "../../src/lib/storage";
 import { variantKey } from "../../src/lib/storage/keys";
@@ -316,6 +319,68 @@ describe("Worth buying? — the photos of a lot (#3815)", () => {
     await deleteLotCheck(userId, collectionId, started.checkId);
     assert.equal((await photosOf()).length, 2);
     assert.equal(await lotCheckProgressOf(userId, collectionId, started.checkId), null);
+  });
+
+  it("is bought at the desk with its lot, its stamps and its photos", async () => {
+    stubProvider([{ stamps: [seen(0, "10 Pf"), seen(1, "5 Pf"), seen(2, "5 Pf")] }]);
+    const started = await startLotCheck(userId, collectionId, { uploadIds: [await upload()], amount: 12, currency: "PLN" });
+    assert.ok(started.ok);
+    await readWaiting();
+    const lot = await lotCheckToBuy(userId, collectionId, started.checkId);
+    assert.ok(lot);
+    assert.deepEqual([lot.currency, lot.bought.price, lot.purchaseId], ["PLN", 12, null]);
+    assert.deepEqual([...lot.bought.stampIds].sort(), [catalogue.ids.five, catalogue.ids.ten].sort(), "each stamp once");
+
+    const order = {
+      contactId: null, platformId: null, purchasedAt: "2026-12-20", currency: "EUR", shippingCost: 3, status: "preparing" as const,
+    };
+    const bought = { ...lot.bought, price: 11.5, title: "Danzig, 3 stamps" };
+    const before = await prisma.purchase.count({ where: { collectionId } });
+    await assert.rejects(() => createPurchase(userId, collectionId, order, { ...bought, checkId: "no-such-check" }), /is a purchase already/);
+    await assert.rejects(() => createPurchase(userId, collectionId, order, { ...bought, stampIds: ["no-such-stamp"] }), /not in this collection/);
+    assert.equal(await prisma.purchase.count({ where: { collectionId } }), before, "nothing was written");
+
+    const { id } = await createPurchase(userId, collectionId, order, bought);
+    const made = await prisma.purchase.findUniqueOrThrow({
+      where: { id },
+      include: { lots: true, notedStamps: { orderBy: { position: "asc" } }, photos: true },
+    });
+    assert.deepEqual(made.lots.map((l) => [l.title, l.price?.toFixed(2), l.status]), [["Danzig, 3 stamps", "11.50", "open"]]);
+    assert.deepEqual(made.notedStamps.map((s) => s.stampId), bought.stampIds);
+    assert.equal(made.photos.length, 1);
+    assert.equal(made.toCompleteSince, null, "the whole form was filled in, so nothing is left to complete");
+    assert.equal((await lotCheckToBuy(userId, collectionId, started.checkId))?.purchaseId, id);
+    await assert.rejects(() => createPurchase(userId, collectionId, order, bought), /is a purchase already/);
+    assert.equal(await lotCheckToBuy(userId, collectionId, "no-such-check"), null);
+  });
+
+  it("says what is in an auction lot, from two photos of it", async () => {
+    stubProvider([{ stamps: [seen(0, "5 Pf"), seen(1, "5 Pf"), seen(2, "15 c", { area: "France" })] }]);
+    const started = await startLotCheck(userId, collectionId, { uploadIds: [await upload()] });
+    assert.ok(started.ok);
+    await readWaiting();
+    stubProvider([{ stamps: [seen(0, "5 Pf"), seen(1, "10 Pf", { postmark: "seen" })] }]);
+    assert.ok((await addPhotosToLotCheck(userId, collectionId, started.checkId, [await upload()])).ok);
+    await readWaiting();
+
+    const { lines, unknown } = checkedLotLines(await view(started.checkId));
+    assert.equal(unknown, 1, "the stamp of another area");
+    const seller = await prisma.contact.create({ data: { collectionId, name: "Auction house", seller: true } });
+    const platform = await prisma.platform.create({ data: { collectionId, name: "Saleroom" } });
+    const auctionSaleId = await createAuctionSale(userId, collectionId, {
+      sellerId: seller.id, platformId: platform.id, name: null, url: null, endsAt: null, currency: "EUR",
+      shippingCost: null, premiumPercent: null, premiumFixed: null,
+    });
+    const lotId = await createAuctionLot(userId, collectionId, {
+      auctionSaleId, lotNo: "7", url: null, title: "Danzig", endsAt: new Date(Date.now() + 3_600_000),
+      startingPrice: null, currentBid: null, myBid: null, maxBid: null, notes: null,
+    });
+    const taken = parseSavedLotLines(lines);
+    assert.ok(taken);
+    await saveAuctionLotReadLines(userId, collectionId, lotId, taken);
+    const saved = await prisma.auctionLotLine.findMany({ where: { auctionLotId: lotId }, orderBy: { quantity: "desc" } });
+    assert.deepEqual(saved.map((l) => [l.stampId, l.quantity]), [[catalogue.ids.five, 2], [catalogue.ids.ten, 1]], "the one on both photos once");
+    await prisma.auctionSale.delete({ where: { id: auctionSaleId } });
   });
 
   it("is its owner's alone, and keeps only the latest checks", async () => {

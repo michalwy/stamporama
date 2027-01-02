@@ -53,7 +53,8 @@ Once inside a collection at `/c/[slug]`, the left sidebar shows:
 - Five **sections**, each one a heading you can fold away: **Catalog** (Issues, Stamps and the
   variant-price worklist under it, Checklists, then Areas), **Collection** (Inventory, Completeness, [Goals](collecting-goals.md), then
   Locations and Albums), **Selling** (the Offers group, the Marketplaces group, Sales), **Intake** (Intake
-  documents, Auctions) and **Partners** (Trades, Contacts, Colnect — the screens that serve buying
+  documents, Auctions, and [Worth buying?](ai-suggestions.md#checking-a-lot-at-the-desk) where AI
+  suggestions are on) and **Partners** (Trades, Contacts, Colnect — the screens that serve buying
   and selling alike). A subject read through more than one screen carries the extra ones indented
   under it: **Stamps** and **Offers** are themselves the list you open every day,
   with **Variant prices** and the **Lot builder** / **Series from singles** / **Listing** beneath them,

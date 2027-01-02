@@ -93,6 +93,7 @@ const screens: Record<string, PageCall> = {
   "trades/[tradeId]/packing-list/page": { params: about("tradeId", "trade") },
   "trades/[tradeId]/page": { params: about("tradeId", "trade") },
   "trades/page": {},
+  "worth-buying/page": { search: ({ id }) => ({ check: id("lot_check") }) },
 };
 
 const slug = ({ of }: Ask) => ({ collectionSlug: of("collection", (mark) => `${mark}-slug`) });

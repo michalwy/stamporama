@@ -506,6 +506,9 @@ Colnect link, so that it can be checked.
   writes it, and are not copied: one picture has one place, the check goes on showing it, and deleting the
   check later takes nothing from the purchase. The purchase itself stays what the collector saves: the check
   only fills its form in.
+- **A lot at an auction gets lines, not photos** (#3817). The recognised stamps become the lot's lines, in
+  the grades each could be from the photo; what was not found in the catalogue is left out and counted. An
+  auction lot holds no pictures of its own, so they stay with the check.
 - **An assistant judges without a paid read.** An agent shown a photo sees it itself, so `judge_lot`
   takes the stamps described and answers the same verdict and price; the stored checks can be read and
   corrected. Starting a check, which spends the collector's key, stays in the app.

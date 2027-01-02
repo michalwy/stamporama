@@ -145,7 +145,8 @@ in your catalogue are not in the figures, and it says how many there are.
 **I am buying it** opens [Start a purchase](#starting-a-purchase) with the price, the recognised stamps and
 the photos filled in; add the seller and save. The photos then belong to the purchase.
 
-The first page lists your **Earlier** checks. The latest twenty are kept with their photos; **Delete this
+The first page lists your **Earlier** checks, those made
+[at the desk](ai-suggestions.md#checking-a-lot-at-the-desk) too. The latest twenty are kept with their photos; **Delete this
 check** at the end of one removes it at once. A lot you bought keeps its photos with the purchase.
 
 ## Starting a purchase
