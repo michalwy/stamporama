@@ -15,6 +15,7 @@ import {
 import { Icon } from "@/app/icons";
 import { NumericInput } from "@/app/c/[collectionSlug]/shared/numeric-input";
 import { StampIdentity } from "@/app/c/[collectionSlug]/shared/stamp-identity";
+import { copyPicture } from "@/app/c/[collectionSlug]/shared/colnect-photo-panel";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { useAreaVendorMaps } from "@/app/c/[collectionSlug]/shared/use-area-vendor-maps";
 import { PhotoThumb } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
@@ -445,6 +446,7 @@ function CatalogValuesGrid({
                             copy.areaId ? (primaryVendorByArea.get(copy.areaId) ?? null) : null
                           }
                           size="small"
+                          picture={copyPicture(collectionId, copy.photos)}
                         />
                         {(issueLabel || areaName) && (
                           <span style={MUTED}>

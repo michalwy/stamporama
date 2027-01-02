@@ -10,6 +10,8 @@ import {
   DialogError,
 } from "@/app/dialog-shell";
 import { Icon } from "@/app/icons";
+import { ColnectPictureButton } from "@/app/c/[collectionSlug]/shared/colnect-chip";
+import { noteColnectOpened, stampPicture } from "@/app/c/[collectionSlug]/shared/colnect-photo-panel";
 import { useCollectionConditions } from "@/app/c/[collectionSlug]/shared/use-display-condition";
 import {
   StampPickerBrowser,
@@ -528,14 +530,21 @@ export function TradeColnectImportDialog({
                               id, and Colnect's catalog-number search where it does not, which is
                               the page that answers *what is this, then* on an unmatched row. */}
                           {row.colnectUrl ? (
-                            <a
-                              href={row.colnectUrl}
-                              target="_blank"
-                              rel="noreferrer noopener"
-                              style={{ color: "var(--color-action-primary)", textDecoration: "none" }}
-                            >
-                              {row.name || "(unnamed)"} <Icon name="externalLink" size="sm" />
-                            </a>
+                            <span style={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
+                              <ColnectPictureButton
+                                colnectId={row.colnectId}
+                                picture={{ own: stampPicture(collectionId, row.photos) }}
+                              />
+                              <a
+                                href={row.colnectUrl}
+                                target="_blank"
+                                rel="noreferrer noopener"
+                                onClick={noteColnectOpened}
+                                style={{ color: "var(--color-action-primary)", textDecoration: "none" }}
+                              >
+                                {row.name || "(unnamed)"} <Icon name="externalLink" size="sm" />
+                              </a>
+                            </span>
                           ) : (
                             <div>{row.name || "(unnamed)"}</div>
                           )}

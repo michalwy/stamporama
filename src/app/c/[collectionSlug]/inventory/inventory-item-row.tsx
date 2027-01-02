@@ -58,6 +58,7 @@ import {
   ColnectChip,
   colnectSearchQueryFor,
 } from "@/app/c/[collectionSlug]/shared/colnect-chip";
+import { copyPicture } from "@/app/c/[collectionSlug]/shared/colnect-photo-panel";
 import { SubtypeChip } from "@/app/c/[collectionSlug]/shared/subtype-chip";
 import { TagChips } from "@/app/c/[collectionSlug]/shared/tag-chip";
 import { CopyApiReviewChip } from "@/app/c/[collectionSlug]/shared/copy-api-review-chip";
@@ -1096,6 +1097,7 @@ export function InventoryItemRow({
               <ColnectChip
                 colnectId={item.colnectId}
                 searchQuery={colnectSearchQueryFor(primaryCN ?? secondaryCNs[0], vendorMap)}
+                picture={{ own: copyPicture(collectionId, item.photos) }}
               />
               <SubtypeChip subtype={item.subtype} />
               {/* Where the stamp stands in the collecting goals, ringed when **this copy** is the

@@ -41,8 +41,7 @@ import {
   type PiecePriceEntry,
 } from "./piece-stamp-prices";
 import { Empty, Muted, numStyle } from "./price-matrix";
-import { PieceStampThumb } from "./piece-stamp-thumb";
-import { StampIdentity } from "./stamp-identity";
+import { PieceStampIdentity, PieceStampThumb } from "./piece-stamp-thumb";
 import { useAreaVendorMaps } from "./use-area-vendor-maps";
 import { useDebouncedValue } from "./autocomplete";
 import { ValueModifierDisclosure, ValueModifierFields } from "./value-modifier-fields";
@@ -547,7 +546,9 @@ function StampPriceTable({
                   <span style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
                     {/* The stamp's own picture (#2390). */}
                     <PieceStampThumb collectionId={collectionId} stampId={component.stampId} size="2.5rem" />
-                    <StampIdentity
+                    <PieceStampIdentity
+                      collectionId={collectionId}
+                      stampId={component.stampId}
                       stamp={{
                         name: entryRow.stampName,
                         catalogNumbers: entryRow.catalogNumbers,

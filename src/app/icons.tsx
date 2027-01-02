@@ -83,6 +83,7 @@ import {
   House,
   LayoutDashboard,
   LayoutGrid,
+  Image,
   ImageOff,
   Images,
   Info,
@@ -255,6 +256,8 @@ const GLYPHS = {
   purchasePhotos: Images,
   /** Picking pictures already on the phone (#2285) — the gallery, beside `camera`'s new one. */
   gallery: Images,
+  /** Shows a picture of the thing beside it: Colnect's, on a *Colnect* button (#3818). */
+  picture: Image,
   /** A one-off collage of ticked copies (#2052): stamps laid out on one picture for a buyer. */
   collage: LayoutGrid,
   notifications: Bell,

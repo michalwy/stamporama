@@ -25,6 +25,7 @@ import {
   ColnectChip,
   colnectSearchQueryFor,
 } from "@/app/c/[collectionSlug]/shared/colnect-chip";
+import { stampPicture } from "@/app/c/[collectionSlug]/shared/colnect-photo-panel";
 import { SubtypeChip } from "@/app/c/[collectionSlug]/shared/subtype-chip";
 import { GoalLineMark } from "@/app/c/[collectionSlug]/goals/goal-line-mark";
 import type { IntakeGoalHints } from "@/lib/collecting-goal-reads";
@@ -383,6 +384,7 @@ export function AuctionLotLineRow({
             <ColnectChip
               colnectId={line.colnectId}
               searchQuery={colnectSearchQueryFor(primaryCN ?? secondaryCNs[0], vendorMap)}
+              picture={{ own: stampPicture(collectionId, line.photos) }}
             />
             <SubtypeChip subtype={line.subtype} />
             {/* What the collecting goals say (#3130): the stamp's own goal mark while the

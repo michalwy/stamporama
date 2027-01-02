@@ -33,6 +33,7 @@ import {
   FieldGroups,
 } from "@/app/c/[collectionSlug]/shared/detail-page";
 import { StampCatalogChips, StampIdentity } from "@/app/c/[collectionSlug]/shared/stamp-identity";
+import { copyPicture } from "@/app/c/[collectionSlug]/shared/colnect-photo-panel";
 import { CatalogPricesCard } from "@/app/c/[collectionSlug]/shared/catalog-prices-card";
 import { RelatedOffersCard } from "@/app/c/[collectionSlug]/offers/related-offers-card";
 import { GoalMark } from "@/app/c/[collectionSlug]/goals/goal-mark";
@@ -258,6 +259,7 @@ export function CopyDetailPanel({
             vendorMap={vendorMap}
             primaryVendorId={primaryVendorId}
             href={`/c/${collectionSlug}/stamps/${item.stampId}`}
+            picture={copyPicture(collectionId, item.photos)}
           />
           {item.candidates.length > 1 ? (
             // One of several stamps (#1651): named as the set, marked as still to settle.
@@ -670,6 +672,7 @@ export function CopyDetailPanel({
                         primaryVendorId={maps.primaryVendorByArea.get(entry.areaId ?? "") ?? null}
                         size="small"
                         href={`/c/${collectionSlug}/stamps/${entry.stampId}`}
+                        picture={copyPicture(collectionId, item.photos)}
                       />
                       {/* The component's own format — a block of four *on* this piece — and how many
                           of it there are. Both stay quiet at their defaults: a single, once. */}

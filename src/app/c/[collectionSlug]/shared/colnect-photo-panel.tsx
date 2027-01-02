@@ -3,12 +3,12 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Icon } from "@/app/icons";
 import { THUMB_OBJECT_FIT } from "@/app/photo-viewer";
-import { photoFullUrl, photoThumbUrl } from "../inventory/photo-thumb";
+import type { PhotoSummary } from "@/lib/photos";
+import { photoFullUrl, photoThumbUrl } from "./photo-url";
 import { askAssistantForColnectPhoto } from "./assistant-photo-handoff";
 import { createColnectPhotoReads, type ColnectPhotoView, type ColnectVariants } from "./colnect-photo-reads";
 
-/** One for the page, so a picture read for one tile is there for the rest of the card — and for the
- *  next card. */
+/** One for the page, so a picture read on one row is there for every other row of the stamp. */
 const reads = createColnectPhotoReads({ ask: askAssistantForColnectPhoto });
 
 /** Pressing the *Colnect* link opens Colnect, which is where its challenge is answered. */
@@ -19,31 +19,58 @@ export const noteColnectOpened = () => reads.openedColnect();
  *  below the spot rather than over it. */
 const PICTURE_SIZE = "22rem";
 
-/** The piece in hand, as the panel shows it beside Colnect's picture. */
-export interface PanelScan {
-  photoId: string;
+/** The collector's own picture, as the panel shows it beside Colnect's. */
+export interface OwnPicture {
+  src: string;
+  thumbSrc: string;
   label: string;
 }
 
+/** One photo as the panel's own picture. */
+function ownPictureOf(collectionId: string, photoId: string, label: string): OwnPicture {
+  return { src: photoFullUrl(collectionId, photoId), thumbSrc: photoThumbUrl(collectionId, photoId), label };
+}
+
+/** A tile's scan, its front where it has one; null for a tile with no picture left. */
+export function scanPicture(
+  collectionId: string,
+  sides: readonly { side: string; photoId: string }[],
+  label = "Your scan"
+): OwnPicture | null {
+  const shown = sides.find((side) => side.side === "front") ?? sides[0];
+  return shown ? ownPictureOf(collectionId, shown.photoId, label) : null;
+}
+
+/** The picture a row shows first, which is the one its thumbnail opens on; null where it has none. */
+function firstOf(collectionId: string, photos: readonly PhotoSummary[], label: string): OwnPicture | null {
+  return photos.length > 0 ? ownPictureOf(collectionId, photos[0].id, label) : null;
+}
+
+/** A copy's own photo (#3818), for a *Colnect* button on a copy. */
+export const copyPicture = (collectionId: string, photos: readonly PhotoSummary[]) =>
+  firstOf(collectionId, photos, "Your copy");
+
+/** The stamp's catalogue photo (#3818), for a *Colnect* button on a stamp. */
+export const stampPicture = (collectionId: string, photos: readonly PhotoSummary[]) =>
+  firstOf(collectionId, photos, "Catalogue photo");
+
 /**
- * The piece's scan and **Colnect's picture of the suggested stamp, side by side** (#3788) — what hovering
- * a suggestion's *Photo* spot shows, in place of opening the page, looking and closing it.
+ * The collector's own picture and **Colnect's picture of the stamp, side by side** (#3788) — what the
+ * icon of a *Colnect* button shows, in place of opening the page, looking and closing it.
  *
- * It is the content of that spot's tooltip, so it exists exactly while the pointer rests there: being
- * drawn is what asks for the picture, and being taken away is what stops asking.
+ * It is drawn exactly while it is looked at, hovered or pinned: being drawn is what asks for the
+ * picture, and being taken away is what stops asking.
  */
 export function ColnectPhotoPanel({
-  collectionId,
   colnectId,
-  scan,
-  nameOf,
+  own = null,
+  nameOf = () => null,
 }: {
-  collectionId: string;
   colnectId: string;
   /** What the catalogue here calls the stamp with this Colnect item-ID, where it is at hand. */
-  nameOf: (colnectId: string) => string | null;
-  /** Null for a piece with no picture left: Colnect's is then shown alone. */
-  scan: PanelScan | null;
+  nameOf?: (colnectId: string) => string | null;
+  /** Null where there is none: Colnect's is then shown alone. */
+  own?: OwnPicture | null;
 }) {
   const view = useSyncExternalStore(
     reads.subscribe,
@@ -54,13 +81,7 @@ export function ColnectPhotoPanel({
 
   return (
     <span style={{ display: "flex", gap: "0.625rem" }}>
-      {scan && (
-        <Picture
-          src={photoFullUrl(collectionId, scan.photoId)}
-          behind={photoThumbUrl(collectionId, scan.photoId)}
-          caption={scan.label}
-        />
-      )}
+      {own && <Picture src={own.src} behind={own.thumbSrc} caption={own.label} />}
       <span style={{ display: "flex", flexDirection: "column", gap: "0.375rem" }}>
         {view.state === "photo" ? (
           <ColnectPicture key={view.imageUrl} imageUrl={view.imageUrl} />

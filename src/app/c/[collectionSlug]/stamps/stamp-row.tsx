@@ -21,6 +21,7 @@ import {
   ColnectChip,
   colnectSearchQueryFor,
 } from "@/app/c/[collectionSlug]/shared/colnect-chip";
+import { stampPicture } from "@/app/c/[collectionSlug]/shared/colnect-photo-panel";
 import { SubtypeChip } from "@/app/c/[collectionSlug]/shared/subtype-chip";
 import { TagChips } from "@/app/c/[collectionSlug]/shared/tag-chip";
 import { StampAttributesLine } from "@/app/c/[collectionSlug]/shared/stamp-attributes-line";
@@ -304,6 +305,7 @@ export function StampRow({
             colnectId={stamp.colnectId}
             searchQuery={colnectSearchQueryFor(primaryCN ?? secondaryCNs[0], vendorMap)}
             size="medium"
+            picture={{ own: stampPicture(collectionId, stamp.photos) }}
           />
           <SubtypeChip subtype={stamp.subtype} size="medium" />
           <CopyCountBadge

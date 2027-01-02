@@ -4,6 +4,7 @@ import Link from "next/link";
 import type { AreaCatalogEntry } from "@/lib/areas";
 import { CatalogNumberChip } from "./catalog-number-chip";
 import { ColnectChip, colnectSearchQueryFor } from "./colnect-chip";
+import type { OwnPicture } from "./colnect-photo-panel";
 import { SubtypeChip, type StampSubtypeLabel } from "./subtype-chip";
 import { IssueFormatChip } from "./issue-format-chip";
 import { STAMP_PRIMARY_CHIP, STAMP_SECONDARY_CHIP } from "./chip-styles";
@@ -30,6 +31,7 @@ export function StampIdentity({
   size = "medium",
   href,
   unnamed = "(unnamed)",
+  picture,
 }: {
   /** The collection whose issue-format dictionary colours the stamp's chip (#2441). */
   collectionId?: string;
@@ -57,6 +59,9 @@ export function StampIdentity({
    * stamp's name and a row printing an issue in the name's own weight would claim it was.
    */
   unnamed?: string | null;
+  /** The collector's own picture, shown beside Colnect's (#3818): the copy's where the line is about a
+   * copy, the stamp's catalogue photo where it is about the stamp. Left out where neither is at hand. */
+  picture?: OwnPicture | null;
 }) {
   const { primaryCN } = splitCatalogNumbers(stamp.catalogNumbers, primaryVendorId);
   const searchQuery = colnectSearchQueryFor(
@@ -99,7 +104,12 @@ export function StampIdentity({
         )
       ) : null}
       <SubtypeChip subtype={stamp.subtype ?? null} size={size} />
-      <ColnectChip colnectId={stamp.colnectId} searchQuery={searchQuery} size={size} />
+      <ColnectChip
+        colnectId={stamp.colnectId}
+        searchQuery={searchQuery}
+        size={size}
+        picture={{ own: picture }}
+      />
     </span>
   );
 }

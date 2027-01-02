@@ -1,5 +1,6 @@
 "use client";
 
+import type { ColnectPicture } from "@/app/c/[collectionSlug]/shared/colnect-chip";
 import { useState } from "react";
 import type { StampNodeData } from "@/lib/shell/issue-reads";
 import {
@@ -17,6 +18,9 @@ import {
 import { PhotoThumb } from "./photo-thumb";
 import { Icon } from "@/app/icons";
 import { CaretCell, CARET_GLYPH_WIDTH } from "@/app/c/[collectionSlug]/shared/cell-target";
+
+/** The row's press picks the stamp, so a press on the picture half of its *Colnect* button does (#3818). */
+const PICKED_BY_THE_ROW: ColnectPicture = { press: "row" };
 
 /** A selectable stamp/variant row in a rich picker tree (catalog chips, dates, prices, and
  * the "— unknown variant" marker on a node that still has variant children). Shared by the
@@ -301,7 +305,13 @@ export function SelectableStampNode({
                 )}
               </div>
 
-              <StampDetailLine collectionId={collectionId} node={node} vendorMap={vendorMap} primaryVendorId={primaryVendorId} />
+              <StampDetailLine
+                collectionId={collectionId}
+                node={node}
+                vendorMap={vendorMap}
+                primaryVendorId={primaryVendorId}
+                colnectPicture={PICKED_BY_THE_ROW}
+              />
             </div>
           </div>
         </div>

@@ -13,6 +13,7 @@ import {
 } from "@/app/photo-viewer";
 import { Icon } from "@/app/icons";
 import { getPhotoMeasureTargetAction } from "@/app/actions/photo-measure";
+import { photoFullUrl, photoThumbUrl } from "../shared/photo-url";
 import { PhotoMeasureDialog, type PhotoMeasureContext } from "./photo-measure-dialog";
 
 // The hover preview and the overlay themselves live in `@/app/photo-viewer`, which knows nothing
@@ -32,18 +33,9 @@ export { PhotoCompareLightbox, THUMB_OBJECT_FIT, ThumbPreview, type CompareSlide
 
 const DEFAULT_THUMB_SIZE = "4rem"; // 64px — larger than the old strip's 2.75rem thumbnails.
 
-function thumbUrl(collectionId: string, photoId: string): string {
-  return `/api/collections/${collectionId}/photos/${photoId}/thumb`;
-}
-/** The same address, for a surface that draws a picture without a `<PhotoThumb>` around it — the
- * album page canvas (#769) puts one inside an `<image>` in an SVG. Exported rather than repeated, so
- * the serving route is named in one place. */
-export const photoThumbUrl = thumbUrl;
-function fullUrl(collectionId: string, photoId: string): string {
-  return `/api/collections/${collectionId}/photos/${photoId}/full`;
-}
-/** …and the full-size one, for a thumbnail drawn by hand that still wants the hover preview (#1344). */
-export const photoFullUrl = fullUrl;
+// The addresses live in `shared/photo-url.ts`, where the shared screens can reach them (#3818), and are
+// re-exported for the many that find them beside the thumbnail.
+export { photoFullUrl, photoThumbUrl };
 
 function roleLabel(photo: PhotoSummary): string {
   if (photo.role === "front") return "Front";
@@ -139,8 +131,8 @@ export function PhotoThumb({
         }}
       >
         <ThumbPreview
-          src={fullUrl(collectionId, current.id)}
-          thumbSrc={thumbUrl(collectionId, current.id)}
+          src={photoFullUrl(collectionId, current.id)}
+          thumbSrc={photoThumbUrl(collectionId, current.id)}
           label={roleLabel(current)}
           style={{ width: "100%", height: "100%" }}
         >
@@ -161,7 +153,7 @@ export function PhotoThumb({
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={thumbUrl(collectionId, current.id)}
+              src={photoThumbUrl(collectionId, current.id)}
               alt={roleLabel(current)}
               style={{ width: "100%", height: "100%", objectFit: THUMB_OBJECT_FIT, display: "block" }}
             />
@@ -257,8 +249,8 @@ export function PhotoStrip({
         return (
           <ThumbPreview
             key={p.id}
-            src={fullUrl(collectionId, p.id)}
-            thumbSrc={thumbUrl(collectionId, p.id)}
+            src={photoFullUrl(collectionId, p.id)}
+            thumbSrc={photoThumbUrl(collectionId, p.id)}
             label={roleLabel(p)}
             style={{ flexShrink: 0 }}
           >
@@ -281,7 +273,7 @@ export function PhotoStrip({
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={thumbUrl(collectionId, p.id)}
+                src={photoThumbUrl(collectionId, p.id)}
                 alt={roleLabel(p)}
                 style={{ width: "100%", height: "100%", objectFit: THUMB_OBJECT_FIT, display: "block" }}
               />
@@ -335,7 +327,7 @@ export function collectionPhotoViews(
 ): ViewablePhoto[] {
   return photos.map((photo) => ({
     key: photo.id,
-    src: fullUrl(collectionId, photo.id),
+    src: photoFullUrl(collectionId, photo.id),
     label: roleLabel(photo),
   }));
 }

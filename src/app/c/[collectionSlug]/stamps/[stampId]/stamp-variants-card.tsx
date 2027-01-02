@@ -8,6 +8,7 @@ import type { StampRelatives } from "@/lib/shell/stamp-reads";
 import { moveInOrder } from "@/lib/issue-member-order";
 import { DetailCard, EmptyNote, DETAIL_BUTTON } from "@/app/c/[collectionSlug]/shared/detail-page";
 import { StampIdentity } from "@/app/c/[collectionSlug]/shared/stamp-identity";
+import { stampPicture } from "@/app/c/[collectionSlug]/shared/colnect-photo-panel";
 import { CopyCountBadge } from "@/app/c/[collectionSlug]/shared/copy-count-badge";
 import { RowActionsMenu, type RowAction } from "@/app/c/[collectionSlug]/shared/row-actions-menu";
 import { RowQuickActions, pickRowActions } from "@/app/c/[collectionSlug]/shared/row-quick-actions";
@@ -589,6 +590,7 @@ function RelativeRow({
         primaryVendorId={primaryVendorId}
         size="small"
         href={pageHref}
+        picture={stampPicture(collectionId, stamp.photos)}
       />
       {showCopies && (
         <CopyCountBadge

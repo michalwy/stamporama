@@ -6,7 +6,7 @@
 // the picture's **address**, not its bytes: the picture's server sends no CORS headers, so the Colnect
 // page cannot read them, while the page that asked can draw the address as any picture.
 //
-// Mirrored by hand in `src/app/c/[collectionSlug]/identify/assistant-photo-handoff.ts` — separate
+// Mirrored by hand in `src/app/c/[collectionSlug]/shared/assistant-photo-handoff.ts` — separate
 // builds, no import path between them.
 
 /** Element id the task lives in, and the node whose attributes carry the answer back. */

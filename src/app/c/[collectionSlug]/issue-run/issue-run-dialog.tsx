@@ -34,6 +34,7 @@ import { defaultTreeSelectButtonClassName } from "@/app/tree-select";
 import { addStampToIssueAction, addVariantRangeAction } from "@/app/actions/issues";
 import { addVariantsParentId, runVariantFamily } from "@/lib/run-variant-family";
 import { AddVariantRangeDialog } from "../shared/add-variant-range-dialog";
+import { scanPicture, type OwnPicture } from "../shared/colnect-photo-panel";
 import type { CollectionAreaData } from "@/lib/areas";
 import { formatsToIdentifyAs } from "@/lib/piece-valuation";
 import { piecesSpanCards, tileName, tileTitle } from "@/lib/scan-tile-view";
@@ -3177,6 +3178,7 @@ export function IssueRunDialog({
                           key={node.stampId}
                           collectionId={collectionId}
                           node={node}
+                          scan={scanPicture(collectionId, active.sides)}
                           depth={depth}
                           offChecklist={offChecklist}
                           fold={
@@ -4732,6 +4734,7 @@ function LocationFields({
 function StampChoice({
   collectionId,
   node,
+  scan,
   depth,
   offChecklist,
   fold,
@@ -4747,6 +4750,8 @@ function StampChoice({
 }: {
   collectionId: string;
   node: StampNodeData;
+  /** The tile in hand, drawn beside Colnect's picture of this stamp (#3818). */
+  scan: OwnPicture | null;
   depth: number;
   /** In *On the checklist* only as a variant of a stamp that is (#1584). */
   offChecklist: boolean;
@@ -4862,6 +4867,7 @@ function StampChoice({
               node={node}
               vendorMap={vendorMap}
               primaryVendorId={primaryVendorId}
+              colnectPicture={{ own: scan, press: "row" }}
             />
             {(perforation !== "unknown" || watermark !== "unknown") && (
               <span

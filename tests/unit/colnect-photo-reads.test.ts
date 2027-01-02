@@ -7,7 +7,7 @@ import {
   parseColnectVariants,
   type ColnectPhotoAnswer,
   type ColnectVariants,
-} from "@/app/c/[collectionSlug]/identify/colnect-photo-reads";
+} from "@/app/c/[collectionSlug]/shared/colnect-photo-reads";
 
 // #3788: every read is a visit to Colnect, so what is under test is when one is made.
 
@@ -74,6 +74,38 @@ describe("createColnectPhotoReads (#3788)", () => {
     assert.deepEqual(asked, ["1"]);
     await answer({ state: "done", imageUrl: PICTURE, variants: VARIANTS });
     assert.deepEqual(asked, ["1", "3"]);
+  });
+
+  it("still reads a pinned stamp after another one has been looked at and left (#3818)", async () => {
+    const { reads, asked, answer } = setup();
+    reads.look("1")();
+    reads.look("pinned");
+    const leave = reads.look("2");
+    leave();
+    await answer({ state: "done", imageUrl: PICTURE, variants: VARIANTS });
+    assert.deepEqual(asked, ["1", "pinned"]);
+  });
+
+  it("asks once for a stamp both pinned and under the pointer, and a leaving pointer does not take the pin's read with it", async () => {
+    const { reads, asked, answer } = setup();
+    reads.look("1")();
+    reads.look("2");
+    reads.look("2")();
+    await answer({ state: "done", imageUrl: PICTURE, variants: VARIANTS });
+    await answer({ state: "done", imageUrl: PICTURE, variants: VARIANTS });
+    assert.deepEqual(asked, ["1", "2"]);
+    assert.equal(reads.view("2").state, "photo");
+  });
+
+  it("goes on to the pinned stamp after the one under the pointer could not be read", async () => {
+    const { reads, asked, answer } = setup();
+    reads.look("1")();
+    reads.look("pinned");
+    reads.look("2");
+    await answer({ state: "done", imageUrl: PICTURE, variants: VARIANTS });
+    await answer({ state: "error", message: "HTTP 500" });
+    assert.deepEqual(asked, ["1", "2", "pinned"]);
+    assert.equal(reads.view("2").state, "error");
   });
 
   it("reads nothing more when the pointer has left every link", async () => {

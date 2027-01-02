@@ -27,7 +27,8 @@ import { CatalogNumberChip } from "./catalog-number-chip";
 import { IssueFormatChip } from "@/app/c/[collectionSlug]/shared/issue-format-chip";
 import { EntityNoChip } from "./entity-no-chip";
 import { StalePriceIcon } from "./stale-price-icon";
-import { ColnectChip, ColnectPhotoSpot, colnectSearchQueryFor } from "./colnect-chip";
+import { ColnectChip, colnectSearchQueryFor, type ColnectPicture } from "./colnect-chip";
+import { stampPicture } from "./colnect-photo-panel";
 import { SubtypeChip } from "./subtype-chip";
 import { CopyCountBadge } from "./copy-count-badge";
 import { GoalMark } from "@/app/c/[collectionSlug]/goals/goal-mark";
@@ -387,7 +388,7 @@ export function StampDetailLine({
   onSetPrice,
   onOpenCopies,
   compact = false,
-  colnectPhoto,
+  colnectPicture,
 }: {
   node: StampNodeData;
   vendorMap: VendorMap;
@@ -407,9 +408,9 @@ export function StampDetailLine({
    * way first, ending in an ellipsis, with the whole run in its tooltip. The main catalogue's chip
    * keeps its place, since it is what the row is read by. */
   compact?: boolean;
-  /** Colnect's picture of the stamp, shown by resting on a spot of its own beside the Colnect link
-   * (#3788, #3796) — the *It could be* list's alone. `onOpen`: the link was pressed. */
-  colnectPhoto?: { content: React.ReactNode; onOpen: () => void } | null;
+  /** What the picture half of the *Colnect* button shows and does here, over the default: the stamp's
+   * own catalogue photo beside Colnect's, and a press that pins (#3818). */
+  colnectPicture?: ColnectPicture;
 }) {
   const primaryCN = primaryVendorId
     ? node.catalogNumbers.find((cn) => cn.catalogVendorId === primaryVendorId) ?? null
@@ -449,11 +450,10 @@ export function StampDetailLine({
         ))
       )}
       <IssueFormatChip collectionId={collectionId} issueFormatId={node.issueFormatId} />
-      {colnectPhoto && <ColnectPhotoSpot content={colnectPhoto.content} />}
       <ColnectChip
         colnectId={node.colnectId}
         searchQuery={colnectSearchQueryFor(primaryCN ?? secondaryCNs[0], vendorMap)}
-        onOpen={colnectPhoto?.onOpen}
+        picture={{ own: stampPicture(collectionId, node.photos), ...colnectPicture }}
       />
       <SubtypeChip subtype={node.subtype} />
       <CopyCountBadge
