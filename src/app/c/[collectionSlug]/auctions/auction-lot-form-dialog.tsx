@@ -86,12 +86,14 @@ interface AuctionLotFormDialogProps {
   /** For the composition section's stamp picker and catalog-number formatting (#353). Absent on
    * screens that do not load areas — the section is then simply not offered. */
   areas?: CollectionAreaData[];
+  /** Adding a lot whose contents are known already (#3817): a checked lot's. */
+  initialLines?: readonly PendingLine[];
   onClose: () => void;
   onSaved: () => void;
 }
 
 /** A line the collector has entered but that does not exist yet — the lot is created with it. */
-interface PendingLine {
+export interface PendingLine {
   key: string;
   raw: AuctionLotLineRaw;
   /** How to render it before it exists — a whole-issue pick has no stamp to read back from. */
@@ -117,6 +119,7 @@ export function AuctionLotFormDialog({
   lot,
   fixedSale,
   areas,
+  initialLines = [],
   onClose,
   onSaved,
 }: AuctionLotFormDialogProps) {
@@ -174,7 +177,7 @@ export function AuctionLotFormDialog({
   // Only while adding: growing a lot afterwards happens on the sale's screen, where the lines are
   // already on display.
   const composing = mode === "add" && !!areas;
-  const [lines, setLines] = useState<PendingLine[]>([]);
+  const [lines, setLines] = useState<PendingLine[]>([...initialLines]);
   const [addingLine, setAddingLine] = useState(false);
   // The three dictionaries are read here only to *name* what the pending lines hold — the entry
   // dialog loads its own.

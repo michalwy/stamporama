@@ -85,6 +85,8 @@ export interface LotEntryAnswer {
   goal: { goalId: string; name: string; verdict: GoalLineReading["verdict"]; mark: string; text: string } | null;
   /** The conditions it was judged in, by abbreviation. */
   conditions: string[];
+  /** The same by id; empty when it may be in any of the collection's. */
+  conditionIds: string[];
   value: ValueRange | null;
   /** Another photo's stamp seen again, and so counted there. */
   sameAs: string | null;
@@ -325,6 +327,7 @@ export async function assessLot(
               }
             : null,
         conditions: conditionsOf.get(e.id)!.map(names.condition),
+        conditionIds: conditionsOf.get(e.id)!.length === conditions.length ? [] : conditionsOf.get(e.id)!,
         value: line && line.anchor !== null ? { low: line.anchor, high: line.anchorHigh ?? line.anchor } : null,
         sameAs: again.get(e.id) ?? null,
       };

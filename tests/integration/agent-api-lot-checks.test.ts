@@ -171,4 +171,19 @@ describe("judge_lot and the stored checks (#3815)", () => {
     assert.match(await refusal("PATCH", "/lot-checks/no-such-check", { price: "1.00" }), /^404 /);
     assert.equal((await prisma.lotCheck.findUniqueOrThrow({ where: { id: checkId } })).amount, null);
   });
+
+  it("enters the purchase a checked lot became, with its stamps noted and its price", async () => {
+    const [five] = (await ok<AgentLot>("GET", `/lot-checks/${checkId}`)).stamps;
+    await ok("PATCH", `/lot-checks/${checkId}`, { price: "40.00", stamps: [`entry=${five.entry}; left_out=no`] });
+    const day = { purchased_at: "2026-12-20" };
+    assert.match(await refusal("POST", "/purchases", { ...day, lot_check: "no-such-check" }), /^404 .*list_lot_checks/);
+    assert.match(await refusal("POST", "/purchases", { ...day, lot_check: checkId, currency: "PLN" }), /^400 .*priced in EUR/);
+    const made = await ok<{ purchaseId: string; currency: string; lots: { price: string }[] }>("POST", "/purchases", { ...day, lot_check: checkId });
+    assert.equal(made.currency, "EUR");
+    assert.deepEqual(made.lots.map((l) => l.price), ["40.00"]);
+    const noted = await prisma.purchaseNotedStamp.findMany({ where: { purchaseId: made.purchaseId } });
+    assert.deepEqual(noted.map((n) => n.stampId), [catalogue.ids.five]);
+    assert.match(await refusal("POST", "/purchases", { ...day, lot_check: checkId }), /^400 .*already/);
+    assert.equal((await ok<{ purchaseId: string }>("GET", `/lot-checks/${checkId}`)).purchaseId, made.purchaseId);
+  });
 });

@@ -12,6 +12,7 @@ import {
 } from "@/app/actions/lot-checks";
 import type { LotCheckView, LotTerms } from "@/lib/ai-suggestions/lot-check";
 import { LOT_CHECK_POLL_MS, MAX_LOT_CHECK_PHOTOS, lotCheckProgress } from "@/lib/ai-suggestions/lot-check-rules";
+import { lotPlaceId } from "./lot-check-photo";
 import { stagePhoto } from "./stage-photo";
 import { firstError, useUploads, type UploadsView } from "./use-uploads";
 
@@ -182,8 +183,11 @@ export interface PickedLotStamp {
   to: "row" | "photo";
 }
 
-/** Which photo is shown and which stamp is picked, each leading to the other. */
-export function useLotPicking(check: LotCheckView | null) {
+/**
+ * Which photo is shown and which stamp is picked, each leading to the other. A row leads to its photo, or
+ * with `toPlace` to the stamp on it: at the desk the photo scrolls beside the list, and is taller than the window.
+ */
+export function useLotPicking(check: LotCheckView | null, toPlace = false) {
   const [photoId, setPhotoId] = useState<string | null>(null);
   const [picked, setPicked] = useState<PickedLotStamp | null>(null);
   const shown = check?.photos.find((p) => p.id === photoId) ?? check?.photos[0] ?? null;
@@ -193,8 +197,9 @@ export function useLotPicking(check: LotCheckView | null) {
   const rowId = rowOf && rowOf.sameAs !== null && !rowOf.leftOut ? rowOf.sameAs : rowOf?.id;
   useEffect(() => {
     if (!picked || !rowId) return;
-    const target = document.getElementById(picked.to === "row" ? `lot-stamp-${rowId}` : LOT_PHOTO_ID);
-    target?.scrollIntoView({ behavior: "smooth", block: picked.to === "row" ? "center" : "start" });
+    const toPhoto = picked.to === "photo" && !toPlace;
+    const target = picked.to === "row" ? `lot-stamp-${rowId}` : toPhoto ? LOT_PHOTO_ID : lotPlaceId(picked.entryId);
+    document.getElementById(target)?.scrollIntoView({ behavior: "smooth", block: toPhoto ? "start" : "center" });
     // Once for every press: a row that changes its place later does not take the screen with it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [picked]);

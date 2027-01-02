@@ -14,9 +14,11 @@ import {
   reopenCompletedPurchase,
   deletePurchase,
   startPurchaseOnPhone,
+  type CheckedLotBought,
   type PurchaseCreateInput,
   type PurchaseStatus,
 } from "@/lib/purchases";
+import { lotCheckToBuy } from "@/lib/ai-suggestions/lot-check";
 import { isPurchaseKind } from "@/lib/purchase-kind";
 import { isPurchaseStatus } from "@/lib/purchase-status";
 import { readPhonePurchaseFields } from "@/lib/phone-purchase-rules";
@@ -164,6 +166,22 @@ function parseFields(formData: FormData): { data: PurchaseCreateInput; error?: s
   };
 }
 
+/** The checked lot a purchase is made of (#3817): what was paid and what it was, off the form; its stamps, off the
+ *  check as it stands. Null for a purchase without one. */
+async function readBoughtLot(
+  ownerId: string,
+  collectionId: string,
+  formData: FormData
+): Promise<{ bought: CheckedLotBought } | { error: string } | null> {
+  const checkId = str(formData, "lotCheckId");
+  if (!checkId) return null;
+  const price = parseMoney(str(formData, "lotPrice"));
+  if (price === null) return { error: "How much was paid for the lot?" };
+  const lot = await lotCheckToBuy(ownerId, collectionId, checkId);
+  if (!lot) return { error: "This lot check no longer exists." };
+  return { bought: { ...lot.bought, price, title: optionalStr(formData, "lotTitle") } };
+}
+
 export async function createPurchaseAction(
   collectionId: string,
   formData: FormData
@@ -172,7 +190,9 @@ export async function createPurchaseAction(
   const { data, error } = parseFields(formData);
   if (error) return { status: "error", message: error };
   try {
-    const purchase = await createPurchase(session.user.id, collectionId, data);
+    const lot = await readBoughtLot(session.user.id, collectionId, formData);
+    if (lot && "error" in lot) return { status: "error", message: lot.error };
+    const purchase = await createPurchase(session.user.id, collectionId, data, lot?.bought);
     countUse(collectionId, used("purchase_created"));
     return { status: "success", id: purchase.id };
   } catch (e) {

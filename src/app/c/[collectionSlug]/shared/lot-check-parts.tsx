@@ -15,6 +15,7 @@ import { COMMON_CURRENCIES } from "@/lib/currencies";
 import { normalizeDecimalInput } from "@/lib/decimal-input";
 import { phoneSearchHit, phoneSearchMiss } from "@/lib/phone-search-view";
 import { ColnectChip } from "./colnect-chip";
+import { OWN_PICTURE_REM, type DrawnPicture } from "./colnect-photo-panel";
 import { LOT_GROUP_TONE, LotNumber, LotStampCut } from "./lot-check-photo";
 import { NO_AUTOFILL } from "./no-autofill";
 import { NumericInput } from "./numeric-input";
@@ -87,6 +88,8 @@ export function LotConditionSwitch({
       aria-label="Condition the stamps are judged in"
       style={{
         display: "flex",
+        // It scrolls sideways, so a column that scrolls would otherwise squeeze it to nothing.
+        flexShrink: 0,
         overflowX: "auto",
         border: "1px solid var(--color-border-strong)",
         borderRadius: "0.5rem",
@@ -271,11 +274,26 @@ const labelOf = (stamp: LotStampLabel) => stamp.numbers[0] ?? stamp.name ?? `#${
 
 const MAX_COLNECT_LINKS = 4;
 
-/** Where to look the stamp up: its own page, and one for each it may also be. */
-function LotColnectLinks({ row, thumb }: { row: LotRow; thumb: boolean }) {
+/** Where to look the stamp up: its own page, and one for each it may also be. At the desk each shows Colnect's
+ *  picture beside the stamp on the photo. */
+function LotColnectLinks({
+  collectionId,
+  photo,
+  row,
+  thumb,
+}: {
+  collectionId: string;
+  photo: LotCheckPhotoView | undefined;
+  row: LotRow;
+  thumb: boolean;
+}) {
   const { stamp, named, candidates } = row.entry;
   const all = new Map([...(stamp && named.length === 0 ? [stamp] : []), ...named, ...candidates].map((s) => [s.stampId, s]));
   const shown = [...all.values()].slice(0, MAX_COLNECT_LINKS);
+  const own: DrawnPicture = {
+    label: "On the photo",
+    drawn: <LotStampCut collectionId={collectionId} photo={photo} place={row.entry.place} size={OWN_PICTURE_REM} />,
+  };
   return shown.map((s) => (
     <ColnectChip
       key={s.stampId}
@@ -283,6 +301,7 @@ function LotColnectLinks({ row, thumb }: { row: LotRow; thumb: boolean }) {
       searchQuery={s.colnectSearch}
       look={thumb ? "phone" : "link"}
       label={shown.length === 1 ? "Colnect" : labelOf(s)}
+      picture={thumb ? undefined : { own }}
     />
   ));
 }
@@ -377,7 +396,7 @@ export function LotStampRow({
               {entry.goal.mark}
             </span>
           )}
-          <LotColnectLinks row={row} thumb={thumb} />
+          <LotColnectLinks collectionId={collectionId} photo={picture} row={row} thumb={thumb} />
           {entry.leftOut ? (
             <button type="button" style={button} disabled={screen.saving} onClick={() => screen.correct(entry.id, { leftOut: false })}>
               Put back
@@ -605,7 +624,7 @@ export function LotPhotoStates({ check, screen, button }: { check: LotCheckView;
       {check.photos
         .filter((p) => p.status === "failed" || p.status === "no_answer")
         .map((p) => (
-          <div key={p.id} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.5rem" }}>
+          <div key={p.id} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.5rem", maxWidth: "44rem" }}>
             <span style={{ ...LOT_NOTE, color: "var(--color-error)", flex: "1 1 12rem" }}>
               {which(p)}: {p.message ?? "it could not be read."}
             </span>

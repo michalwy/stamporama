@@ -338,8 +338,9 @@ Somebody offers you a page, a stockcard or a pile of stamps, and you want to kno
 **Worth buying?** reads the stamps off your photos, finds them in your catalogue, and tells you which
 ones your [collecting goals](collecting-goals.md) want, which are better than the copy you have, which
 to look at again, and which you do not need. With the price asked, it also says whether what you need
-covers it, or only the whole lot does. You find it on the phone, where the lot usually is:
-[Worth buying?](phone.md#worth-buying) goes through the screen.
+covers it, or only the whole lot does. You find it on the phone, for a lot on the table in front of you
+([Worth buying?](phone.md#worth-buying) goes through the screen), and
+[at the desk](#checking-a-lot-at-the-desk), for one you see online.
 
 A photo does not show everything. The watermark, the gum, the exact gauge and most shades are not on
 it, so a stamp whose variants matter to your goals is put under **Check**, with the reason, instead of
@@ -361,6 +362,29 @@ of the month's spend, inside the same limit.
 
 In Claude, [the assistant can do the same](agent-api.md#what-it-can-do-and-what-it-will-not) with a photo
 you put in the conversation.
+
+### Checking a lot at the desk
+
+**Worth buying?** in the sidebar, under **Intake**, is the same check for a lot offered online. Drop its
+pictures on the page, or copy one in your browser and paste it here with Ctrl+V (⌘V on a Mac), or press
+the field to choose files. More can be added at any time, up to eight for a lot. The checks made on your
+phone are listed below the field, and open here as well.
+
+The photo stands on the left with its stamps numbered, and the answer on the right: the counts, the price
+and the stamps, as on the phone. Click a stamp on the photo to go to its row, or the picture in a row to
+see where on the photo it is. **Full size** opens the photo over the whole window. With the
+[Stamporama Assistant](assistant.md) in your browser, the **Colnect** button also shows Colnect's picture
+beside the stamp cut from your photo.
+
+When you have decided:
+
+- **I am buying it** opens [the purchase form](purchases.md#adding-a-purchase) with the price filled in. The
+  purchase starts with the lot, its photos and a note of the recognised stamps.
+- **It is at an auction** hands the recognised stamps to an [auction lot](auctions.md#what-a-lot-contains) as
+  its lines: to a new one, or to one you watch, where they replace the lines it has. Each line is in the
+  grade seen on the photo, which for an uncancelled stamp is often *never hinged or hinged*. Stamps that
+  were not found in your catalogue are left out, and it says how many. The photos stay with the check.
+- **⋮** takes the photo you are looking at out of the lot, or deletes the check with its photos.
 
 ## Filling empty catalogue fields from photos
 

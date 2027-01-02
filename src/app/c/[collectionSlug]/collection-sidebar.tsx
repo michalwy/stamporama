@@ -38,6 +38,7 @@ import {
 } from "./nav-entries";
 import type { FeedbackServerAdds } from "@/lib/feedback-sent-along";
 import { SidebarFeedback } from "./sidebar-feedback";
+import { useAiAvailable } from "./shared/use-ai-available";
 import { useSidebarPins } from "./shared/use-sidebar-pins";
 import { Tooltip, type TooltipPlacement } from "./shared/tooltip";
 import { ThemeCycleButton } from "./theme-cycle-button";
@@ -906,6 +907,10 @@ export function CollectionSidebar({
     };
   }
 
+  const ai = useAiAvailable(collectionId);
+  const sectionNodes = (key: SectionKey) =>
+    NAV_SECTIONS[key].filter((node) => ai || node.type === "group" || !node.screen.needsAi);
+
   /** One entry of the nav table, drawn as a row or as a group with its children. */
   function renderNode(node: NavNode) {
     if (node.type === "item") {
@@ -1150,7 +1155,7 @@ export function CollectionSidebar({
                 onToggle={() => setFlyout((current) => (current === key ? null : key))}
                 onClose={() => setFlyout((current) => (current === key ? null : current))}
               >
-                {NAV_SECTIONS[key].map((node) => renderNode(node))}
+                {sectionNodes(key).map((node) => renderNode(node))}
               </RailSection>
             ))}
           </nav>
@@ -1329,7 +1334,7 @@ export function CollectionSidebar({
 
           {SECTION_ORDER.map((key) => (
             <NavSection key={key} {...sectionProps(key)}>
-              {NAV_SECTIONS[key].map((node) => renderNode(node))}
+              {sectionNodes(key).map((node) => renderNode(node))}
             </NavSection>
           ))}
         </nav>

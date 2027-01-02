@@ -5,6 +5,7 @@ import type { AuctionLotLineInput } from "../auction-lines";
 import { recommendBidForLines } from "../bid-recommendations";
 import { loadSearchStampGoals } from "../collection-search-goals";
 import { noteAiFailure, noteAiKeyWorked, openAiAccess, recordAiUsage } from "./access";
+import { MAX_LOT_CHECK_PHOTOS, MAX_STAMPS_PER_PHOTO } from "./lot-check-rules";
 import { readLot } from "./read-lot";
 import { AI_BLOCKED_TEXT } from "./structured-call";
 import {
@@ -242,8 +243,8 @@ export async function readAuctionLotWithAi(
   };
 }
 
-/** The most lines one Save lines takes — the agent API's limit for a lot. */
-export const MAX_SAVED_LOT_LINES = 100;
+/** The most lines one save takes: every stamp of a lot checked from as many full photos as it may have (#3817). */
+export const MAX_SAVED_LOT_LINES = MAX_LOT_CHECK_PHOTOS * MAX_STAMPS_PER_PHOTO;
 
 /**
  * Save the lines the collector accepted, replacing the lot's lines. Each line is checked again

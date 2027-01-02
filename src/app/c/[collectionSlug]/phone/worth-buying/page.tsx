@@ -39,8 +39,9 @@ export default async function PhoneLotCheckPage({ params, searchParams }: PhoneL
       ])
     : [null, [], []];
 
+  const atTheDesk = `/c/${collectionSlug}/worth-buying`;
   return (
-    <PhoneScreen title="Worth buying?" fullAppHref={`/c/${collectionSlug}/settings?tab=ai-suggestions`}>
+    <PhoneScreen title="Worth buying?" fullAppHref={current ? `${atTheDesk}?check=${current.id}` : atTheDesk}>
       {available ? (
         <PhoneLotCheck
           collectionId={collection.id}

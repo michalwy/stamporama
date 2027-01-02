@@ -18,8 +18,9 @@ import {
 // off — and with it the Dashboard's row. Nothing clears it on its own: not closing the lot, not
 // marking the order completed.
 //
-// Drawn while the mark is on, and afterwards only while the phone noted stamps — they stay a record of
-// what the parcel held. A purchase entered at the desk draws nothing.
+// Drawn while the mark is on, and afterwards only while stamps are noted — they stay a record of what
+// the parcel held. A purchase entered at the desk draws nothing, unless it is a checked lot bought (#3817),
+// whose recognised stamps are noted the same way.
 
 type ActionResult = { status: string; message?: string };
 
@@ -62,11 +63,11 @@ export function PurchasePhoneCard({
           borderBottom: notedStamps.length > 0 ? "1px solid var(--color-border)" : undefined,
         }}
       >
-        <Icon name="phone" />
+        <Icon name={toCompleteSince ? "phone" : "stamps"} />
         {toCompleteSince ? (
           <span style={{ fontWeight: 600, color: "var(--color-accent)" }}>{PHONE_PURCHASE_MARK}</span>
         ) : (
-          <span style={{ fontWeight: 600, color: "var(--color-text-primary)" }}>Noted on the phone</span>
+          <span style={{ fontWeight: 600, color: "var(--color-text-primary)" }}>Stamps noted</span>
         )}
         {notedStamps.length > 0 && <span style={CHIP}>{notedStamps.length}</span>}
         <span style={{ flex: 1 }} />

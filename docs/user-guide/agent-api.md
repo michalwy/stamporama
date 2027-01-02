@@ -323,7 +323,9 @@ auction invoice, a seller's email — so you do not retype it. It can:
   purchase screen shows it. When no exchange rate is recorded for a foreign purchase it says so
   rather than giving you a zero. A **read only** token can do this much;
 - **enter a purchase**: the seller, the marketplace it came through, the date, the currency and the
-  shipping — and **correct** any of those later;
+  shipping — and **correct** any of those later. A lot you
+  [checked from photos](ai-suggestions.md#checking-a-lot-from-photos) can be entered whole: with its price,
+  its photos and the recognised stamps noted;
 - **add lots**, give them a title and a price, rename or reprice one while it is open, and **remove
   a lot that is still empty**;
 - **say what is in a lot**, when the order names its stamps: add copies of a stamp in a condition
