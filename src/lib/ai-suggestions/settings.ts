@@ -7,7 +7,9 @@ import {
   type AiKeyProblem,
   type AiRunWhen,
   DEFAULT_AI_MODEL,
+  DEFAULT_LOT_PHOTO_MODEL,
   currentAiModelId,
+  currentLotPhotoModelId,
   isAiRunWhen,
   monthKeyUtc,
   monthStartUtc,
@@ -69,6 +71,8 @@ export interface AiSuggestionStatus {
   keyProblem: AiKeyProblem | null;
   keyProblemAt: string | null;
   model: string;
+  /** Who reads the photos of a lot (#3815), which is a choice of its own. */
+  lotPhotoModel: string;
   runWhen: AiRunWhen;
   monthlyLimitCents: number;
   /** Read an unsure tile once more with Sonnet (#3272). */
@@ -89,6 +93,7 @@ export interface AiSuggestionStatus {
 const DEFAULTS = {
   enabled: false,
   model: DEFAULT_AI_MODEL,
+  lotPhotoModel: DEFAULT_LOT_PHOTO_MODEL,
   runWhen: "after_cut" as AiRunWhen,
   monthlyLimitCents: 500,
   escalateWhenUnsure: true,
@@ -205,6 +210,7 @@ export async function getAiSuggestionStatus(
     keyProblem: problem,
     keyProblemAt: row?.keyProblemAt?.toISOString() ?? null,
     model: (row && currentAiModelId(row.model)) ?? DEFAULTS.model,
+    lotPhotoModel: (row && currentLotPhotoModelId(row.lotPhotoModel)) ?? DEFAULTS.lotPhotoModel,
     runWhen: row && isAiRunWhen(row.runWhen) ? row.runWhen : DEFAULTS.runWhen,
     monthlyLimitCents: row?.monthlyLimitCents ?? DEFAULTS.monthlyLimitCents,
     escalateWhenUnsure: row?.escalateWhenUnsure ?? DEFAULTS.escalateWhenUnsure,
@@ -282,6 +288,7 @@ export async function removeAiApiKey(ownerId: string, collectionId: string): Pro
 export interface AiSuggestionSettingsInput {
   enabled?: boolean;
   model?: string;
+  lotPhotoModel?: string;
   runWhen?: string;
   monthlyLimitCents?: number;
   escalateWhenUnsure?: boolean;
@@ -304,6 +311,7 @@ export async function updateAiSuggestionSettings(
   const data: {
     enabled?: boolean;
     model?: string;
+    lotPhotoModel?: string;
     runWhen?: string;
     monthlyLimitCents?: number;
     escalateWhenUnsure?: boolean;
@@ -321,6 +329,11 @@ export async function updateAiSuggestionSettings(
     const model = currentAiModelId(input.model);
     if (!model) throw new Error("Choose one of the offered models.");
     data.model = model;
+  }
+  if (input.lotPhotoModel !== undefined) {
+    const model = currentLotPhotoModelId(input.lotPhotoModel);
+    if (!model) throw new Error("Choose one of the offered models.");
+    data.lotPhotoModel = model;
   }
   if (input.runWhen !== undefined) {
     if (!isAiRunWhen(input.runWhen)) throw new Error("Choose when tiles are read.");

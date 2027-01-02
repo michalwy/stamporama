@@ -79,6 +79,41 @@ export const REPLACED_AI_MODELS: readonly (AiModel & { replacedBy: string })[] =
 
 export const DEFAULT_AI_MODEL = AI_MODELS[0].id;
 
+/** What a model that reads the photos of a lot (#3815) costs there, beside the facts every model has. */
+export interface LotPhotoModel extends AiModel {
+  /** One line beside the radio: how a page of twenty stamps fared in the trial, and about what it costs. */
+  lotNote: string;
+}
+
+/**
+ * The models offered for the photos of a lot (#3815; ADR-0089 §18), which is not the tiles' choice: twenty
+ * small stamps on one phone photo ask more of a model than one clean scan. Opus first, the owner's choice
+ * (2027-01-02) after a trial in which it read 57 of 59 stamps right, Sonnet 53 and Haiku about 35.
+ */
+export const LOT_PHOTO_MODELS: readonly LotPhotoModel[] = [
+  {
+    id: "claude-opus-5-6",
+    label: "Claude Opus 5.6",
+    input: 4,
+    output: 20,
+    cacheRead: 0.2,
+    cacheWrite: 5,
+    per1000TilesUsd: 50,
+    note: "the photos of a lot only",
+    lotNote: "about 0.10 to 0.20 USD a page of 20 stamps, half a minute (recommended)",
+  },
+  { ...AI_MODELS[1], lotNote: "about 0.05 to 0.10 USD a page, one stamp in ten misread" },
+  { ...AI_MODELS[0], lotNote: "under 0.01 USD a page, misses more than it reads right from afar" },
+];
+
+export const DEFAULT_LOT_PHOTO_MODEL = LOT_PHOTO_MODELS[0].id;
+
+/** The offered model a stored or posted choice for a lot's photos stands for, or null. */
+export function currentLotPhotoModelId(id: string): string | null {
+  if (LOT_PHOTO_MODELS.some((m) => m.id === id)) return id;
+  return REPLACED_AI_MODELS.find((m) => m.id === id)?.replacedBy ?? null;
+}
+
 /**
  * The model a second read goes to when the first one was unsure (#3272): Sonnet, about twenty times
  * Haiku's price, paid only on the tiles Haiku itself could not settle.
@@ -91,7 +126,7 @@ export function aiModel(id: string): AiModel {
 }
 
 function knownAiModel(id: string): AiModel | undefined {
-  return AI_MODELS.find((m) => m.id === id) ?? REPLACED_AI_MODELS.find((m) => m.id === id);
+  return [AI_MODELS, LOT_PHOTO_MODELS, REPLACED_AI_MODELS].flat().find((m) => m.id === id);
 }
 
 /** A model's name for the page, or the id itself for one this app never offered. */

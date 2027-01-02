@@ -37,6 +37,9 @@ model Photo {
   /** Fifth owner (#2011): a purchase — a picture of what was bought as a whole (a stockbook, a set,
    * a box), taken on the phone when it is bought. No role: a plain list in `sortOrder`. */
   purchaseId     String?
+  /** Sixth owner (#3815): a lot being judged before it is bought. Bought, its pictures move to the
+   * purchase by reassigning this column to `purchaseId`. No role. */
+  lotCheckId     String?
   /** The card scan this picture was cut from (#1915) — a tile's front or back crop, and the same
    * picture after it has moved onto a copy. Null on everything not cut from a scan, and once the
    * scan's batch is deleted. Kept apart from `tileId` because ownership moves and provenance does
@@ -92,6 +95,7 @@ model Photo {
   offer Offer? @relation(fields: [offerId], references: [id], onDelete: Cascade)
   tile  ScanTile? @relation(fields: [tileId], references: [id], onDelete: Cascade)
   purchase Purchase? @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  lotCheck LotCheck? @relation(fields: [lotCheckId], references: [id], onDelete: Cascade)
   /** `NoAction`, as on the other references to a profile: one in use is refused deletion (#2061). */
   scanningProfile ScanningProfile? @relation(fields: [scanningProfileId], references: [id], onDelete: NoAction)
   /** `SetNull`: deleting a batch leaves its copies' pictures exactly as they are (#1218), and only
@@ -106,6 +110,8 @@ model Photo {
   /** The captioned Facebook lot photo this image is (#1861) — an offer's generated image that is not
    * part of its plan, and so never swapped out by the offer's own photo run. */
   facebookLotPhoto FacebookLotPhoto? @relation("FacebookLotPhotoImage")
+  /** The photo of a lot check this picture is (#3815), its owner or not. */
+  lotCheckPhoto LotCheckPhoto?
 
   // Owner XOR (CHECK) and the per-owner partial unique `(*, role)` indexes are declared
   // in the migration SQL — Prisma cannot express partial unique indexes or check constraints.
@@ -114,6 +120,7 @@ model Photo {
   @@index([offerId])
   @@index([tileId])
   @@index([purchaseId])
+  @@index([lotCheckId])
   @@index([scanSheetId])
   @@index([scanningProfileId])
   @@map("photo")

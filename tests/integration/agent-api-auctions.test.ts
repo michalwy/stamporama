@@ -403,9 +403,13 @@ describe("auction reads (#1036)", () => {
     // **Nor is a proposal's lot** (#2303). A proposal's lots are Direct offers put together for one
     // buyer (ADR-0075), which the agent is allowed to add, price and take out — judged, like a
     // purchase's, by the other words.
+    //
+    // **Nor is a checked lot** (#3815). `update_lot_check` corrects what was read off the photos of a lot the
+    // collector holds in their hands, which the agent is allowed to put right; `update_auction_lot_check` would
+    // still be caught.
     const writeShaped = (name: string) => {
       const words = name.split("_");
-      const auctionWords = words.includes("purchase") || words.includes("proposal")
+      const auctionWords = words.includes("purchase") || words.includes("proposal") || words.includes("check")
         ? words.filter((word) => word !== "lot" && word !== "lots")
         : words.includes("attachments") || words.includes("note") || name === "cancel_sale"
           ? words.filter((word) => word !== "sale" && word !== "sales")
@@ -478,7 +482,9 @@ describe("auction reads (#1036)", () => {
       for (const name of ["add_proposal_lots", "set_proposal_lot_price", "remove_proposal_lot"]) {
         assert.ok(!writeShaped(name), `${name} writes a proposal, not the watchlist`);
       }
+      assert.ok(!writeShaped("update_lot_check"), "update_lot_check writes a check of a lot's photos, not the watchlist");
       assert.ok(writeShaped("add_purchase_auction_lot"), "a purchase name about an auction must be caught");
+      assert.ok(writeShaped("update_auction_lot_check"), "a check name about an auction must be caught");
     });
 
     it("refuses a read-only token on each of the auction writes", async () => {

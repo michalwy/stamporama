@@ -199,6 +199,7 @@ the same heading in the history.
 - **Three unanswerable cases stay three**: `unanchoredLines`, `unconvertibleLines`, a level the fees consume (`allIn` without `bid`); none anchored → `fair` null. A stamp not in the collection is refused. **It creates nothing.**
 
 - **`review_auction_listings`** (#3238, read, POST for the size of a batch): a batch of found listings judged by the five reads above and below in one answer, drawn in the `auction-review` view (`mcp-views.md`). Listings and lines are `name=value` strings (`;;` is a `;`); what the agent misspells is refused whole, a stamp number that names no single stamp is an answer per line.
+- **`judge_lot` and the lot checks** (#3815, ADR-0089 §18): an agent shown a photo of stamps sees it itself, so `judge_lot` (read, POST for its size) takes them **described** and answers what the *Worth buying?* screen would, through the same `assessLot`; where several stamps fit it says `couldBe` instead of choosing. `list_lot_checks`, `get_lot_check` and `update_lot_check` are the checks made in the app. **Nothing here starts a check, reads a photo again or deletes one**: a read spends the collector's own AI key, and a photo is theirs. The strings and answers are in `lot-check-reads.ts` (pure).
 
 ## Following the auctions already tracked, and keeping the register
 

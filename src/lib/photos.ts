@@ -48,7 +48,7 @@ import { NotFoundError } from "./platform/not-found";
 // with stored bytes so there are never orphaned files.
 //
 // A `Photo` is **polymorphic**: it hangs off exactly one owner — an `Item`, a `Stamp`, an `Offer`, a
-// scan tile or a `Purchase`.
+// scan tile, a `Purchase` or a `LotCheck`.
 // The change-set apply / list / byte-cleanup logic is written once over a `PhotoOwner` and exposed
 // through thin per-owner wrappers so callers stay explicit about what they own.
 //
@@ -58,15 +58,15 @@ import { NotFoundError } from "./platform/not-found";
 // (#566) sit outside `PhotoOwner` for the same reason: they are *cut* from a retained card scan, so
 // their lifecycle lives in `scan-sheets.ts` — and its other end in `scan-tiles.ts` (#567), where a
 // crop stops being a tile's and becomes a copy's by reassigning `tileId` to `itemId`. What is shared is everything below that owner seam —
-// serving (`getPhotoForServing`) and the collection's storage total both handle all five owners,
+// serving (`getPhotoForServing`) and the collection's storage total both handle all six owners,
 // and **a new owner has to be added to both** or its images 404 while its rows look perfectly fine.
 //
 // A purchase (#2011) is the fifth owner and goes through `PhotoOwner`: its pictures are uploaded like
 // a copy's, only added and removed one act at a time rather than through a dialog's change-set, and
-// they carry no role.
+// they carry no role. A lot being checked (#3815) is the sixth, and is added to as a purchase is.
 
 /** The single owner a photo belongs to. Exactly one field is set (DB CHECK enforces XOR). */
-export type PhotoOwner = { itemId: string } | { stampId: string } | { purchaseId: string };
+export type PhotoOwner = { itemId: string } | { stampId: string } | { purchaseId: string } | { lotCheckId: string };
 
 function isItemOwner(o: PhotoOwner): o is { itemId: string } {
   return "itemId" in o;
@@ -268,7 +268,7 @@ export async function assertCollectionProfiles(
   }
 }
 
-/** What the photos hang off — an item, a stamp or a purchase — is one of this collection's. */
+/** What the photos hang off — an item, a stamp, a purchase or a lot check — is one of this collection's. */
 async function assertPhotoOwnerInCollection(collectionId: string, owner: PhotoOwner): Promise<void> {
   const db = collectionDb(collectionId);
   if (isItemOwner(owner)) {
@@ -279,8 +279,12 @@ async function assertPhotoOwnerInCollection(collectionId: string, owner: PhotoOw
     if (!(await db.stamp.count({ where: { id: owner.stampId, collectionId } }))) {
       throw new PhotoAuthError("Stamp not found.");
     }
-  } else if (!(await db.purchase.count({ where: { id: owner.purchaseId, collectionId } }))) {
-    throw new PhotoAuthError("Purchase not found.");
+  } else if ("purchaseId" in owner) {
+    if (!(await db.purchase.count({ where: { id: owner.purchaseId, collectionId } }))) {
+      throw new PhotoAuthError("Purchase not found.");
+    }
+  } else if (!(await db.lotCheck.count({ where: { id: owner.lotCheckId, collectionId } }))) {
+    throw new PhotoAuthError("Lot check not found.");
   }
 }
 
@@ -435,6 +439,45 @@ export async function addPurchasePhotos(
   );
 }
 
+/** Add staged uploads to a lot check as its photos (#3815), after the ones it has, and answer their ids in the
+ * order given. */
+export async function addLotCheckPhotos(
+  ownerId: string,
+  collectionId: string,
+  lotCheckId: string,
+  uploadIds: readonly string[]
+): Promise<string[]> {
+  if (uploadIds.length === 0) return [];
+  const last = await collectionDb(collectionId).photo.aggregate({ where: { lotCheckId }, _max: { sortOrder: true } });
+  const next = (last._max.sortOrder ?? -1) + 1;
+  await applyPhotoChangeSetForOwner(
+    ownerId,
+    collectionId,
+    { lotCheckId },
+    {
+      add: uploadIds.map((uploadId, i) => ({ uploadId, role: null, title: null, sortOrder: next + i })),
+      update: [],
+      remove: [],
+    }
+  );
+  const added = await collectionDb(collectionId).photo.findMany({
+    where: { lotCheckId, sortOrder: { gte: next } },
+    orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+    select: { id: true },
+  });
+  return added.map((p) => p.id);
+}
+
+/** A stored photo's bytes, for work that reads it (#3815). Throws when the photo is gone. */
+export async function readStoredPhoto(collectionId: string, photoId: string): Promise<Buffer> {
+  const { storageBackend, storageKey, mime } = await collectionDb(collectionId).photo.findUniqueOrThrow({
+    where: { id: photoId },
+    select: { storageBackend: true, storageKey: true, mime: true },
+  });
+  const object = await getStorage(storageBackend).get(variantKey(storageKey, "full", mime), mime, "work");
+  return buffer(object.stream);
+}
+
 /** Remove one of a purchase's photos (#2011), its bytes with it. */
 export async function removePurchasePhoto(
   ownerId: string,
@@ -450,7 +493,7 @@ export async function removePurchasePhoto(
   );
 }
 
-/** Apply a pending change-set to one photo owner (item, stamp or purchase) in one logical Save. Removals
+/** Apply a pending change-set to one photo owner (item, stamp, purchase or lot check) in one logical Save. Removals
  * and updates are validated against the owner's own photos; adds consume staged uploads from
  * the same collection. Front/back stay singletons: an add into an occupied slot replaces the
  * incumbent. Staged bytes are moved to the permanent `<collectionId>/<photoId>` prefix before
@@ -1144,7 +1187,7 @@ export async function getPhotoForServing(
       storageBackend: true,
       storageKey: true,
       mime: true,
-      // Polymorphic owner (#137, #311, #566, #2011): exactly one of item/stamp/offer/tile/purchase is set —
+      // Polymorphic owner (#137, #311, #566, #2011, #3815): exactly one of them is set —
       // resolve the owning collection + owner from whichever it is. Generated offer images (#311)
       // and scan tiles (#566) are served through this same route, unchanged.
       item: { select: { collectionId: true, collection: { select: { ownerId: true } } } },
@@ -1156,10 +1199,11 @@ export async function getPhotoForServing(
       // scans screen served a 404 and the strip drew broken images.
       tile: { select: { collectionId: true, collection: { select: { ownerId: true } } } },
       purchase: { select: { collectionId: true, collection: { select: { ownerId: true } } } },
+      lotCheck: { select: { collectionId: true, collection: { select: { ownerId: true } } } },
     },
   });
   if (!photo) return null;
-  const owner = photo.item ?? photo.stamp ?? photo.offer ?? photo.tile ?? photo.purchase;
+  const owner = photo.item ?? photo.stamp ?? photo.offer ?? photo.tile ?? photo.purchase ?? photo.lotCheck;
   if (!owner || owner.collectionId !== collectionId) return null;
   return {
     collectionId,

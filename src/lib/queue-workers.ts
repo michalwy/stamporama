@@ -2,6 +2,7 @@ import "server-only";
 import { aiBatchWorker } from "./ai-suggestions/batch-worker";
 import { catalogueFillWorker } from "./ai-suggestions/catalogue-fill";
 import { aiConditionWorker } from "./ai-suggestions/condition-check";
+import { lotPhotoWorker } from "./ai-suggestions/lot-check";
 import { photoReadWorker } from "./ai-suggestions/photo-identify";
 import { aiSuggestionWorker } from "./ai-suggestions/worker";
 import { delcampeCategoryWorker } from "./delcampe-category-worker";
@@ -39,6 +40,8 @@ export const QUEUE_WORKERS: readonly QueueWorker[] = [
   // phone read, a catalogue fill prepared and sent, and what goes through the provider's Batch API sent,
   // looked for when its sending was cut off, and collected.
   photoReadWorker,
+  // The photos of a lot somebody offers (#3815), each read on its own.
+  lotPhotoWorker,
   catalogueFillWorker,
   aiBatchWorker,
   // The walk of Delcampe's category list when *Read it now* asks for it (#3453). One runs at a time,

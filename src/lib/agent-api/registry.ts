@@ -148,6 +148,7 @@ import { sizesOperations } from "./operations/sizes";
 import { translationsOperations } from "./operations/translations";
 import { bidsOperations } from "./operations/bids";
 import { auctionReviewOperations } from "./operations/auction-review";
+import { lotChecksOperations } from "./operations/lot-checks";
 import { matchPathTemplate, parsePathTemplate, templateSpecificity } from "./path-template";
 import type { HttpMethod, Operation } from "./types";
 import type { PathTemplate } from "./path-template";
@@ -223,6 +224,8 @@ const OPERATION_LISTS: readonly (readonly Operation[])[] = [
   // The auction review (#3238): the listings the assistant found, judged in one call and drawn in
   // the `auction-review` view.
   auctionReviewOperations,
+  // A lot somebody offers, seen on a photo: what of it is wanted, and is the price worth it (#3815).
+  lotChecksOperations,
 ];
 
 export const OPERATIONS: readonly Operation[] = OPERATION_LISTS.flat();

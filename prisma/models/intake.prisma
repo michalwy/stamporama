@@ -94,6 +94,8 @@ model Purchase {
   notedStamps PurchaseNotedStamp[]
   // Pictures of what was bought, as a whole (#2011) — taken on the phone, kept on the purchase.
   photos Photo[]
+  /** The lot checks that ended in this purchase (#3815). */
+  lotChecks LotCheck[]
 
   @@unique([collectionId, purchaseNo])
   @@index([collectionId])

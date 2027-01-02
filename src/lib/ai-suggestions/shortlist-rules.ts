@@ -410,6 +410,38 @@ export function resolveAreaPath(value: string, paths: readonly AiAreaPath[]): st
   return tail.length === 1 ? tail[0].id : null;
 }
 
+/**
+ * The areas a country or a period as somebody wrote it means (#3815), each with the areas under it: the one
+ * with that path, else every one whose path ends so, else every one with a part of that name. Empty when the
+ * catalogue has no such area.
+ */
+export function areaIdsNamed(value: string, paths: readonly AiAreaPath[]): string[] {
+  const wanted = foldArea(value);
+  if (wanted === "") return [];
+  const folded = paths.map((p) => ({ id: p.id, path: foldArea(p.path) }));
+  const named = [
+    folded.filter((p) => p.path === wanted),
+    folded.filter((p) => p.path.endsWith(`${PATH_SEPARATOR}${wanted}`)),
+    // A path whose end the catalogue does not have: `Poland › Third Republic` is still Poland.
+    folded.filter((p) => wanted.startsWith(`${p.path}${PATH_SEPARATOR}`)).slice(-1),
+  ].find((found) => found.length > 0);
+  if (!named) return [];
+  return folded
+    .filter((p) => named.some((n) => p.path === n.path || p.path.startsWith(`${n.path}${PATH_SEPARATOR}`)))
+    .map((p) => p.id);
+}
+
+/** The areas around some: everything under the area each one's own stands in. Empty for a top area. */
+export function areaIdsAround(ids: readonly string[], paths: readonly AiAreaPath[]): string[] {
+  const own = new Set(ids);
+  const above = new Set<string>();
+  for (const { id, path } of paths) {
+    const parent = path.split(PATH_SEPARATOR).slice(0, -1).join(PATH_SEPARATOR);
+    if (own.has(id) && parent !== "") above.add(parent);
+  }
+  return paths.filter((p) => [...above].some((a) => p.path === a || p.path.startsWith(`${a}${PATH_SEPARATOR}`))).map((p) => p.id);
+}
+
 // ── Browsing issues (#3187) ──────────────────────────────────────────────────────────────────────
 
 export interface AiBrowseIssue {

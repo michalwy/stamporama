@@ -1244,6 +1244,16 @@ were, and what your open bids already add up to. **Open full review** shows them
 Listings that do nothing for your goals are still shown, under their own tab. In a client that does
 not draw cards (Claude Code, for one) the same review comes back as a short table.
 
+**It can tell you whether a lot in a photo is worth buying.** Put a photo of a page or a pile of stamps
+in the conversation, say what the seller asks, and ask. The assistant looks at the picture itself and
+describes every stamp on it; Stamporama finds each one in your catalogue and answers which your
+[collecting goals](collecting-goals.md) want, which are better than yours, which to check, and how the
+price compares with what you need and with the whole lot. Where two stamps of your catalogue look the same on
+a photo it says so and does not choose. Nothing is saved, a **read only** token can ask it, and it does not
+use your AI key. The lots you [checked in the app](ai-suggestions.md#checking-a-lot-from-photos) it can read
+too, and with a writing token correct: the price, the condition, or a stamp taken for another. It cannot
+start such a check, read a photo again or delete one.
+
 **It can record what stamps fetched at other people's auctions**, with a writing token — the
 realised prices it reads off Philasearch or a house's results, often a whole page at a time. They are
 your [price observations](collections.md#price-observations), exactly as if you had typed them into

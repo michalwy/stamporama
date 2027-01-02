@@ -21,6 +21,7 @@ import {
   AI_MODELS,
   type AiRunWhen,
   ESCALATION_MODEL,
+  LOT_PHOTO_MODELS,
   aiModelLabel,
   formatUsd,
   parseLimitUsd,
@@ -187,6 +188,7 @@ export function AiSuggestionsPanel({
   function update(input: {
     enabled?: boolean;
     model?: string;
+    lotPhotoModel?: string;
     runWhen?: AiRunWhen;
     monthlyLimitCents?: number;
     escalateWhenUnsure?: boolean;
@@ -321,6 +323,10 @@ export function AiSuggestionsPanel({
             For a certificate you read on a copy: the photo or PDF you pick, read once and not kept, and the
             names of your certificate kinds.
           </p>
+          <p style={helpTextStyle}>
+            For the photos of a lot you check (Worth buying?): each whole photo, your areas, and for the stamps
+            it is unsure of, the catalogue rows they could be. Never the price, and never what you look for.
+          </p>
           <p style={helpTextStyle}>Nothing else about buyers, and nothing about prices, sales or your copies.</p>
         </SettingsFieldCard>
 
@@ -419,6 +425,26 @@ export function AiSuggestionsPanel({
                   <span style={{ color: "var(--color-text-muted)" }}>
                     — about {m.per1000TilesUsd.toFixed(2)} USD per 1000 tiles ({m.note})
                   </span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </SettingsFieldCard>
+
+        {/* A choice apart from the tiles' (#3815): many small stamps on one phone photo ask more of a model. */}
+        <SettingsFieldCard label="Model for the photos of a lot" hint="Worth buying? reads many stamps off one photo.">
+          <div role="radiogroup" aria-label="Model for the photos of a lot" style={{ display: "grid", gap: "0.5rem" }}>
+            {LOT_PHOTO_MODELS.map((m) => (
+              <label key={m.id} style={radioRow}>
+                <input
+                  type="radio"
+                  name="ai-lot-photo-model"
+                  checked={status.lotPhotoModel === m.id}
+                  disabled={isPending}
+                  onChange={() => update({ lotPhotoModel: m.id })}
+                />
+                <span>
+                  {m.label} <span style={{ color: "var(--color-text-muted)" }}>— {m.lotNote}</span>
                 </span>
               </label>
             ))}

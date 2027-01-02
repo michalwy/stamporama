@@ -321,6 +321,10 @@ export function rowsOf(world: World): Record<string, Row> {
     ai_compare_run: { tileCount: 1, status: "running" },
     ai_photo_read: { status: "done", thumbnail: Buffer.from(mark) },
     ai_photo_read_candidate: { rank: 1, likelihood: "most_likely" },
+    lot_check: { amount: 25, currency: "EUR", conditionId: id("stamp_condition"), purchaseId: null },
+    lot_check_photo: { position: 1, photoId: id("photo.lot_check"), status: "done", message: null },
+    lot_check_stamp: { position: 1, x: 0.1, y: 0.1, width: 0.2, height: 0.2, postmark: "none", sure: true, stampId: id("stamp") },
+    lot_check_candidate: { stampId: id("stamp.variant"), position: 1 },
     ai_usage: { purpose: "suggest", inputTokens: 1, outputTokens: 1, costMicroUsd: 1 },
 
     // ── Selling ──
@@ -598,6 +602,7 @@ export function rowsOf(world: World): Record<string, Row> {
     "photo.tile": { ...picture("photo.tile"), tileId: id("scan_tile"), role: "front" },
     "photo.paired": { ...picture("photo.paired"), tileId: id("scan_tile.paired"), role: "back" },
     "photo.purchase": { ...picture("photo.purchase"), purchaseId: id("purchase") },
+    "photo.lot_check": { ...picture("photo.lot_check"), lotCheckId: id("lot_check") },
     "photo.trade": { ...picture("photo.trade"), itemId: id("item.trade"), role: "front" },
     "photo.sold": { ...picture("photo.sold"), itemId: id("item.sold"), role: "front" },
     "photo.proposal": { ...picture("photo.proposal"), itemId: id("item.proposal"), role: "front" },
