@@ -53,6 +53,19 @@ describe("parsePerforation", () => {
     assert.deepEqual(parsePerforation("imperforated"), { kind: "imperf" });
   });
 
+  it("reads the type a catalogue states beside the figures (#3804)", () => {
+    const cases: [string, object][] = [
+      ["comb 11½ x 11", { kind: "gauge", horizontal: 11.5, vertical: 11, type: "comb" }],
+      ["Harrow 12½ x 12¾", { kind: "gauge", horizontal: 12.5, vertical: 12.75, type: "harrow" }],
+      ["line 10¾", { kind: "gauge", horizontal: 10.75, vertical: 10.75, type: "line" }],
+      ["Line perf. 11 1/2", { kind: "gauge", horizontal: 11.5, vertical: 11.5, type: "line" }],
+      ["comb-perforated 14", { kind: "gauge", horizontal: 14, vertical: 14, type: "comb" }],
+      ["comb: 11½:12", { kind: "gauge", horizontal: 11.5, vertical: 12, type: "comb" }],
+      ["11½ x 11 comb", { kind: "gauge", horizontal: 11.5, vertical: 11, type: "comb" }],
+    ];
+    for (const [printed, expected] of cases) assert.deepEqual(parsePerforation(printed), expected, printed);
+  });
+
   it("reads nothing at all as nothing", () => {
     assert.equal(parsePerforation(null), null);
     assert.equal(parsePerforation(undefined), null);
@@ -71,6 +84,14 @@ describe("parsePerforation", () => {
       "12,5", // a comma is a list separator as often as a decimal point
       "abc",
       "-",
+      // A type word is not a figure, and only the three known ones are read past (#3804).
+      "comb",
+      "comb 11½-12",
+      "comb line 11½",
+      "rouletted 11½",
+      "syncopated 11¼",
+      "combined 11½",
+      "line 1945",
     ]) {
       assert.equal(parsePerforation(printed), null, printed);
     }
@@ -103,6 +124,12 @@ describe("perforationMatches", () => {
     assert.equal(perforationMatches(11.5, "11½:12"), "fits");
     assert.equal(perforationMatches(12, "11½:12"), "fits");
     assert.equal(perforationMatches(13, "11½:12"), "differs");
+  });
+
+  it("compares a value written with its type as it compares one without (#3804)", () => {
+    assert.equal(perforationMatches(11.3, "comb 11½ x 11"), "fits");
+    assert.equal(perforationMatches(14, "comb 11½ x 11"), "differs");
+    assert.equal(perforationMatches(10.7, "line 10¾"), "fits");
   });
 
   it("rules out an imperforate stamp, which is the one thing a reading contradicts", () => {

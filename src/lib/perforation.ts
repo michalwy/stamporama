@@ -10,7 +10,8 @@
 // #598 gives a gauge, #614 counts the teeth for it, and until #72 there was nothing in the app to
 // compare either against. Now a stamp states its perforation — **as printed**, because that is what
 // a catalogue prints and what a collector types — so the comparison has to read the printed form.
-// The forms are few and old: `11½`, `11 1/2`, `11.5`, `11½:12`, `imperf`.
+// The forms are few and old: `11½`, `11 1/2`, `11.5`, `11½:12`, `imperf` — and, before or after the
+// figures, how the sheet was perforated: `comb 11½ x 11`, `line 10¾` (#3804).
 //
 // ## A value it cannot read matches nothing
 //
@@ -35,7 +36,16 @@ import { GAUGE_STEP, MAX_PLAUSIBLE_GAUGE, MIN_PLAUSIBLE_GAUGE } from "./scan-mea
 export type Perforation =
   /** `imperf` — stated, and stated as an absence: no measured gauge can belong to it. */
   | { kind: "imperf" }
-  | { kind: "gauge"; horizontal: number; vertical: number };
+  | {
+      kind: "gauge";
+      horizontal: number;
+      vertical: number;
+      /** How the sheet was perforated, when the value says so (#3804). Absent when it does not. */
+      type?: PerforationType;
+    };
+
+/** How a sheet was perforated, as a catalogue states it beside the gauge (#3804). */
+export type PerforationType = "comb" | "harrow" | "line";
 
 /**
  * How far a measured gauge may sit from a printed one and still be the same perforation:
@@ -67,6 +77,14 @@ const FRACTION_CHARS = Object.keys(FRACTIONS).join("");
 
 /** The words for *no perforation at all*, in the forms a catalogue and a collector write them. */
 const IMPERF = /^imperf(orate(d)?)?$/;
+
+/** The type word, in front of the figures or after them, with *perf* spelled out beside it or not:
+ * `comb 11½ x 11`, `Harrow 12½`, `line perf. 10¾`, `11½ comb`. A word this does not list leaves the
+ * value unreadable, rouletted and syncopated among them: a roulette has no holes to gauge, and a
+ * syncopated edge has two kinds. */
+const TYPE_WORD = "(comb|harrow|line)(?:[\\s-]+perf(?:\\.|orat(?:ed|ion))?)?";
+const TYPE_BEFORE = new RegExp(`^${TYPE_WORD}[\\s:]+(?=\\S)`, "i");
+const TYPE_AFTER = new RegExp(`\\s+${TYPE_WORD}$`, "i");
 
 /** What separates the two axes: Michel's colon, everyone else's `x`. A space alone does not — `11 1/2`
  * is one axis written with a space in it, and reading it as two would turn a mixed fraction into a
@@ -118,14 +136,16 @@ export function parsePerforation(printed: string | null | undefined): Perforatio
   if (!value) return null;
   if (IMPERF.test(value.toLowerCase())) return { kind: "imperf" };
 
-  const axes = value.split(AXIS_SEPARATOR);
+  const typed = value.match(TYPE_BEFORE) ?? value.match(TYPE_AFTER);
+  const type = typed ? { type: typed[1].toLowerCase() as PerforationType } : {};
+  const axes = (typed ? value.replace(typed[0], "") : value).split(AXIS_SEPARATOR);
   if (axes.length > 2) return null;
   const horizontal = parseAxis(axes[0]);
   if (horizontal === null) return null;
-  if (axes.length === 1) return { kind: "gauge", horizontal, vertical: horizontal };
+  if (axes.length === 1) return { kind: "gauge", horizontal, vertical: horizontal, ...type };
   const vertical = parseAxis(axes[1]);
   if (vertical === null) return null;
-  return { kind: "gauge", horizontal, vertical };
+  return { kind: "gauge", horizontal, vertical, ...type };
 }
 
 /** What a measured gauge says about a stated perforation. `unknown` is the answer whenever there is

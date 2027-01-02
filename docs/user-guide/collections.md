@@ -1313,7 +1313,7 @@ A catalogue states a handful of facts about every stamp beyond its number: what 
 - **Add** an entry with a name — *Carmine*, *Lozenges*, *Thin paper*, *Photogravure*. **Reorder** entries by dragging rows; the order is the order they are offered in. **Delete** an entry you no longer need — one already assigned to stamps cannot be deleted until those stamps are changed.
 - All four lists sit in one entry because they are one subject, set up in one sitting.
 
-Denomination and perforation are not lists. They are recorded on each stamp **as printed** — `10 gr`, `1 zł`, `50 h`; `11½`, `11½:12`, `imperf` — because they are facts about that one stamp rather than a vocabulary shared across many, and they are never translated.
+Denomination and perforation are not lists. They are recorded on each stamp **as printed** — `10 gr`, `1 zł`, `50 h`; `11½`, `11½:12`, `comb 11½ x 11`, `imperf` — because they are facts about that one stamp rather than a vocabulary shared across many, and they are never translated.
 
 Beside the six, a stamp can also record its **inscriptions** — the words printed on it, as printed (`POCZTA POLSKA`, `REPUBLIQUE FRANCAISE`). It is a text box on the same terms as denomination: optional, never translated, not inherited. The Stamps list's search finds a stamp by its inscriptions wherever it searches names. An [AI catalogue fill](ai-suggestions.md#filling-empty-catalogue-fields-from-photos) can propose it, with the denomination, colour and name, from the stamp's photo; a value you accepted from it shows **✦ AI** on the stamp's page until you edit it.
 
@@ -1325,7 +1325,7 @@ The stamp form — the one the Issues list, the Variants card and the stamp page
 - The attributes belong to the stamp, not to the copy: they say what the catalogue printed, while a copy records its condition, format and where it is filed.
 - **Nothing is inherited and nothing is remembered.** A variant is its own stamp, so it states its own values or none — a `240a` does not pick up `240`'s colour. And unlike the subtype, the values are not carried over from the last stamp you added: colour and denomination differ from stamp to stamp *within* one series, so a remembered value would be wrong nearly every time. Adding a [range of variants](#adding-a-range-of-variants) likewise sets none of them — a range types the skeleton, and the detail comes from editing each stamp.
 - The stamp's own page shows what it states on an **Attributes** card ([the stamp page](detail-pages.md#the-stamp-page)).
-- Perforation and watermark are the two the [intake measuring tools](purchases.md#pieces-you-cannot-identify-from-the-picture) compare against: a gauge taken off a scanned piece marks the shortlisted stamps whose perforation it fits, and the watermark you can see narrows the same list. That only works on stamps that state them, which is the practical reason to fill these two in first.
+- Perforation and watermark are the two the [intake measuring tools](purchases.md#pieces-you-cannot-identify-from-the-picture) compare against: a gauge taken off a scanned piece marks the shortlisted stamps whose perforation it fits, and the watermark you can see narrows the same list. The comparison reads the figures with or without the type beside them (`comb`, `harrow` or `line`). That only works on stamps that state them, which is the practical reason to fill these two in first.
 
 ### The stamp's size
 
