@@ -56,6 +56,8 @@ Up to **5 pictures** go with one report, each at most **10 MB** and **20 MB toge
 WebP**. Anything else is refused with a sentence saying which limit was passed, before or when you send. The same holds
 on a page shared with you, with or without an account.
 
+A picture's hidden data — where and when it was taken, and with what device — is removed when the report is sent.
+
 A screenshot shows whatever was on the screen. Crop or cover what you would not want the
 administrator to read before you attach it.
 

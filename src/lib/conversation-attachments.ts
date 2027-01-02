@@ -5,6 +5,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { collectionDb } from "./db-handles";
 import { getActiveStorage, getStorage } from "./storage";
 import { PictureNeedsTooMuchMemoryError, withDecodeRoom } from "./photos/decode-room";
+import { withoutHiddenData } from "./photos/hidden-data";
 import { MAX_UPLOAD_BYTES, THUMB_MAX_EDGE } from "./photos/process";
 import {
   MAX_ATTACHMENTS_PER_ENTRY,
@@ -24,9 +25,10 @@ import { logWarning } from "./platform/server-log";
 // with — a payment confirmation, a photo of a damaged stamp, a certificate — kept with the entry.
 // One module for every writer: the card's upload route and removal action, and the agent API.
 //
-// **Kept as they came.** The bytes are stored as uploaded, under `<collectionId>/conversation/<uuid>/`;
-// a picture also gets a WebP thumbnail for the card. What a file is comes from its bytes
-// (`sniffAttachment`), never from its name.
+// **A PDF is kept as it came, a picture without its hidden data** (#3800): where and when it was
+// taken goes, the picture itself is never re-encoded (`photos/hidden-data.ts`). The bytes are under
+// `<collectionId>/conversation/<uuid>/`; a picture also gets a WebP thumbnail for the card. What a
+// file is comes from its bytes (`sniffAttachment`), never from its name.
 //
 // **Written before the rows, deleted after them.** The bytes go up first and the rows are created in
 // one transaction after, so a row never names a file that is not there; a failure removes what was
@@ -107,10 +109,6 @@ interface PreparedAttachment {
 }
 
 /**
- * Check one file: its size, what its bytes are, and — for a picture — that it can be read, making its
- * thumbnail. Throws {@link ConversationAttachmentError} with the sentence saying why it is refused.
- */
-/**
  * The most pixels a picture attached here may decode to (#3342): 2^26, about 67 megapixels — a
  * 50-megapixel phone photo passes, a picture built to decode to gigabytes does not. These files come
  * from a conversation, a sale, or a report a signed-out visitor sent, so `sharp`'s own default (about
@@ -118,6 +116,11 @@ interface PreparedAttachment {
  */
 export const ATTACHMENT_MAX_INPUT_PIXELS = 2 ** 26;
 
+/**
+ * Check one file: its size, what its bytes are, and — for a picture — that it can be read, taking its
+ * hidden data out and making its thumbnail. Throws {@link ConversationAttachmentError} with the
+ * sentence saying why it is refused. A sale's files and a feedback report's pictures come this way too.
+ */
 export async function prepareConversationAttachment(input: ConversationAttachmentInput): Promise<PreparedAttachment> {
   const type = sniffAttachment(input.bytes);
   const shownName = input.name.trim() || "The file";
@@ -131,11 +134,13 @@ export async function prepareConversationAttachment(input: ConversationAttachmen
     return { fileName, contentType: type, bytes: input.bytes, thumb: null, widthPx: null, heightPx: null };
   }
   try {
-    // `rotate()` with no angle turns by the EXIF orientation, so a phone's photo thumbnails upright;
-    // the stored original keeps its tag and a browser honours it when it is opened.
     const meta = await sharp(input.bytes, { limitInputPixels: ATTACHMENT_MAX_INPUT_PIXELS }).metadata();
+    const bytes = withoutHiddenData(input.bytes, type, meta.orientation);
+    // Made from the bytes that are stored, so a file is only kept once it was read as it will be.
+    // `rotate()` with no angle turns by the EXIF orientation, so a phone's photo thumbnails upright;
+    // the stored picture keeps that one tag and a browser honours it when it is opened.
     const { data, info } = await withDecodeRoom(meta, () =>
-      sharp(input.bytes, { failOn: "error", limitInputPixels: ATTACHMENT_MAX_INPUT_PIXELS })
+      sharp(bytes, { failOn: "error", limitInputPixels: ATTACHMENT_MAX_INPUT_PIXELS })
         .rotate()
         .resize(THUMB_MAX_EDGE, THUMB_MAX_EDGE, { fit: "inside", withoutEnlargement: true })
         .webp()
@@ -147,7 +152,7 @@ export async function prepareConversationAttachment(input: ConversationAttachmen
     return {
       fileName,
       contentType: type,
-      bytes: input.bytes,
+      bytes,
       thumb: data,
       widthPx: turned ? height : width,
       heightPx: turned ? width : height,

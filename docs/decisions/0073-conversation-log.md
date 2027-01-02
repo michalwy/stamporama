@@ -81,7 +81,8 @@ photos have (`MAX_UPLOAD_BYTES`), with the file's name.
 - **What a file is comes from its bytes** (`sniffAttachment`), never from its name or a declared
   type; anything else is refused before a byte is stored. The name is kept cleaned of path
   separators and control characters, given the extension its bytes say when it has none.
-- **Kept as it came**, through `src/lib/storage/` under `<collectionId>/conversation/<uuid>/`, with a
+- **Kept as it came** — since #3800 a picture without its hidden data (the place, date and device; the
+  owner, 2027-01-02), never re-encoded, a PDF to the byte — through `src/lib/storage/` under `<collectionId>/conversation/<uuid>/`, with a
   WebP thumbnail for a picture. It belongs to its entry alone — never an offer photo or anything
   else's — so it is a table of its own rather than a sixth owner of `Photo`, which would have taken a
   PDF only by growing columns no photo has.
