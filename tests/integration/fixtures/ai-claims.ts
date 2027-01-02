@@ -3,6 +3,7 @@ import {
   prepareCatalogueRun as prepareRun,
 } from "../../../src/lib/ai-suggestions/catalogue-fill";
 import { conditionQueue, runConditionRead as readCondition } from "../../../src/lib/ai-suggestions/condition-check";
+import { lotPhotoQueue, runLotPhotoRead as readLotPhoto } from "../../../src/lib/ai-suggestions/lot-check";
 import { photoReadQueue, runPhotoRead as readPhoto } from "../../../src/lib/ai-suggestions/photo-identify";
 import { runSuggestion as readTile, suggestionQueue } from "../../../src/lib/ai-suggestions/worker";
 import { putJobsBack, takeJob } from "./queue-by-hand";
@@ -25,6 +26,10 @@ export const runConditionRead = (row: Parameters<typeof readCondition>[0]) => re
 export const claimNextPhotoRead = (collectionId: string, now = new Date()) => takeJob(photoReadQueue, collectionId, { now });
 export const requeueStalledPhotoReads = (only: { collectionId: string }) => putJobsBack(photoReadQueue, only);
 export const runPhotoRead = (claimed: Parameters<typeof readPhoto>[0]) => readPhoto(claimed, held);
+
+export const claimNextLotPhoto = (collectionId: string, now = new Date()) => takeJob(lotPhotoQueue, collectionId, { now });
+export const requeueStalledLotPhotos = (only: { collectionId: string }) => putJobsBack(lotPhotoQueue, only);
+export const runLotPhotoRead = (claimed: Parameters<typeof readLotPhoto>[0], still = held) => readLotPhoto(claimed, still);
 
 export const claimNextCatalogueRun = (collectionId: string, now = new Date()) => takeJob(catalogueFillQueue, collectionId, { now });
 export const requeueStalledCatalogueRuns = (only: { collectionId: string }) => putJobsBack(catalogueFillQueue, only);

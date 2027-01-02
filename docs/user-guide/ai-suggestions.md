@@ -41,8 +41,9 @@ connection uses. If it is not set, the page says so and a key cannot be saved.
   pick, read once and not kept, and the names of your certificate kinds. For the
   [condition mark check](#checking-your-condition-marks), the tile's front picture and, when it is
   scanned and *Send the back of a tile when scanned* is on, its back picture; for *Fill from names*,
-  your condition names, abbreviations and symbols. Nothing else about buyers, and
-  nothing about prices, sales or your copies, is sent. Anthropic does not train its models on data sent through the API.
+  your condition names, abbreviations and symbols. For the
+  [photos of a lot](#checking-a-lot-from-photos), each whole photo, your areas and the catalogue rows
+  its stamps could be. Nothing else about buyers, and nothing about prices, sales or your copies, is sent. Anthropic does not train its models on data sent through the API.
 - **Model** — *Claude Haiku 5.5*, about 1.30 USD per 1000 tiles, is the one to start with. *Claude
   Sonnet 5.6*, about 25 USD per 1000 tiles, is there if Haiku's suggestions are not good enough. If you
   had chosen Sonnet 5.5, your choice is now Sonnet 5.6, at the same price per token.
@@ -56,6 +57,8 @@ connection uses. If it is not set, the page says so and a key cannot be saved.
 - **Condition marks** — *Check my condition marks*, **on** to start; see
   [Checking your condition marks](#checking-your-condition-marks). Below it: *Ask Sonnet before a red
   frame* (on), *Also show weaker cases (amber)* (off) and *Send the back of a tile when scanned* (on).
+- **Model for the photos of a lot** — a choice of its own, *Claude Opus 5.6* to start with; see
+  [Checking a lot from photos](#checking-a-lot-from-photos).
 - **When** — *As soon as a card is cut* reads every tile in the background right after the cut, so
   the shortlists are ready within a minute or two. *Only when I press Suggest* reads a tile only when
   you ask.
@@ -328,6 +331,35 @@ photos, your grade names, and the catalogue rows the AI's searches find (as for 
 lot's bids or your ceiling, the seller as one of your contacts, prices, or your copies. The photos and
 the description are not kept. The model you chose for tiles answers; each read is one row of the
 month's spend, inside the same limit.
+
+## Checking a lot from photos
+
+Somebody offers you a page, a stockcard or a pile of stamps, and you want to know whether to buy it.
+**Worth buying?** reads the stamps off your photos, finds them in your catalogue, and tells you which
+ones your [collecting goals](collecting-goals.md) want, which are better than the copy you have, which
+to look at again, and which you do not need. With the price asked, it also says whether what you need
+covers it, or only the whole lot does.
+
+A photo does not show everything. The watermark, the gum, the exact gauge and most shades are not on
+it, so a stamp whose variants matter to your goals is put under **Check**, with the reason, instead of
+being called wanted or not. The same stamp seen on two photos of one lot is counted once, and marked.
+
+This is a harder picture to read than one cut tile: many small stamps, held in a hand, in poor light.
+So it has a model of its own, *Model for the photos of a lot*:
+
+- *Claude Opus 5.6*, the one to start with: about 0.10 to 0.20 USD and half a minute for a page of
+  twenty stamps;
+- *Claude Sonnet 5.6*: about half of that, and it reads roughly one stamp in ten wrongly;
+- *Claude Haiku 5.5*: under 0.01 USD a page, good enough only for a close, sharp photo.
+
+What is sent: the whole photo, scaled down, with your catalogue's areas; then, for the stamps it is
+unsure of, the same photo with the catalogue rows each could be. **Never** the price, and never what you
+own or look for: that is worked out on your instance. Mind that a whole photo can show more than stamps.
+The photos are kept with the check, and the latest twenty checks are kept. Each photo is one or two rows
+of the month's spend, inside the same limit.
+
+In Claude, [the assistant can do the same](agent-api.md#what-it-can-do-and-what-it-will-not) with a photo
+you put in the conversation.
 
 ## Filling empty catalogue fields from photos
 

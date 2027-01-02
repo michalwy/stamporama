@@ -8,6 +8,8 @@ runsAsTheRestrictedRole("AI", [
   "ai-card-strip-hit-rate.test.ts",
   "ai-catalogue-fill.test.ts",
   "ai-condition-check.test.ts",
+  "agent-api-lot-checks.test.ts",
+  "ai-lot-check.test.ts",
   "ai-lot-read.test.ts",
   "ai-phone-identify.test.ts",
   "ai-reads-in-parallel.test.ts",

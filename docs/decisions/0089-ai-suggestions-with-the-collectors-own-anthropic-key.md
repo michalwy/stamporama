@@ -107,6 +107,12 @@ A **batched tile read** (§15, #3271) — a blind comparison or a no-hurry sugge
 what a live tile read sends, a round at a time. A comparison sends less: no ruled-out stamps, and
 nothing of the identification it is scored against.
 
+A **lot's photos** (§18, #3815; owner, 2027-01-02) are sent whole, each scaled to 2000 px, with the
+catalogue's area paths; then, for the stamps the app could not settle itself, the same photo again with
+what was read of each and the catalogue rows it could be. Never the price asked, the condition chosen, a
+goal, a value or a copy: what the collector wants is worked out on the instance. A whole photo can show
+more than stamps (a hand, a table, a seller's note), which a tile never does; the owner decided that.
+
 **The tile's back (#3425; owner, 2026-12-20).** Until the condition mark check (§17) only a tile's
 **front** was ever sent. The check sends the **back** too (800 px, as the front), when it is scanned
 and the collection's *Send the back of a tile when scanned* is on — the owner's choice C of
@@ -460,6 +466,45 @@ a tile marked MNH with a clear postmark, one marked *on piece* with no piece.
   changed. If it falls, the rules or the second opinion get stricter.
 - **Not covered.** The condition of a copy already identified, and anything a scan cannot show
   (centring grades, faults).
+
+### 18. Worth buying? — a lot read from photos (#3815–#3817; owner, 2027-01-02)
+
+The collector takes a few photos of what somebody offers and is told which stamps the goals want, which
+are better than the copy held, which to look at again, which are not needed, and whether the price asked
+is worth it. The owner decided: a strong model reads the photos, **Claude Opus** to start with and never
+the most expensive one; the price is there from the first version, compared with **both** what is needed
+and the whole lot; **several photos** make one lot with one result; and every stamp of the result has its
+Colnect link, so that it can be checked.
+
+- **A model of its own.** Many small stamps on one phone photo ask more than a cut tile does, so the
+  model is a second setting (`lotPhotoModel`) beside the tiles' (§1). Measured on 118 stamps of known
+  identity in five composed photos, without the catalogue: every model found all of them; Opus named 114
+  right, Sonnet 104, Haiku 60. A page of twenty took Opus 27 seconds and 0.10 USD.
+- **The model describes, the app looks up.** A catalogue number from a model's memory is often one or two
+  off, and a tool loop (§7) over sixty stamps would take many minutes. So one request lists the stamps
+  with their place on the photo and what is printed on them; the app finds each in the catalogue
+  (`lot-check-match.ts`: the face value decides first, then year, overprint, design and colour, each a
+  weight); and only for what stays open does **one** second request choose from a short list, which also
+  says what a photo cannot tell apart. Both have a schema, and only stamps from its own list count.
+- **What a photo cannot show is said, not guessed.** Watermark, gum, gauge and most shades are not on it.
+  A stamp therefore has *alternatives* (its variants, and those it cannot be told from) and a grade *as
+  seen* from the postmark, unless the collector chose a condition for the lot. Where every alternative
+  gives the same answer that is the answer; where they differ the stamp is to **check**, with the reason
+  (`lot-check-verdict.ts`, pure). The AI is asked about none of this.
+- **The same stamp on two photos counts once, and the result says so.** Two of one stamp on **one** photo
+  are two stamps. On another photo it is taken for the same piece (never a cancelled one for an
+  uncancelled one), marked as seen again, and the collector can say that it is another copy.
+- **The price.** Each stamp's value is the bid recommendation's (`auction-lot-anchors.ts`), as a range
+  where the grade or the variant is open. The answer says whether what is needed covers the price by
+  itself, only the whole lot does, the price is above that but under the collector's walk-away figure, or
+  it is too dear. Stamps without a value are counted beside it, never as nought.
+- **Kept, and read in the background.** `lot_check` holds the terms, `lot_check_photo` is the queue (one
+  job a photo, a claim each, ADR-0097), `lot_check_stamp` what was read, `lot_check_candidate` the stamps
+  it could also be. Verdicts are **not** stored: they are worked out when the check is opened, so a copy
+  bought since is in them. The latest twenty checks are kept with their photos, which are `Photo` rows.
+- **An assistant judges without a paid read.** An agent shown a photo sees it itself, so `judge_lot`
+  takes the stamps described and answers the same verdict and price; the stored checks can be read and
+  corrected. Starting a check, which spends the collector's key, stays in the app.
 
 ## Consequences
 

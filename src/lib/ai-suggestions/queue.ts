@@ -26,6 +26,8 @@ export const AI_SUGGESTION_WORKER = "ai-suggestion-worker";
 export const AI_BATCH_WORKER = "ai-batch-worker";
 export const AI_CATALOGUE_FILL_WORKER = "ai-catalogue-fill-worker";
 export const AI_PHOTO_WORKER = "ai-photo-worker";
+/** Reads the photos of a lot somebody offers (#3815). */
+export const AI_LOT_PHOTO_WORKER = "ai-lot-photo-worker";
 
 /** A tile the collector asked about goes ahead of the card's queue — and the worker keeps a slot for
  *  it, so it never waits behind a card being read (#3191). */

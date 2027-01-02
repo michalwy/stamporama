@@ -38,7 +38,9 @@ export type AiUsagePurpose =
   /** A card's waiting tile read "no hurry", through the Batch API (#3271). */
   | "suggest_batch"
   /** What is seen on a tile, to check its condition mark, and *Fill from names* (#3425). */
-  | "condition";
+  | "condition"
+  /** The photos of a lot somebody offers (#3815): both requests about one. */
+  | "lot_photo";
 
 export type AiAccess =
   | {

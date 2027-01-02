@@ -36,6 +36,8 @@ model AiSuggestionSettings {
   conditionAskSonnet  Boolean @default(true)
   conditionShowWeaker Boolean @default(false)
   conditionSendBack   Boolean @default(true)
+  /** The model that reads the photos of a lot (#3815), a model id from `LOT_PHOTO_MODELS`. */
+  lotPhotoModel String @default("claude-opus-5-6")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -54,8 +56,8 @@ model AiUsage {
   createdAt    DateTime @default(now())
   /** `check`, `suggest`, `escalate` (a tile's second read by Sonnet, #3272), or one of the other AI
    * uses the check constraint lists: `translate`, `message`, `lot`, `catalogue`, `phone`,
-   * `certificate`, `compare` (#3265–#3271), `suggest_batch`, and `condition` (the condition mark
-   * check's reads and *Fill from names*, #3425). */
+   * `certificate`, `compare` (#3265–#3271), `suggest_batch`, `condition` (the condition mark
+   * check's reads and *Fill from names*, #3425), and `lot_photo` (the photos of a lot, #3815). */
   purpose      String
   model        String
   inputTokens      Int
@@ -382,4 +384,124 @@ model AiPhotoReadCandidate {
   @@id([readId, stampId])
   @@index([stampId])
   @@map("ai_photo_read_candidate")
+}
+
+// **"Worth buying?"** (#3815; ADR-0089 §18): a lot somebody offers, by its photos and the price asked.
+// What it is worth and what the goals say of its stamps is worked out when it is read, never stored: a
+// copy bought or a goal changed since is in the answer. Only the collection's latest twenty are kept.
+model LotCheck {
+  id           String   @id @default(cuid())
+  collectionId String
+  /** What the seller asks for the whole lot; null until it is said. */
+  amount       Decimal? @db.Decimal(12, 2)
+  currency     String
+  /** The condition every stamp is judged in; null is *as seen*: by whether a postmark is seen. */
+  conditionId  String?
+  /** The purchase it became. Its photos are that purchase's from then on. */
+  purchaseId   String?
+  createdAt    DateTime @default(now())
+
+  collection Collection      @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  condition  StampCondition? @relation(fields: [conditionId], references: [id], onDelete: SetNull)
+  purchase   Purchase?       @relation(fields: [purchaseId], references: [id], onDelete: SetNull)
+  photos     LotCheckPhoto[]
+  /** The pictures it still owns. */
+  pictures   Photo[]
+
+  @@index([collectionId, createdAt])
+  @@index([conditionId])
+  @@index([purchaseId])
+  @@map("lot_check")
+}
+
+// One photo of a lot and its read, and the queue row the lot photo worker claims (#3815): `reading` with
+// no `startedAt` waits, with one is being read; then `done`, `no_answer` or `failed` (CHECK).
+model LotCheckPhoto {
+  id           String    @id @default(cuid())
+  collectionId String
+  checkId      String
+  /** Its place among the lot's photos, from 1. */
+  position     Int
+  /** The picture, whoever owns it by now; null once it is deleted. */
+  photoId      String?   @unique
+  status       String    @default("reading")
+  /** Why nothing was read, for the collector. */
+  message      String?
+  model        String?
+  costMicroUsd Int       @default(0)
+  startedAt    DateTime?
+  /** How often it was begun: more than once when a process stopped in the middle. */
+  attempts     Int       @default(0)
+  createdAt    DateTime  @default(now())
+  finishedAt   DateTime?
+
+  collection Collection      @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  check      LotCheck        @relation(fields: [checkId], references: [id], onDelete: Cascade)
+  photo      Photo?          @relation(fields: [photoId], references: [id], onDelete: SetNull)
+  stamps     LotCheckStamp[]
+
+  @@index([checkId, position])
+  @@index([collectionId])
+  @@index([status])
+  @@map("lot_check_photo")
+}
+
+// One stamp seen on a photo of a lot (#3815): what the picture says, as the AI read it, and the stamp of
+// the catalogue it is taken for.
+model LotCheckStamp {
+  id            String  @id @default(cuid())
+  collectionId  String
+  checkPhotoId  String
+  /** Its number on the photo, from 1. */
+  position      Int
+  /** Where it is, in fractions of the photo. */
+  x             Float
+  y             Float
+  width         Float
+  height        Float
+  /** The area of the collection's list it is from, or the country as the AI calls it. */
+  area          String?
+  value         String?
+  year          Int?
+  overprint     String?
+  design        String?
+  colour        String?
+  /** A catalogue number the AI knew by heart. Often a little off, so never more than a hint. */
+  catalogNumber String?
+  /** `seen`, `none` or `unclear` (CHECK). */
+  postmark      String  @default("unclear")
+  sure          Boolean @default(false)
+  doubt         String?
+  /** The stamp it is taken for; null while it is not recognised. */
+  stampId       String?
+  /** The collector chose it, or said that it is none of them. */
+  chosenByHand  Boolean @default(false)
+  /** The same stamp is on another photo of the lot, and the collector says they are two. */
+  countedApart  Boolean @default(false)
+  leftOut       Boolean @default(false)
+
+  collection Collection          @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  photo      LotCheckPhoto       @relation(fields: [checkPhotoId], references: [id], onDelete: Cascade)
+  stamp      Stamp?              @relation(fields: [stampId], references: [id], onDelete: SetNull)
+  candidates LotCheckCandidate[]
+
+  @@index([checkPhotoId, position])
+  @@index([collectionId])
+  @@index([stampId])
+  @@map("lot_check_stamp")
+}
+
+/** Another stamp it may be (#3815): one the photo cannot tell from the stamp it is taken for, or what it
+ * could be while it is taken for none. */
+model LotCheckCandidate {
+  entryId  String
+  stampId  String
+  position Int
+
+  entry LotCheckStamp @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  stamp Stamp         @relation(fields: [stampId], references: [id], onDelete: Cascade)
+
+  @@id([entryId, stampId])
+  @@index([stampId])
+  @@map("lot_check_candidate")
 }

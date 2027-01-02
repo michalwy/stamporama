@@ -817,6 +817,8 @@ model Stamp {
   translations       StampTranslation[]
   aiCatalogueProposals AiCatalogueProposal[]
   aiPhotoReadCandidates AiPhotoReadCandidate[]
+  lotCheckStamps     LotCheckStamp[]
+  lotCheckCandidates LotCheckCandidate[]
   tileCandidates     ScanTileCandidate[]
   tileRuledOut       ScanTileRuledOut[]
   /** Offers that hold this stamp as an umbrella and were told by hand which variant to list it

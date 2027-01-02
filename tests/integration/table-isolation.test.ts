@@ -184,6 +184,7 @@ describe("every policy works for a role it binds", () => {
     ["album_free_page_element", "freePageId", "album_free_page", "pictureId", "album_picture", { id: "gen_random_uuid()", kind: "'picture'", xMm: "7", yMm: "7", widthMm: "7" }],
     ["album_printed_page_stamp", "albumPrintedPageId", "album_printed_page", "stampId", "stamp", { albumEntryId: "(select min(id) from album_entry)", sortOrder: "7" }],
     ["album_printed_page_picture", "albumPrintedPageId", "album_printed_page", "pictureId", "album_picture"],
+    ["lot_check_candidate", "entryId", "lot_check_stamp", "stampId", "stamp", { position: "7" }],
     ["ai_photo_read_candidate", "readId", "ai_photo_read", "stampId", "stamp", { rank: "7", likelihood: "'possible'", reason: "'7'" }],
   ];
   for (const [table, parent, parentTable, end, endTable, more = {}] of links) {
@@ -235,6 +236,7 @@ describe("every policy works for a role it binds", () => {
     ["offerId", "offer.preparing"],
     ["tileId", "scan_tile.second"],
     ["purchaseId", "purchase.second"],
+    ["lotCheckId", "lot_check"],
   ] as const;
 
   it("knows every kind of owner a photo can have", async () => {

@@ -54,6 +54,8 @@ model StampCondition {
   scanTileMarks        ScanTile[]
   /** The roles of the valuation methods this condition plays (#2375). */
   valuationMethodRoles ValuationMethodRole[]
+  /** The lots judged in this condition (#3815). */
+  lotChecks LotCheck[]
 
   @@index([collectionId])
   @@map("stamp_condition")

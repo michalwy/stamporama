@@ -14,7 +14,7 @@ import type { AiFailureKind } from "./provider-errors";
 // written to the ledger under its own purpose whatever came of it; a refused key is latched.
 
 /** The ledger purposes a structured call may write (the check constraint lists them all). */
-export type AiCallPurpose = "translate" | "message" | "lot" | "certificate" | "condition";
+export type AiCallPurpose = "translate" | "message" | "lot" | "certificate" | "condition" | "lot_photo";
 
 export type AiCallResult<T> =
   | { ok: true; value: T; costMicroUsd: number }
@@ -28,6 +28,10 @@ export interface FailedCall {
   failure?: AiFailureKind;
   /** When the provider said to come back, of a request too many. */
   retryAt?: Date;
+  /** It answered more than the request has room for. */
+  cutShort?: boolean;
+  /** What an answer that is of no use cost all the same. */
+  costMicroUsd?: number;
 }
 
 /** What the collector is told when the call never left. */
@@ -55,6 +59,9 @@ export interface StructuredCallInput {
   effort?: "low" | "medium" | "high";
   /** The scan tile the call was about, for its ledger row (#3425). */
   tileId?: string;
+  /** For an answer that takes longer than the client's minute (#3815). It is then asked for again once, not
+   *  twice: each attempt may be paid for. */
+  timeoutMs?: number;
 }
 
 /** One answered request, its stop reason checked and its cost on the ledger. */
@@ -72,13 +79,16 @@ async function send(
   const model = input.model ?? DEFAULT_AI_MODEL;
   let response: Anthropic.Message;
   try {
-    response = await access.client.messages.create({
-      model,
-      max_tokens: input.maxTokens ?? 4_000,
-      system: [{ type: "text", text: input.system }],
-      messages: [{ role: "user", content: input.content }],
-      output_config: outputConfig,
-    });
+    response = await access.client.messages.create(
+      {
+        model,
+        max_tokens: input.maxTokens ?? 4_000,
+        system: [{ type: "text", text: input.system }],
+        messages: [{ role: "user", content: input.content }],
+        output_config: outputConfig,
+      },
+      input.timeoutMs === undefined ? undefined : { timeout: input.timeoutMs, maxRetries: 1 }
+    );
   } catch (err) {
     const failure = await noteAiFailure(input.collectionId, err);
     return { ok: false, reason: "failed", message: failure.message, failure: failure.kind, retryAt: failure.retryAt };
@@ -91,15 +101,15 @@ async function send(
   });
   await noteAiKeyWorked(input.collectionId);
   if (response.stop_reason === "refusal") {
-    return { ok: false, reason: "failed", message: "The model declined to answer." };
+    return { ok: false, reason: "failed", message: "The model declined to answer.", costMicroUsd };
   }
   if (response.stop_reason === "max_tokens") {
-    return { ok: false, reason: "failed", message: "The model's answer was cut short." };
+    return { ok: false, reason: "failed", message: "The model's answer was cut short.", cutShort: true, costMicroUsd };
   }
   // Any other early stop, above all `schema_enforcement_failed` (Sonnet 5.6, #3439): an answer that
   // never matched its schema comes back missing or unfinished, and is not one to parse.
   if (response.stop_reason !== "end_turn") {
-    return { ok: false, reason: "failed", message: "The model's answer could not be read." };
+    return { ok: false, reason: "failed", message: "The model's answer could not be read.", costMicroUsd };
   }
   return { ok: true, response, costMicroUsd };
 }
@@ -123,7 +133,7 @@ export async function callStructured<T>(input: StructuredCallInput): Promise<AiC
   try {
     return { ok: true, value: JSON.parse(structuredAnswerText(sent.response)) as T, costMicroUsd: sent.costMicroUsd };
   } catch {
-    return { ok: false, reason: "failed", message: "The model's answer could not be read." };
+    return { ok: false, reason: "failed", message: "The model's answer could not be read.", costMicroUsd: sent.costMicroUsd };
   }
 }
 

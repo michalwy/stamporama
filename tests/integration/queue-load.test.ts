@@ -15,6 +15,7 @@ process.env.STAMPORAMA_RESEND_FROM = "stamps@example.com";
 import { batchRoundQueue } from "../../src/lib/ai-suggestions/batch-worker";
 import { catalogueFillQueue } from "../../src/lib/ai-suggestions/catalogue-fill";
 import { conditionQueue } from "../../src/lib/ai-suggestions/condition-check";
+import { lotPhotoQueue } from "../../src/lib/ai-suggestions/lot-check";
 import { photoReadQueue } from "../../src/lib/ai-suggestions/photo-identify";
 import { ASKED_PRIORITY } from "../../src/lib/ai-suggestions/queue";
 import { suggestionQueue } from "../../src/lib/ai-suggestions/worker";
@@ -181,6 +182,23 @@ describe("what another worker could start (#3540)", () => {
     assert.deepEqual(await line(photoReadQueue), { next: [["interactive", 6, 1]], putOff: [] });
     await take(photoReadQueue, one, 20);
     assert.deepEqual(await load(photoReadQueue), [1, 6, 20]);
+  });
+
+  it("photos of a lot: not one that is being read, nor one whose picture is gone", async () => {
+    const { id: checkId } = await prisma.lotCheck.create({ data: { collectionId: one, currency: "EUR" } });
+    const photo = async (minutes: number, more: object = {}) => {
+      const { id: photoId } = await prisma.photo.create({
+        data: { lotCheckId: checkId, storageBackend: "filesystem", storageKey: `test/${checkId}/${minutes}`, mime: "image/jpeg", width: 1, height: 1, sizeBytes: 1 },
+      });
+      return prisma.lotCheckPhoto.create({ data: { collectionId: one, checkId, position: minutes, photoId, createdAt: minutesAgo(minutes), ...more } });
+    };
+    await photo(4);
+    await photo(9, { startedAt: new Date() });
+    await photo(30, { photoId: null });
+    assert.deepEqual(await load(lotPhotoQueue), [1, 4, 0]);
+    assert.deepEqual(await line(lotPhotoQueue), { next: [["interactive", 4, 1]], putOff: [] });
+    await take(lotPhotoQueue, one, 20);
+    assert.deepEqual(await load(lotPhotoQueue), [1, 4, 20]);
   });
 
   it("catalogue fills to be prepared: not one that is being prepared, nor one in a collection that has one in hand", async () => {
@@ -432,6 +450,7 @@ describe("the length of the queues, written down (#3509)", () => {
       only(suggestionQueue),
       only(conditionQueue),
       only(photoReadQueue),
+      only(lotPhotoQueue),
       only(catalogueFillQueue),
       only(batchRoundQueue),
       // No collection's, so what it holds is not this file's to say.

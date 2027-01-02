@@ -171,7 +171,7 @@ describe("a closed collection", () => {
     const waiting = async () => {
       const work = handles.instanceTaskDb("background_work") as unknown as Record<string, { count(args: object): Promise<number> }>;
       const found: string[] = [];
-      for (const model of ["aiBatch", "aiPhotoRead", "allegroConnection", "mailMessage", "offerPhotoGeneration", "scanTileSuggestion", "scanUpload"]) {
+      for (const model of ["aiBatch", "aiPhotoRead", "allegroConnection", "lotCheckPhoto", "mailMessage", "offerPhotoGeneration", "scanTileSuggestion", "scanUpload"]) {
         const all = await work[model]!.count({});
         const ours = await work[model]!.count({ where: { collectionId: collectionId() } });
         assert.ok(all > 0, `${model}: the other collection's are found in any case`);
@@ -180,7 +180,7 @@ describe("a closed collection", () => {
       return found;
     };
     assert.deepEqual(await mine(), [{ id: collectionId() }]);
-    assert.equal((await waiting()).length, 7);
+    assert.equal((await waiting()).length, 8);
     await closing.archiveCollection(userId(), collectionId());
     assert.deepEqual(await mine(), []);
     assert.deepEqual(await waiting(), []);

@@ -69,6 +69,20 @@ export const buyingOperations: OperationList = {
   list_past_letters: () => ({}),
   record_past_franking: ({ id }) => ({ sale_ids: [id("sale.sent")], stamps: [`${id("postage_stamp")}: 1`], set_postage: true }),
 
+  judge_lot: ({ id }) => ({
+    stamps: [`stamp=${id("stamp")}; postmark=none`, `value=5 Pf; design=${TYPED}`],
+    price: "25.00",
+    condition: id("stamp_condition"),
+  }),
+  list_lot_checks: () => ({}),
+  get_lot_check: ({ id }) => ({ checkId: id("lot_check") }),
+  update_lot_check: ({ id }) => ({
+    checkId: id("lot_check"),
+    price: "30.00",
+    condition: id("stamp_condition.second"),
+    stamps: [`entry=${id("lot_check_stamp")}; stamp=${id("stamp.second")}; left_out=yes`],
+  }),
+
   list_auction_watchlist: () => ({}),
   summarize_auction_exposure: () => ({}),
   find_tracked_auction_lots: ({ of }) => ({ listings: [of("auction_lot", (mark) => `${mark}-listing`)] }),

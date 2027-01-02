@@ -663,6 +663,7 @@
     "operation update_copies",
     "operation update_copy",
     "operation update_issue",
+    "operation update_lot_check",
     "operation update_price_observation",
     "operation update_purchase",
     "operation update_purchase_expense",
