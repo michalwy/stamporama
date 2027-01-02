@@ -43,7 +43,7 @@ describe("runColnectPhoto (#3788)", () => {
     let release = (): void => {};
     installChrome((_tab, msg) => {
       asked.push(msg.colnectId);
-      return new Promise((resolve) => (release = () => resolve({ ok: true, imageUrl: null })));
+      return new Promise((resolve) => (release = () => resolve({ ok: true, imageUrl: null, variants: null })));
     });
     const first = runColnectPhoto("1");
     const second = runColnectPhoto("2");
@@ -71,10 +71,15 @@ describe("runColnectPhoto (#3788)", () => {
     const res = await stuck;
     assert.match(!res.ok ? res.error : "", /did not answer/);
 
-    installChrome(async () => ({ ok: true, imageUrl: "https://i.colnect.net/f/1.jpg" }));
+    const answer = {
+      ok: true,
+      imageUrl: "https://i.colnect.net/f/1.jpg",
+      variants: { variants: true, minorVariants: 3, minorVariantOf: null },
+    };
+    installChrome(async () => answer);
     const next = runColnectPhoto("2");
     await flush();
     mock.timers.tick(COLNECT_PHOTO_INTERVAL_MS);
-    assert.deepEqual(await next, { ok: true, imageUrl: "https://i.colnect.net/f/1.jpg" });
+    assert.deepEqual(await next, answer);
   });
 });

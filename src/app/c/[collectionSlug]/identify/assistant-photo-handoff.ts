@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import type { ColnectPhotoAnswer } from "./colnect-photo-reads";
+import { parseColnectVariants, type ColnectPhotoAnswer } from "./colnect-photo-reads";
 
 // The page half of the **Colnect photo handoff** (#3788): how "which picture does Colnect show for this
 // stamp" crosses from *It could be* into the Assistant, and how the answer comes back.
@@ -24,6 +24,7 @@ const STATE_ATTRIBUTE = "data-photo-state";
 const REQUEST_ATTRIBUTE = "data-photo-request";
 const MESSAGE_ATTRIBUTE = "data-photo-message";
 const URL_ATTRIBUTE = "data-photo-url";
+const VARIANTS_ATTRIBUTE = "data-photo-variants";
 
 /** How long a read may go unanswered: a Colnect tab may take thirty seconds to open and ten more to
  *  take the script, and the Assistant gives the read itself twenty — so its own error comes first. */
@@ -65,7 +66,13 @@ export function askAssistantForColnectPhoto(colnectId: string): Promise<ColnectP
       if (el.getAttribute(REQUEST_ATTRIBUTE) !== requestId) return;
       const state = el.getAttribute(STATE_ATTRIBUTE);
       const message = el.getAttribute(MESSAGE_ATTRIBUTE) ?? "";
-      if (state === "done") finish({ state: "done", imageUrl: el.getAttribute(URL_ATTRIBUTE) });
+      if (state === "done") {
+        finish({
+          state: "done",
+          imageUrl: el.getAttribute(URL_ATTRIBUTE),
+          variants: parseColnectVariants(el.getAttribute(VARIANTS_ATTRIBUTE)),
+        });
+      }
       else if (state === "challenged") finish({ state: "challenged" });
       else if (state === "error") finish({ state: "error", message });
     });

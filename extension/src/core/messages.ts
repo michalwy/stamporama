@@ -1,4 +1,5 @@
 import type { ExtractedAttributes, ExtractedItem } from "../platform/types";
+import type { ColnectVariantFacts } from "../platform/colnect/photo";
 import type { ListingFillOutcome, ListingTask } from "../platform/listing";
 import type { CapturedLot, CaptureRefusal, PlatformCapture } from "../platform/capture";
 import type {
@@ -557,9 +558,10 @@ export interface ColnectPhotoRequest {
   type: "colnect-photo";
   colnectId: string;
 }
-/** `imageUrl` null: the stamp's page shows no picture. `challenged`: as {@link ColnectMarketFetchResponse}'s. */
+/** `imageUrl` null: the stamp's page shows no picture. `variants` null: what it says of them could not be
+ *  read (#3812). `challenged`: as {@link ColnectMarketFetchResponse}'s. */
 export type ColnectPhotoResponse =
-  | { ok: true; imageUrl: string | null }
+  | { ok: true; imageUrl: string | null; variants: ColnectVariantFacts | null }
   | { ok: false; error: string; challenged?: true };
 
 // background → content script on a **colnect.com** page: read that picture's address off the stamp's own

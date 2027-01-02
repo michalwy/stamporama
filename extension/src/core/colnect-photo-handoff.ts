@@ -31,7 +31,7 @@ export interface PhotoHandoff {
  * How a read ended.
  *
  * - `done` — the stamp's page was read; `data-photo-url` holds the picture's address, or is absent
- *   where Colnect has no picture of the stamp.
+ *   where Colnect has no picture of the stamp, and `data-photo-variants` what it says of variants.
  * - `challenged` — Colnect asked for a human, or for fewer requests. The page stops asking.
  * - `error` — the page could not be read.
  */
@@ -41,6 +41,9 @@ export const PHOTO_STATE_ATTRIBUTE = "data-photo-state";
 export const PHOTO_REQUEST_ATTRIBUTE = "data-photo-request";
 export const PHOTO_MESSAGE_ATTRIBUTE = "data-photo-message";
 export const PHOTO_URL_ATTRIBUTE = "data-photo-url";
+/** What the stamp's page says of its variants (#3812), as JSON — `null` where that could not be told. On
+ *  every `done` answer; a build from before it never sets it. */
+export const PHOTO_VARIANTS_ATTRIBUTE = "data-photo-variants";
 
 /** Validate whatever the page wrote into the element, or `null`. The item id goes into a path on
  *  Colnect, so it is checked to be a plain one. */

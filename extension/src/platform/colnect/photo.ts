@@ -13,6 +13,18 @@
 //   meta[property="og:image"]                   the first picture again, absolute
 // ```
 //
+// and, on 2027-01-02, what the same page states about variants (#3812), on seven items of each kind:
+//
+// ```
+//   #item_full_details dl                       the stamp's own facts, a dt and a dd each
+//     dt "Variants:"    dd a[href*="/stamps/list/variant/<id>"]     the stamp has variants
+//     dt ""             dd.minor_variants_dd "Has minor variants: 17"
+//     dt ""             dd.minor_variants_dd "Minor variant of #873427"
+//   #minorvariants.nested_items li[data-id]     its minor variants, each with a dl of the same labels
+// ```
+//
+// A stamp may have both kinds at once (873427, 149698), and one with neither has neither row (133204).
+//
 // It **reads only**, for `market.ts`'s reasons and in the same place: same-origin from a colnect.com
 // tab, in the collector's own session.
 
@@ -37,6 +49,16 @@ function pictureAddress(raw: string | null | undefined): string | null {
   return url.protocol === "https:" && url.hostname.endsWith(".colnect.net") ? url.href : null;
 }
 
+/** What a stamp's page states about its variants. All three empty is a statement too: it has none. */
+export interface ColnectVariantFacts {
+  /** It is one of several variants Colnect lists side by side. */
+  variants: boolean;
+  /** How many minor variants stand under it. */
+  minorVariants: number;
+  /** The item id of the stamp it is a minor variant of. */
+  minorVariantOf: string | null;
+}
+
 /** Whether a page is a stamp's own — asked before anything else is made of it. */
 export function isColnectStampPage(doc: Document): boolean {
   return doc.querySelector("#item_full_top, #item_pics_row") !== null;
@@ -53,4 +75,36 @@ export function readColnectStampPhoto(doc: Document): string | null {
     if (url) return url;
   }
   return null;
+}
+
+/**
+ * What the page states about the stamp's variants (#3812), or **null where that could not be told**: the
+ * collector decides from it whether the stamp may be picked at once, so "none" is said only of a page
+ * whose facts were found and name no variants.
+ */
+export function readColnectStampVariants(doc: Document): ColnectVariantFacts | null {
+  // The stamp's own rows only: each of its minor variants repeats the same labels about itself.
+  const own = (el: Element) => el.closest(".nested_items") === null;
+  const labels = Array.from(doc.querySelectorAll("#item_full_details dt")).filter(own);
+  if (labels.length === 0) return null;
+
+  const facts: ColnectVariantFacts = { variants: false, minorVariants: 0, minorVariantOf: null };
+  for (const dt of labels) {
+    const dd = dt.nextElementSibling;
+    if (!dd) continue;
+    if (/^\s*variants\s*:?\s*$/i.test(dt.textContent ?? "") || dd.querySelector('a[href*="/stamps/list/variant/"]')) {
+      facts.variants = true;
+    }
+    if (dd.classList.contains("minor_variants_dd")) {
+      const text = dd.textContent ?? "";
+      const count = text.match(/has minor variants\s*:\s*(\d+)/i);
+      const parent = text.match(/minor variant of\s*#\s*(\d+)/i);
+      if (count) facts.minorVariants = Number(count[1]);
+      else if (parent) facts.minorVariantOf = parent[1];
+      else return null;
+    }
+  }
+  // A list of minor variants the facts do not mention: the page is not the one mapped above.
+  if (facts.minorVariants === 0 && doc.querySelector("#minorvariants li[data-id]")) return null;
+  return facts;
 }
