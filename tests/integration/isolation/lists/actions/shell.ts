@@ -39,6 +39,21 @@ export const shellActions: readonly ActionList[] = [
     open: { setFeedbackMailAction: "is about the caller's own account: it names nobody and no collection" },
   },
   {
+    file: "lot-checks",
+    entries: {
+      startLotCheckAction: {
+        args: ({ id }) => [id("collection"), [id("photo_upload")], { amount: 30, conditionId: id("stamp_condition") }],
+        refusesOwn: NO_KEY,
+      },
+      addLotCheckPhotosAction: { args: ({ id }) => [id("collection"), id("lot_check"), [id("photo_upload")]], refusesOwn: NO_KEY },
+      updateLotCheckAction: ({ id }) => [id("collection"), id("lot_check"), { amount: 30, conditionId: id("stamp_condition.second") }],
+      correctLotCheckStampAction: ({ id }) => [id("collection"), id("lot_check"), id("lot_check_stamp"), { stampId: id("stamp.second") }],
+      readLotPhotoAgainAction: { args: ids("collection", "lot_check", "lot_check_photo"), refusesOwn: NO_KEY },
+      removeLotPhotoAction: ids("collection", "lot_check", "lot_check_photo"),
+      deleteLotCheckAction: ids("collection", "lot_check"),
+    },
+  },
+  {
     file: "ai-suggestions",
     entries: {
       saveAiApiKeyAction: { args: ({ id }) => [id("collection"), "sk-ant-typed"], refusesOwn: "checks the key with the AI service first" },

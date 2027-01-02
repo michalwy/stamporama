@@ -177,6 +177,7 @@ const calls: Record<string, RouteCall> = {
   "GET locations/[locationId]/history": { params: ({ id }) => ({ locationId: id("location") }) },
   "GET locations/[locationId]/ref-usage": { params: ({ id }) => ({ locationId: id("location") }) },
   "GET lot-group-summary": { query: ({ id }) => ({ kind: "post", id: id("facebook_post") }) },
+  "GET lot-checks/[checkId]": { params: ({ id }) => ({ checkId: id("lot_check") }) },
   "GET offers/[offerId]/composable-copies": { params: ({ id }) => ({ offerId: id("offer.preparing") }), query: pickerFilters },
   "GET offers/[offerId]/copies": { params: ({ id }) => ({ offerId: id("offer") }) },
   "POST offers/[offerId]/listed": {

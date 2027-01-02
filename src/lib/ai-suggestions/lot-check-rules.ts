@@ -35,6 +35,11 @@ export const LOT_CHECK_POLL_MS = 2_000;
 export const LOT_PHOTO_STATUSES = ["reading", "done", "no_answer", "failed"] as const;
 export type LotPhotoStatus = (typeof LOT_PHOTO_STATUSES)[number];
 
+/** Each photo's state in one word: when it changes, there is something new to show. */
+export function lotCheckProgress(photos: readonly { id: string; status: LotPhotoStatus }[]): string {
+  return photos.map((p) => `${p.id}:${p.status}`).join(",");
+}
+
 export const LOT_PHOTO_CUT_OFF_TEXT = "The read did not finish. Read this photo again.";
 export const LOT_PHOTO_TOO_MANY_TEXT = "Too many stamps on one photo. Take two closer ones.";
 export const LOT_PHOTO_NOTHING_TEXT = "No stamps found on this photo.";

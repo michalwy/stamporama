@@ -37,7 +37,7 @@ const CHIP: React.CSSProperties = {
   flexShrink: 0,
 };
 
-/** The two looks of the button, each with the radius **inside** its border, which its halves are drawn to. */
+/** The looks of the button, each with the radius **inside** its border, which its halves are drawn to. */
 const LOOK = {
   chip: { corner: "0.1875rem", style: {} },
   link: {
@@ -49,7 +49,20 @@ const LOOK = {
       color: "var(--color-text-secondary)",
     },
   },
+  /** A thumb's: on a phone screen it is the link alone, which a finger has to find. */
+  phone: {
+    corner: "0.3125rem",
+    style: {
+      fontFamily: "inherit",
+      fontWeight: 500,
+      borderRadius: "0.375rem",
+      minHeight: "2.5rem",
+      color: "var(--color-accent)",
+    },
+  },
 } satisfies Record<string, { corner: string; style: React.CSSProperties }>;
+
+const LOOK_SIZE = { link: CHIP_SIZE.row, phone: { fontSize: "0.9375rem", padding: "0 0.75rem" } };
 
 /**
  * The query a search chip runs for a stamp: the **area prefix and the number**, the vendor
@@ -213,7 +226,7 @@ export function ColnectChip({
   size?: "small" | "medium";
   /** The word on the link, where *Colnect* is already said around it: the offer's Colnect card. */
   label?: string;
-  /** `link`: drawn as the link buttons of that card, which it stands among. */
+  /** `link`: drawn as the link buttons of that card, which it stands among; `phone`: for a phone screen. */
   look?: keyof typeof LOOK;
   picture?: ColnectPicture;
 }) {
@@ -228,7 +241,7 @@ export function ColnectChip({
     ? `Open Colnect item-ID ${itemId} on colnect.com`
     : `No Colnect item-ID recorded — search colnect.com for ${searchQuery?.trim()}`;
   const joined = itemId !== null && readsPictures;
-  const { fontSize, padding } = CHIP_SIZE[look === "link" ? "row" : size];
+  const { fontSize, padding } = look === "chip" ? CHIP_SIZE[size] : LOOK_SIZE[look];
   const { corner, style } = LOOK[look];
   return (
     <span style={{ ...CHIP, alignItems: "stretch", gap: 0, fontSize, ...style }}>

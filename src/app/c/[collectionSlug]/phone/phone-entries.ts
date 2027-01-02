@@ -23,6 +23,8 @@ export const PHONE_ENTRIES: readonly PhoneEntry[] = [
   { label: "Browse by area", path: "browse", icon: "areas" },
   // #3267 — a stamp in hand, found by a photo: the AI's shortlist with held, goals and own prices.
   { label: "What stamp is this?", path: "identify", icon: "camera", needsAi: true },
+  // #3816 — a lot at a fair, from photos: which of its stamps are looked for, and whether it is worth the price.
+  { label: "Worth buying?", path: "worth-buying", icon: "lotCheck", needsAi: true },
   // #2006 — bought at a fair: seller, amount, date, what it was; completed at the desk.
   { label: "Start a purchase", path: "purchases/new", icon: "purchases" },
   // #2007 — the sales that move during the day: paid, packed, sent.

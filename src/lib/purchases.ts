@@ -28,6 +28,7 @@ import {
   type PurchaseKind,
 } from "./purchase-kind";
 import { isPurchaseStatus, statusChangeStamp, type PurchaseStatus } from "./purchase-status";
+import { assertLotCheckOpen, giveLotCheckToPurchase } from "./purchase-lot-check";
 import { settleSupplies } from "./supply-settlement";
 import { normalizePurchaseNote } from "./purchase-note";
 import type { PhonePurchaseInput } from "./phone-purchase-rules";
@@ -695,6 +696,7 @@ export async function startPurchaseOnPhone(
       throw new Error("A photo taken was not received. Take it again.");
     }
   }
+  if (input.lotCheckId) await assertLotCheckOpen(collectionId, input.lotCheckId);
 
   const header = await resolveHeader(collectionId, col.baseCurrency, "purchase", {
     contactId: input.sellerContactId,
@@ -721,6 +723,7 @@ export async function startPurchaseOnPhone(
       },
       select: { id: true },
     });
+    if (input.lotCheckId) await giveLotCheckToPurchase(tx, collectionId, input.lotCheckId, purchase.id);
     return purchase;
   });
   // After the purchase is written, since moving bytes cannot be rolled back with it. A failure here

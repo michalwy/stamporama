@@ -60,6 +60,7 @@ describe("photos on a purchase (#2011)", () => {
       description: "Stockbook",
       stampIds: [],
       photoUploadIds: [],
+      lotCheckId: null,
       ...patch,
     };
   }

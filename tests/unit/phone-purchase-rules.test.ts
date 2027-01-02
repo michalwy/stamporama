@@ -23,6 +23,7 @@ const fields: PhonePurchaseFields = {
   description: "  Stockbook Poland 1950s ",
   stampIds: ["s1", "s2", "s1", " "],
   photoUploadIds: ["u1", "u1", "u2", ""],
+  lotCheckId: "  ",
 };
 
 function read(patch: Partial<PhonePurchaseFields>) {
@@ -41,6 +42,7 @@ describe("readPhonePurchaseFields (#2006)", () => {
         description: "Stockbook Poland 1950s",
         stampIds: ["s1", "s2"],
         photoUploadIds: ["u1", "u2"],
+        lotCheckId: null,
       },
     });
   });
@@ -49,6 +51,12 @@ describe("readPhonePurchaseFields (#2006)", () => {
     const r = read({ sellerContactId: " c1 " });
     assert.ok("input" in r);
     assert.equal(r.input.sellerContactId, "c1");
+  });
+
+  it("keeps the checked lot it came from (#3816)", () => {
+    const r = read({ lotCheckId: " l1 " });
+    assert.ok("input" in r);
+    assert.equal(r.input.lotCheckId, "l1");
   });
 
   it("takes no description and no stamps", () => {

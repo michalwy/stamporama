@@ -753,6 +753,7 @@ export async function startPhonePurchaseAction(
       description: str(formData, "description"),
       stampIds: formData.getAll("stampId").map(String),
       photoUploadIds: formData.getAll("photoUploadId").map(String),
+      lotCheckId: str(formData, "lotCheckId"),
     },
     new Date().toISOString().slice(0, 10)
   );

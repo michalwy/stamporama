@@ -16,16 +16,19 @@ import { phoneButton } from "@/app/phone-screen";
 export function PhoneCameraButton({
   label,
   disabled,
+  style,
   onPicture,
 }: {
   label: string;
   disabled?: boolean;
+  /** Over the button's own look: its place in a row, or the main button's colours. */
+  style?: CSSProperties;
   onPicture: (file: File) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
-      <button type="button" disabled={disabled} onClick={() => input.current?.click()} style={BUTTON}>
+      <button type="button" disabled={disabled} onClick={() => input.current?.click()} style={{ ...BUTTON, ...style }}>
         <Icon name="camera" size="lg" />
         {label}
       </button>
