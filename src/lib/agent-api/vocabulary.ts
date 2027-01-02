@@ -384,6 +384,24 @@ function looseAliases(entry: VocabularyEntry): string[] {
     .map(foldSearchText);
 }
 
+/** Every entry `value` names: the one with that id, else those that answer to the name. None is a
+ *  value the collection does not have, several an ambiguous one — {@link resolveVocabularyValue}. */
+export function matchingVocabularyEntries(value: string, entries: readonly VocabularyEntry[]): readonly VocabularyEntry[] {
+  const trimmed = value.trim();
+  const exactId = entries.find((entry) => entry.id === trimmed);
+  if (exactId) return [exactId];
+
+  const wanted = fold(trimmed);
+  if (wanted === "") return [];
+  const matched = entries.filter((entry) => aliases(entry).includes(wanted));
+  if (matched.length > 0) return matched;
+  // Nothing named as typed: read again with diacritics and punctuation folded too (#3274), so
+  // `Lodz` names the area *Łódź*. Second, so a name that differs from another only by its accents
+  // still resolves to the one typed.
+  const loose = foldSearchText(trimmed);
+  return loose === "" ? [] : entries.filter((entry) => looseAliases(entry).includes(loose));
+}
+
 /**
  * The id behind `value`, which may be an id or a name.
  *
@@ -410,21 +428,7 @@ export function resolveVocabularyValue(
   context: { readonly vocabulary: VocabularyName; readonly parameter: string }
 ): string {
   const trimmed = value.trim();
-  const exactId = entries.find((entry) => entry.id === trimmed);
-  if (exactId) return exactId.id;
-
-  const wanted = fold(trimmed);
-  let matched = wanted === ""
-    ? []
-    : entries.filter((entry) => aliases(entry).includes(wanted));
-  // Nothing named as typed: read again with diacritics and punctuation folded too (#3274), so
-  // `Lodz` names the area *Łódź*. Second, so a name that differs from another only by its accents
-  // still resolves to the one typed.
-  if (matched.length === 0 && wanted !== "") {
-    const loose = foldSearchText(trimmed);
-    if (loose !== "") matched = entries.filter((entry) => looseAliases(entry).includes(loose));
-  }
-
+  const matched = matchingVocabularyEntries(trimmed, entries);
   if (matched.length === 1) return matched[0].id;
   if (matched.length === 0) {
     throw unknownVocabularyValue(trimmed, context.vocabulary, context.parameter, acceptedNames(entries));

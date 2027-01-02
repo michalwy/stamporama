@@ -182,6 +182,14 @@ export const importRows: Readonly<Record<string, (ask: Ask) => object>> = {
   translations: ({ id }) => ({ key: `issue.name.${id("issue")}`, language: "de", text: TYPED, replace: true }),
   stamp_names: ({ id }) => ({ stampId: id("stamp"), name: TYPED, replace: true }),
   issue_formats: ({ id }) => ({ stampId: id("stamp"), issueFormat: id("stamp_issue_format.unused") }),
+  stamp_attributes: ({ id }) => ({
+    stampId: id("stamp"),
+    color: id("stamp_color"),
+    watermark: id("stamp_watermark"),
+    paper: id("stamp_paper"),
+    printing: id("stamp_printing"),
+    replace: true,
+  }),
   issue_stamps: ({ id }) => ({
     issueId: id("issue"),
     catalogNumbers: [`${id("catalog_vendor")}: 500-502`],

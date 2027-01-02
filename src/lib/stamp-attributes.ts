@@ -363,6 +363,11 @@ export async function getStampAttributeLists(
   });
 }
 
+/** Whether the dictionary still has this row, and has it in this collection. */
+export async function stampAttributeExists(collectionId: string, kind: StampAttributeKind, attributeId: string): Promise<boolean> {
+  return (await STORES[kind].find(collectionDb(collectionId), attributeId))?.collectionId === collectionId;
+}
+
 /**
  * Say what Colnect prints for one dictionary row (#739) — the Settings → Colnect mapping, written
  * one select at a time exactly as the condition mapping is (#404).

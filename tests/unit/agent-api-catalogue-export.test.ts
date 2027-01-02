@@ -170,6 +170,14 @@ describe("a stamp's row", () => {
     name: "Mermaid",
     nameByLanguage: { pl: "Syrenka" },
     issuedYear: 1938,
+    issuedMonth: 5,
+    issuedDay: null,
+    denomination: "10 h",
+    perforation: "comb 11½",
+    color: "Red",
+    watermark: null,
+    paper: null,
+    printing: "Photogravure",
     colnectId: "1133075",
     issueFormat: null,
     hasVariants: true,
@@ -185,6 +193,11 @@ describe("a stamp's row", () => {
       name: "Mermaid",
       translatedNames: { pl: "Syrenka" },
       issuedYear: 1938,
+      issuedMonth: 5,
+      denomination: "10 h",
+      perforation: "comb 11½",
+      color: "Red",
+      printing: "Photogravure",
       catalogNumbers: ["Mi·PL 300", "Fi 280"],
       colnectId: "1133075",
       issueId: "i1",
@@ -194,7 +207,7 @@ describe("a stamp's row", () => {
 
   it("keeps `hasVariants: false` and an empty number list — both are answers", () => {
     const row = exportStampRow(
-      { ...source, parentId: "s0", name: null, nameByLanguage: {}, issuedYear: null, colnectId: null, issueFormat: "Souvenir sheet", hasVariants: false, issueId: null },
+      { ...source, parentId: "s0", name: null, nameByLanguage: {}, issuedYear: null, issuedMonth: null, issuedDay: null, denomination: null, perforation: null, color: null, watermark: null, paper: null, printing: null, colnectId: null, issueFormat: "Souvenir sheet", hasVariants: false, issueId: null },
       { catalogNumbers: [], area: null }
     );
     assert.deepEqual(row, {
@@ -389,10 +402,10 @@ describe("a CSV file", () => {
 
   it("writes a row's fields in the header's order, an absent one as an empty cell", () => {
     const row = exportStampRow(
-      { id: "s1", stampNo: 12, parentId: null, name: "Warsaw, the Mermaid", nameByLanguage: { de: "Warschau" }, issuedYear: 1938, colnectId: null, issueFormat: null, hasVariants: false, issueId: "i1" },
+      { id: "s1", stampNo: 12, parentId: null, name: "Warsaw, the Mermaid", nameByLanguage: { de: "Warschau" }, issuedYear: 1938, issuedMonth: null, issuedDay: 3, denomination: null, perforation: null, color: "Red", watermark: null, paper: null, printing: null, colnectId: null, issueFormat: null, hasVariants: false, issueId: "i1" },
       { catalogNumbers: ["Mi·PL 300", "Fi 280"], area: "Poland" }
     );
-    assert.equal(csvLine("stamps", row), 's1,12,,false,"Warsaw, the Mermaid","{""de"":""Warschau""}",1938,Mi·PL 300; Fi 280,,,i1,Poland\r\n');
+    assert.equal(csvLine("stamps", row), 's1,12,,false,"Warsaw, the Mermaid","{""de"":""Warschau""}",1938,Mi·PL 300; Fi 280,,,i1,Poland,,,Red,,,,,3\r\n');
     assert.equal(csvLine("stamps", { ...row, translatedNames: undefined }).split(",").length - 1, CSV_COLUMNS.stamps.length);
   });
 });
