@@ -14,6 +14,7 @@ runsAsTheRestrictedRole("catalogue numbers and imports", [
   "agent-api-import-issues-translations.test.ts",
   "agent-api-import-revert.test.ts",
   "agent-api-import-stamp-attributes.test.ts",
+  "agent-api-stamp-attribute-values.test.ts",
   "agent-api-import-stamp-names.test.ts",
   "agent-api-imports.test.ts",
   "agent-api-prefix-joined.test.ts",

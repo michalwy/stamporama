@@ -113,6 +113,18 @@ describe("a value that matches nothing", () => {
     assert.deepEqual(error.accepted, []);
   });
 
+  it("points to the tool that adds a colour, watermark, paper or printing, and only for those", () => {
+    for (const vocabulary of ["color", "watermark", "paper", "printing"] as const) {
+      for (const entries of [CONDITIONS, []]) {
+        assert.throws(
+          () => resolveVocabularyValue("Deep rose", entries, { vocabulary, parameter: vocabulary }),
+          (err: Error) => /ask the collector, and once they agree add it with `add_stamp_attribute_values`/.test(err.message) && !/Settings/.test(err.message)
+        );
+      }
+    }
+    assert.doesNotMatch(refusal("Deep rose")!.message, /add_stamp_attribute_values/);
+  });
+
   it("refuses a blank value rather than resolving it", () => {
     assert.ok(refusal("   "));
   });

@@ -62,6 +62,7 @@ export const catalogOperations: OperationList = {
   move_stamp_to_issue: ({ id }) => ({ stamp_id: id("stamp.second"), issue_id: id("issue.second"), from_issue_id: id("issue") }),
   create_subtype: () => ({ name: TYPED, acts_as_variant: YES }),
   update_subtype: ({ id }) => ({ subtype_id: id("stamp_subtype"), name: TYPED }),
+  add_stamp_attribute_values: () => ({ attribute: "color", names: [TYPED] }),
   create_issue_format: () => ({ name: TYPED, abbreviation: "typ" }),
   update_issue_format: ({ id }) => ({ issue_format_id: id("stamp_issue_format"), name: TYPED }),
   set_issue_format_order: ({ id }) => ({ issue_formats: [id("stamp_issue_format.unused"), id("stamp_issue_format")] }),

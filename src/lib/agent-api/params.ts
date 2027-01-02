@@ -147,7 +147,9 @@ function asBoolean(spec: ParameterSpec, supplied: unknown): boolean {
 
 function asStringArray(spec: ParameterSpec, supplied: unknown): string[] {
   if (Array.isArray(supplied)) {
-    return supplied.map((value) => asString(spec, value));
+    return supplied.map((value) =>
+      spec.answersBlankEntries && typeof value === "string" && value.trim() === "" ? value : asString(spec, value)
+    );
   }
   throw invalidRequest(
     `"${spec.name}" must be a list of strings: ${spec.description} In a query string, repeat the parameter or separate the values with commas.`,
