@@ -635,20 +635,21 @@ press the button again.
 
 ## Seeing Colnect's picture of a suggested stamp
 
-On a [card-scan tile](ai-suggestions.md#on-the-tile), rest the pointer on the **Colnect** link of a stamp
-under *It could be*: your scan and Colnect's picture of that stamp appear side by side, so you can
-compare them without opening the page. Move away and they are gone. Pressing the link still opens the
-stamp's page on Colnect.
+On a [card-scan tile](ai-suggestions.md#on-the-tile), rest the pointer on **Photo**, beside the
+**Colnect** link of a stamp under *It could be*: your scan and Colnect's picture of that stamp appear
+side by side, so you can compare them without opening the page. If it is the one, press right there:
+the tile is identified as that stamp, as with a press anywhere else on the row. Move away and the
+pictures are gone. The **Colnect** link opens the stamp's page on Colnect.
 
-Each picture is one visit to Colnect, in your own session, so the Assistant makes it only for the link
-you rest on — passing over a link asks for nothing — and only once: a picture you have seen comes back
+Each picture is one visit to Colnect, in your own session, so the Assistant makes it only for the stamp
+you rest on — passing over one asks for nothing — and only once: a picture you have seen comes back
 at once until you reload the page. It reads from a Colnect tab you have open, or opens one in the
 background the first time. The picture is the size Colnect has it, about 300 pixels tall, drawn larger.
 
 If Colnect wants to check that you are not a robot, the Assistant stops asking and the panel says so.
-Press the link, answer Colnect there, and the pictures come back.
+Press the **Colnect** link, answer Colnect there, and the pictures come back.
 
-Without the Assistant, or with a version older than this, the link works as it always did.
+Without the Assistant, or with a version too old to read the pictures, there is no **Photo** on the row.
 
 ## Clickable Stamporama links
 

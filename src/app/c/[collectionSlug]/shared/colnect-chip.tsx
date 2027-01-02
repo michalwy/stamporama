@@ -51,10 +51,32 @@ export function colnectSearchQueryFor(
   return query || null;
 }
 
-export interface ColnectChipPreview {
-  content: React.ReactNode;
-  /** The link itself was pressed, which opens Colnect. */
-  onOpen?: () => void;
+/**
+ * **Where the pointer rests to see Colnect's picture** (#3788), beside the *Colnect* link of an *It
+ * could be* row. Not the link itself (#3796): once the picture has answered which stamp this is, the
+ * pointer is standing here, and a press has to pick the stamp rather than leave for Colnect. So it is
+ * a plain span that handles no press of its own — it reaches the row's button around it.
+ */
+export function ColnectPhotoSpot({ content }: { content: React.ReactNode }) {
+  return (
+    // The panel waits for the pointer to rest, as every picture preview does (#632) — and here the
+    // wait is also what keeps a pointer passing by from sending anything to Colnect.
+    <Tooltip content={content} maxWidth="none" delay={PREVIEW_DELAY_MS} style={{ flexShrink: 0 }}>
+      <span
+        aria-hidden="true"
+        style={{
+          ...CHIP,
+          ...CHIP_SIZE.small,
+          fontFamily: "inherit",
+          padding: "0.15rem 0.5rem",
+          color: "var(--color-accent)",
+        }}
+      >
+        <Icon name="visible" size="sm" />
+        Photo
+      </span>
+    </Tooltip>
+  );
 }
 
 export function ColnectChip({
@@ -64,14 +86,13 @@ export function ColnectChip({
   searchQuery,
   /** Slightly larger variant used on the flat stamp list, which sizes its chips up. */
   size = "small",
-  preview,
+  onOpen,
 }: {
   colnectId: string | null | undefined;
   searchQuery?: string | null;
   size?: "small" | "medium";
-  /** What resting on the **catalog link** shows instead of its hint (#3788): the identify dialog's
-   * comparison with Colnect's picture. Nothing for a search — there is no page to take one from. */
-  preview?: ColnectChipPreview | null;
+  /** The **catalog link** was pressed, which opens Colnect (#3788). */
+  onOpen?: () => void;
 }) {
   const url = colnectStampUrl(colnectId);
   const searchUrl = url ? null : colnectSearchUrl(searchQuery);
@@ -80,14 +101,8 @@ export function ColnectChip({
   const label = url
     ? `Open Colnect item-ID ${colnectId?.trim()} on colnect.com`
     : `No Colnect item-ID recorded — search colnect.com for ${searchQuery?.trim()}`;
-  const shown = url ? preview : null;
   return (
-    // The preview waits for the pointer to rest, as every picture preview does (#632) — and here the
-    // wait is also what keeps a pointer passing by from sending anything to Colnect.
-    <Tooltip
-      content={shown ? shown.content : label}
-      {...(shown && { maxWidth: "none", delay: PREVIEW_DELAY_MS })}
-    >
+    <Tooltip content={label}>
       <a
         href={href}
         target="_blank"
@@ -99,7 +114,7 @@ export function ColnectChip({
         }}
         onClick={(e) => {
           e.stopPropagation();
-          shown?.onOpen?.();
+          if (url) onOpen?.();
         }}
       >
         Colnect
