@@ -222,6 +222,15 @@ export interface CatalogueExportStamp {
   /** Its translated names by language (#3194); only languages with a name. */
   readonly nameByLanguage: Record<string, string>;
   readonly issuedYear: number | null;
+  readonly issuedMonth: number | null;
+  readonly issuedDay: number | null;
+  /** What is printed on it and its dictionaries' values, by name (#3809). */
+  readonly denomination: string | null;
+  readonly perforation: string | null;
+  readonly color: string | null;
+  readonly watermark: string | null;
+  readonly paper: string | null;
+  readonly printing: string | null;
   readonly colnectId: string | null;
   /** The form it was issued in, by name; null on an ordinary stamp. */
   readonly issueFormat: string | null;
@@ -245,6 +254,14 @@ export async function readExportStamps(collectionId: string, ids: readonly strin
       parentId: true,
       name: true,
       issuedYear: true,
+      issuedMonth: true,
+      issuedDay: true,
+      denomination: true,
+      perforation: true,
+      color: { select: { name: true } },
+      watermark: { select: { name: true } },
+      paper: { select: { name: true } },
+      printing: { select: { name: true } },
       colnectId: true,
       issueFormat: { select: { name: true } },
       catalogNumbers: { select: { catalogVendorId: true, number: true } },
@@ -266,6 +283,14 @@ export async function readExportStamps(collectionId: string, ids: readonly strin
       name: row.name,
       nameByLanguage: translationsByLanguage(row.translations, (t) => t.name),
       issuedYear: row.issuedYear,
+      issuedMonth: row.issuedMonth,
+      issuedDay: row.issuedDay,
+      denomination: row.denomination,
+      perforation: row.perforation,
+      color: row.color?.name ?? null,
+      watermark: row.watermark?.name ?? null,
+      paper: row.paper?.name ?? null,
+      printing: row.printing?.name ?? null,
       colnectId: row.colnectId,
       issueFormat: row.issueFormat?.name ?? null,
       hasVariants: isUnknownVariantStamp(row),

@@ -24,7 +24,8 @@
 import { catalogPriceMarkOf, isCatalogPriceMark, type CatalogPriceMark } from "../catalog-price-mark";
 import { isChecklistKind } from "../checklist-kind";
 import type { ChecklistState, ChecklistUpdate } from "../checklist-update-rules";
-import { duplicateCatalogNumbers, type DuplicateHolder } from "./catalog-edits";
+import { STAMP_ATTRIBUTE_KINDS, isStampAttributeKind, type StampAttributeKind } from "../stamp-attribute-kinds";
+import { checkDatePart, duplicateCatalogNumbers, type DuplicateHolder } from "./catalog-edits";
 import { parseCellPrice } from "./catalog-prices";
 import { colnectIdHeld, parseAgentColnectId, type ColnectIdHolder } from "./colnect-ids";
 import { invalidRequest, isApiError } from "./errors";
@@ -34,7 +35,7 @@ import type { VocabularyEntry } from "./vocabulary";
 // -- What an import is ------------------------------------------------------------------------
 
 /** What the rows of an import change. One kind per import: a file is one tool's rows. */
-export const IMPORT_KINDS = ["colnect_ids", "catalog_numbers", "prices", "checklists", "issues", "translations", "stamp_names", "issue_formats", "issue_stamps", "stamp_variants"] as const;
+export const IMPORT_KINDS = ["colnect_ids", "catalog_numbers", "prices", "checklists", "issues", "translations", "stamp_names", "issue_formats", "issue_stamps", "stamp_variants", "stamp_attributes"] as const;
 
 export type ImportKind = (typeof IMPORT_KINDS)[number];
 
@@ -54,6 +55,7 @@ export const IMPORT_KIND_TOOL: Record<ImportKind, string> = {
   issue_formats: "update_stamps",
   issue_stamps: "add_issue_stamps",
   stamp_variants: "add_stamp_variants",
+  stamp_attributes: "update_stamp",
 };
 
 /** The most rows one file carries (#3108, the owner's figure). */
@@ -75,6 +77,7 @@ export const IMPORT_MAX_ROWS: Record<ImportKind, number> = {
   issue_formats: MAX_IMPORT_ROWS,
   issue_stamps: MAX_IMPORT_ROWS,
   stamp_variants: MAX_IMPORT_ROWS,
+  stamp_attributes: MAX_IMPORT_ROWS,
 };
 
 /** The most bytes one file carries: room for ten thousand rows of four hundred bytes each. */
@@ -96,6 +99,7 @@ export const IMPORT_MAX_LINE_CHARS: Record<ImportKind, number> = {
   issue_formats: MAX_IMPORT_LINE_CHARS,
   issue_stamps: 10_000,
   stamp_variants: 10_000,
+  stamp_attributes: MAX_IMPORT_LINE_CHARS,
 };
 
 /** What a file of `kind` may be: its rows and its longest line. */
@@ -173,7 +177,16 @@ export const IMPORT_ROW_EXAMPLE: Record<ImportKind, string> = {
   issue_formats: '{"stampId": "cmb1x…", "issueFormat": "Souvenir sheet"}',
   issue_stamps: '{"issueId": "cmi2p…", "catalogNumbers": ["Mi: 512Zf, 513Zf"], "checklist": "none"}',
   stamp_variants: '{"stampId": "cmb1x…", "numbers": "l, p, d", "subtype": "Perforation"}',
+  stamp_attributes: '{"stampId": "cmb1x…", "denomination": "10 h", "perforation": "comb 11½", "color": "Red", "issuedDay": 1, "issuedMonth": 7}',
 };
+
+/** The printed facts, the dictionaries' values and the parts of the date of issue that a
+ *  `stamp_attributes` row writes — each under the name a stamp row of `export_catalogue` carries it. */
+export const STAMP_ATTRIBUTE_TEXT_FIELDS = ["denomination", "perforation"] as const;
+export const STAMP_ATTRIBUTE_DATE_FIELDS = ["issuedYear", "issuedMonth", "issuedDay"] as const;
+export const STAMP_ATTRIBUTE_ROW_FIELDS = [...STAMP_ATTRIBUTE_TEXT_FIELDS, ...STAMP_ATTRIBUTE_KINDS, ...STAMP_ATTRIBUTE_DATE_FIELDS] as const;
+
+export type StampAttributeRowField = (typeof STAMP_ATTRIBUTE_ROW_FIELDS)[number];
 
 /** The fields a row of each kind may carry. `kind` is the export's own tag and is read past. */
 export const IMPORT_ROW_FIELDS: Record<ImportKind, readonly string[]> = {
@@ -187,6 +200,7 @@ export const IMPORT_ROW_FIELDS: Record<ImportKind, readonly string[]> = {
   issue_formats: ["stampId", "stampNo", "issueFormat"],
   issue_stamps: ["issueId", "catalogNumbers", "checklist", "sizePreset"],
   stamp_variants: ["stampId", "stampNo", "numbers", "numberMode", "catalogue", "subtype", "baseCanBeMainType", "issueId"],
+  stamp_attributes: ["stampId", "stampNo", ...STAMP_ATTRIBUTE_ROW_FIELDS, "clear", "replace"],
 };
 
 // -- The file ---------------------------------------------------------------------------------
@@ -995,6 +1009,181 @@ export function importIssueFormatGone(name: string, when: "preview" | "import"):
     : `The issue format "${name}", which the stamp had before the import, has been deleted since, so the stamp keeps the one the import gave it. Set another with \`update_stamps\`.`;
 }
 
+// -- A row of stamp attributes (#3809) --------------------------------------------------------------
+
+/** One value of a field: what is compared and stored — the text as printed, the dictionary row's id,
+ *  the number of a date's part — and how it reads in a file and in a sentence. */
+export interface StampAttributeValue {
+  readonly key: string;
+  readonly text: string;
+}
+
+/**
+ * A `stamp_attributes` row: one stamp's printed facts, its dictionary values and its date of issue,
+ * on `update_stamp`'s rules for those fields. A dictionary's value is as written: the import names it
+ * against the collection's own, as `update_stamp` does.
+ */
+export interface StampAttributesImportRow extends ImportStampRef {
+  /** Each field the row sends and its value as text. */
+  readonly sets: readonly { readonly field: StampAttributeRowField; readonly value: string }[];
+  /** The fields the row empties. */
+  readonly clear: readonly StampAttributeRowField[];
+  /** Write over a value that is there and differs — field by field, the `stamp_names` kind's rule. */
+  readonly replace: boolean;
+}
+
+function isStampAttributeRowField(value: unknown): value is StampAttributeRowField {
+  return typeof value === "string" && (STAMP_ATTRIBUTE_ROW_FIELDS as readonly string[]).includes(value);
+}
+
+function isStampDateField(field: StampAttributeRowField): field is (typeof STAMP_ATTRIBUTE_DATE_FIELDS)[number] {
+  return (STAMP_ATTRIBUTE_DATE_FIELDS as readonly string[]).includes(field);
+}
+
+const DATE_PART = { issuedYear: "year", issuedMonth: "month", issuedDay: "day" } as const;
+
+export function parseStampAttributesRow(raw: string): ParsedImportRow<StampAttributesImportRow> {
+  const object = readRowObject(raw, "stamp_attributes");
+  if (!object.ok) return object;
+  const { fields } = object;
+  const ref = readStampRef(fields);
+  if ("reason" in ref) return fail(ref.reason);
+
+  const sets: { field: StampAttributeRowField; value: string }[] = [];
+  for (const field of STAMP_ATTRIBUTE_ROW_FIELDS) {
+    const value = fields[field];
+    if (absent(value)) continue;
+    if (isStampDateField(field)) {
+      if (typeof value !== "number" || !Number.isInteger(value)) return fail(`"${field}" must be a whole number, written bare.`);
+      try {
+        checkDatePart(value, field, DATE_PART[field]);
+      } catch (err) {
+        if (isApiError(err)) return fail(err.message);
+        throw err;
+      }
+      sets.push({ field, value: String(value) });
+      continue;
+    }
+    if (typeof value !== "string") {
+      return fail(
+        isStampAttributeKind(field)
+          ? `"${field}" must be text — its name or id from \`get_collection_vocabulary\`.`
+          : `"${field}" must be text, as the catalogue prints it, in quotes.`
+      );
+    }
+    if (value.trim() === "") return fail(`"${field}" is empty. To empty the stamp's field, send "clear": ["${field}"].`);
+    sets.push({ field, value: value.trim() });
+  }
+
+  const clear: StampAttributeRowField[] = [];
+  if (!absent(fields.clear)) {
+    const named = fields.clear;
+    const accepted = STAMP_ATTRIBUTE_ROW_FIELDS.join(", ");
+    if (!Array.isArray(named)) return fail(`"clear" must be a list of the fields to empty, such as ["color"]; it takes ${accepted}.`);
+    for (const entry of named as unknown[]) {
+      const field = typeof entry === "string" ? entry.trim() : entry;
+      if (!isStampAttributeRowField(field)) return fail(`"clear" names ${JSON.stringify(entry)}, which is no field this file empties; it takes ${accepted}.`);
+      if (sets.some((set) => set.field === field)) return fail(`"${field}" is both sent and named in "clear". Send one or the other.`);
+      if (!clear.includes(field)) clear.push(field);
+    }
+  }
+  if (sets.length === 0 && clear.length === 0) {
+    return fail(`The row names a stamp and nothing to change. Add one of ${STAMP_ATTRIBUTE_ROW_FIELDS.join(", ")}, or "clear": ${IMPORT_ROW_EXAMPLE.stamp_attributes}.`);
+  }
+  if (!absent(fields.replace) && typeof fields.replace !== "boolean") return fail('"replace" must be true or false, written bare.');
+  return { ok: true, row: { ...ref, sets, clear, replace: fields.replace === true } };
+}
+
+/** One field a row asks for, and the value wanted — null where the row empties it. */
+export interface StampAttributeWant {
+  readonly field: StampAttributeRowField;
+  readonly wanted: StampAttributeValue | null;
+}
+
+/** What a row makes of one field of its stamp, from what the stamp holds now. */
+export type StampAttributeStep =
+  | { readonly step: "write"; readonly field: StampAttributeRowField; readonly wanted: StampAttributeValue | null; readonly before: StampAttributeValue | null }
+  | { readonly step: "unchanged"; readonly field: StampAttributeRowField }
+  | { readonly step: "kept"; readonly field: StampAttributeRowField; readonly current: StampAttributeValue };
+
+/**
+ * {@link stampNameStep}'s rule, field by field (#3809): a field as wanted is `unchanged`; an empty one
+ * is filled; a **different** value that is there is kept unless the row says `replace`; a field the
+ * row empties is emptied, `replace` or not.
+ */
+export function stampAttributeStep(want: StampAttributeWant, current: StampAttributeValue | null, replace: boolean): StampAttributeStep {
+  const { field, wanted } = want;
+  if ((current?.key ?? null) === (wanted?.key ?? null)) return { step: "unchanged", field };
+  if (wanted !== null && current !== null && !replace) return { step: "kept", field, current };
+  return { step: "write", field, wanted, before: current };
+}
+
+/** What each field is called in a sentence about the stamp. */
+const STAMP_ATTRIBUTE_NOUN: Record<StampAttributeRowField, string> = {
+  denomination: "denomination",
+  perforation: "perforation",
+  color: "colour",
+  watermark: "watermark",
+  paper: "paper",
+  printing: "printing method",
+  issuedYear: "year of issue",
+  issuedMonth: "month of issue",
+  issuedDay: "day of issue",
+};
+
+export function stampAttributeLabel(field: StampAttributeRowField): string {
+  return `The stamp's ${STAMP_ATTRIBUTE_NOUN[field]}`;
+}
+
+/** Values as the result file shows them: each under its field, a date's part as the number it is. */
+export function stampAttributesShown(
+  entries: readonly { readonly field: StampAttributeRowField; readonly value: StampAttributeValue | null }[]
+): Record<string, unknown> {
+  return Object.fromEntries(
+    entries.map(({ field, value }) => [field, value === null ? null : isStampDateField(field) ? Number(value.key) : value.text])
+  );
+}
+
+/** A row whose stamp already has other values, which only `"replace": true` writes over. */
+export function stampAttributesKept(kept: readonly { readonly field: StampAttributeRowField; readonly current: StampAttributeValue }[]): string {
+  const said = kept.map((entry) => `the ${STAMP_ATTRIBUTE_NOUN[entry.field]} "${entry.current.text}"`);
+  return `The stamp already has ${said.join(" and ")}, ${kept.length === 1 ? "which is" : "which are"} left as ${kept.length === 1 ? "it is" : "they are"}. A row replaces a value only with "replace": true.`;
+}
+
+/** A dictionary's value a row names or its stamp had that was deleted since. */
+export function importAttributeGone(field: StampAttributeRowField, name: string, when: "preview" | "import"): string {
+  const noun = STAMP_ATTRIBUTE_NOUN[field];
+  return when === "preview"
+    ? `The ${noun} "${name}" has been deleted since the preview, so the row was not written.`
+    : `The ${noun} "${name}", which the stamp had before the import, has been deleted since, so the row was left as the import wrote it. Set the stamp's fields with \`update_stamp\`.`;
+}
+
+/** The values of one dictionary that a file names and the collection does not have. */
+export interface ImportUnknownValues {
+  readonly field: StampAttributeKind;
+  /** How many different ones the file names; `values` lists the first of them. */
+  readonly count: number;
+  readonly values: readonly string[];
+}
+
+/** The most unknown values of one dictionary an answer lists; the rest are in the result file. */
+export const MAX_IMPORT_UNKNOWN_VALUES = 200;
+
+/** Each unknown value once, as the file first spells it, by dictionary — read as the vocabulary is,
+ *  whatever the capitals. A dictionary with none is left out. */
+export function importUnknownValues(
+  found: readonly { readonly field: StampAttributeKind; readonly value: string }[]
+): ImportUnknownValues[] {
+  return STAMP_ATTRIBUTE_KINDS.flatMap((field) => {
+    const first = new Map<string, string>();
+    for (const entry of found) {
+      const key = entry.value.toLocaleLowerCase();
+      if (entry.field === field && !first.has(key)) first.set(key, entry.value);
+    }
+    return first.size === 0 ? [] : [{ field, count: first.size, values: [...first.values()].slice(0, MAX_IMPORT_UNKNOWN_VALUES) }];
+  });
+}
+
 // -- Sentences ----------------------------------------------------------------------------------
 
 /** A row naming a target an earlier row of the file already named — the batch tools' own rule. */
@@ -1289,6 +1478,18 @@ export interface IssueFormatPayload {
   readonly before: { readonly id: string; readonly name: string } | null;
 }
 
+/** What a `stamp_attributes` row writes (#3809): each field it changes, the value wanted (null empties
+ *  it) and what the preview found there. Compared by `key` — a dictionary's value by id, so that one
+ *  renamed meanwhile is still the same; the texts are for the sentences and the result file. */
+export interface StampAttributesPayload {
+  readonly stampId: string;
+  readonly values: readonly {
+    readonly field: StampAttributeRowField;
+    readonly wanted: StampAttributeValue | null;
+    readonly before: StampAttributeValue | null;
+  }[];
+}
+
 /** What a `translations` row writes: the text, into the language, over what the preview found. */
 export interface TranslationPayload {
   readonly key: string;
@@ -1421,6 +1622,25 @@ export function readIssueFormatPayload(value: unknown): IssueFormatPayload | nul
   if (before === null) return { stampId, issueFormatId, issueFormat, before };
   if (!isRecord(before) || typeof before.id !== "string" || typeof before.name !== "string") return null;
   return { stampId, issueFormatId, issueFormat, before: { id: before.id, name: before.name } };
+}
+
+function readAttributeValue(value: unknown): StampAttributeValue | null | undefined {
+  if (value === null) return null;
+  return isRecord(value) && typeof value.key === "string" && typeof value.text === "string" ? { key: value.key, text: value.text } : undefined;
+}
+
+/** A stored `stamp_attributes` payload read back, or null when it is not one. */
+export function readStampAttributesPayload(value: unknown): StampAttributesPayload | null {
+  if (!isRecord(value) || typeof value.stampId !== "string" || !Array.isArray(value.values) || value.values.length === 0) return null;
+  const values: StampAttributesPayload["values"][number][] = [];
+  for (const item of value.values) {
+    if (!isRecord(item) || !isStampAttributeRowField(item.field)) return null;
+    const wanted = readAttributeValue(item.wanted);
+    const before = readAttributeValue(item.before);
+    if (wanted === undefined || before === undefined) return null;
+    values.push({ field: item.field, wanted, before });
+  }
+  return { stampId: value.stampId, values };
 }
 
 /** A stored payload read back as its kind's, or null when it is not one — a row of another build. */
@@ -1573,7 +1793,8 @@ export interface ImportRowVerdict {
     | StampNamesPayload
     | IssueFormatPayload
     | IssueStampsPayload
-    | StampVariantsPayload;
+    | StampVariantsPayload
+    | StampAttributesPayload;
 }
 
 /** A row of an import as it is stored. */
@@ -1730,6 +1951,9 @@ export interface AgentImportPreview {
   /** Where the kind's tool warns: how many warnings the rows to write carry, and the first of them. */
   readonly warningCount?: number;
   readonly warnings?: readonly ImportWarning[];
+  /** For `stamp_attributes` (#3809): the colours, watermarks, papers and printings the file names and
+   *  the collection does not have, each once — what to add before the file is sent again. */
+  readonly unknownValues?: readonly ImportUnknownValues[];
   /** Every row with its verdict, as a file — once, within a quarter of an hour. */
   readonly resultUrl: string;
   readonly resultExpiresAt: string;

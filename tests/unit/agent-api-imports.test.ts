@@ -24,6 +24,7 @@ import {
   importCurrencyMismatch,
   importDetailWithMade,
   importIssueFormatId,
+  importUnknownValues,
   importFileLimits,
   importListStampText,
   importProblem,
@@ -38,10 +39,15 @@ import {
   parseCatalogNumbersRow,
   parseChecklistRow,
   parseColnectIdRow,
+  MAX_IMPORT_UNKNOWN_VALUES,
+  stampAttributesKept,
+  stampAttributesShown,
+  stampAttributeStep,
   parseIssueFormatRow,
   parseIssueRow,
   parseIssueStampsRow,
   parsePriceRow,
+  parseStampAttributesRow,
   parseStampNamesRow,
   parseStampVariantsRow,
   parseTranslationRow,
@@ -55,6 +61,7 @@ import {
   readIssuePayload,
   readIssueStampsPayload,
   readPricePayload,
+  readStampAttributesPayload,
   readStampNamesPayload,
   readStampVariantsPayload,
   readTranslationPayload,
@@ -91,7 +98,7 @@ function reason<R>(parsed: ParsedImportRow<R>): string {
 
 describe("an import's kind", () => {
   it("is one of the tools a file can stand in for", () => {
-    assert.deepEqual([...IMPORT_KINDS], ["colnect_ids", "catalog_numbers", "prices", "checklists", "issues", "translations", "stamp_names", "issue_formats", "issue_stamps", "stamp_variants"]);
+    assert.deepEqual([...IMPORT_KINDS], ["colnect_ids", "catalog_numbers", "prices", "checklists", "issues", "translations", "stamp_names", "issue_formats", "issue_stamps", "stamp_variants", "stamp_attributes"]);
     assert.equal(isImportKind("prices"), true);
     assert.equal(isImportKind("stamp_names"), true);
     assert.equal(isImportKind("issue_formats"), true);
@@ -110,12 +117,13 @@ describe("an import's kind", () => {
       issue_formats: "update_stamps",
       issue_stamps: "add_issue_stamps",
       stamp_variants: "add_stamp_variants",
+      stamp_attributes: "update_stamp",
     });
   });
 
   it("decides how long a file and a line may be: a checklist row is a whole checklist, and fewer fit a preview (#3109)", () => {
     assert.deepEqual(importFileLimits(null), { maxRows: MAX_IMPORT_ROWS, maxLineChars: MAX_IMPORT_LINE_CHARS });
-    for (const kind of ["colnect_ids", "catalog_numbers", "prices", "translations", "stamp_names", "issue_formats"] as const) {
+    for (const kind of ["colnect_ids", "catalog_numbers", "prices", "translations", "stamp_names", "issue_formats", "stamp_attributes"] as const) {
       assert.deepEqual(importFileLimits(kind), { maxRows: 10_000, maxLineChars: 2_000 }, kind);
     }
     // An issue's numbers may be listed one by one, in several catalogues (#3110).
@@ -143,6 +151,7 @@ describe("an import's kind", () => {
     assert.equal(parseIssueFormatRow(fill(IMPORT_ROW_EXAMPLE.issue_formats)).ok, true);
     assert.equal(parseIssueStampsRow(IMPORT_ROW_EXAMPLE.issue_stamps).ok, true);
     assert.equal(parseStampVariantsRow(fill(IMPORT_ROW_EXAMPLE.stamp_variants)).ok, true);
+    assert.equal(parseStampAttributesRow(fill(IMPORT_ROW_EXAMPLE.stamp_attributes)).ok, true);
   });
 });
 
@@ -944,6 +953,126 @@ describe("an issue_formats row (#3728)", () => {
     assert.equal(readIssueFormatPayload({ ...payload, before: "f2" }), null);
     assert.equal(readIssueFormatPayload({ ...payload, issueFormatId: undefined }), null);
     assert.equal(readIssueFormatPayload("x"), null);
+  });
+});
+
+describe("a stamp_attributes row (#3809)", () => {
+  const read = (fields: Record<string, unknown>) => parseStampAttributesRow(JSON.stringify({ stampId: "s1", ...fields }));
+
+  it("is one stamp, the fields it sends and the fields it empties", () => {
+    assert.deepEqual(row(read({ denomination: " 10 h ", color: "Red", issuedDay: 1, issuedMonth: 7, clear: ["paper", "paper"], replace: true })), {
+      stampId: "s1",
+      stampNo: null,
+      sets: [
+        { field: "denomination", value: "10 h" },
+        { field: "color", value: "Red" },
+        { field: "issuedMonth", value: "7" },
+        { field: "issuedDay", value: "1" },
+      ],
+      clear: ["paper"],
+      replace: true,
+    });
+    assert.deepEqual(row(parseStampAttributesRow('{"stampNo": 3, "clear": ["issuedYear"], "watermark": null}')), {
+      stampId: null,
+      stampNo: 3,
+      sets: [],
+      clear: ["issuedYear"],
+      replace: false,
+    });
+  });
+
+  it("is refused with what is wrong with it", () => {
+    for (const [fields, said] of [
+      [{}, /names a stamp and nothing to change/],
+      [{ clear: [] }, /names a stamp and nothing to change/],
+      [{ replace: true }, /names a stamp and nothing to change/],
+      [{ denomination: 10 }, /"denomination" must be text, as the catalogue prints it/],
+      [{ color: 5 }, /"color" must be text — its name or id/],
+      [{ perforation: " " }, /"perforation" is empty.*"clear": \["perforation"\]/],
+      [{ issuedMonth: 13 }, /"issuedMonth" must be between 1 and 12/],
+      [{ issuedDay: 0 }, /"issuedDay" must be between 1 and 31/],
+      [{ issuedYear: 1700 }, /"issuedYear" must be between 1840 and 2100/],
+      [{ issuedDay: "1" }, /"issuedDay" must be a whole number, written bare/],
+      [{ issuedDay: 1.5 }, /"issuedDay" must be a whole number/],
+      [{ clear: "color" }, /"clear" must be a list/],
+      [{ clear: ["name"] }, /"clear" names "name", which is no field this file empties; it takes denomination, /],
+      [{ color: "Red", clear: ["color"] }, /"color" is both sent and named in "clear"/],
+      [{ color: "Red", replace: "yes" }, /"replace" must be true or false/],
+      [{ colour: "Red" }, /"colour" is not a field of a stamp_attributes row/],
+      [{ issueFormat: "Bl" }, /"issueFormat" is not a field of a stamp_attributes row/],
+    ] as const) {
+      assert.match(reason(read(fields)), said, JSON.stringify(fields));
+    }
+    assert.match(reason(parseStampAttributesRow('{"color": "Red"}')), /The row names no stamp/);
+  });
+
+  it("fills an empty field, keeps another value unless it says replace, and empties what it clears", () => {
+    const red = { key: "c1", text: "Red" };
+    const blue = { key: "c2", text: "Blue" };
+    const want = { field: "color", wanted: red } as const;
+    assert.deepEqual(stampAttributeStep(want, null, false), { step: "write", field: "color", wanted: red, before: null });
+    assert.deepEqual(stampAttributeStep(want, { key: "c1", text: "Renamed since" }, false), { step: "unchanged", field: "color" });
+    assert.deepEqual(stampAttributeStep(want, blue, false), { step: "kept", field: "color", current: blue });
+    assert.deepEqual(stampAttributeStep(want, blue, true), { step: "write", field: "color", wanted: red, before: blue });
+    assert.deepEqual(stampAttributeStep({ field: "color", wanted: null }, blue, false), { step: "write", field: "color", wanted: null, before: blue });
+    assert.deepEqual(stampAttributeStep({ field: "color", wanted: null }, null, false), { step: "unchanged", field: "color" });
+  });
+
+  it("shows a date's part as a number and the rest as text, and says what was kept", () => {
+    const perforation = { key: "11½", text: "11½" };
+    assert.deepEqual(
+      stampAttributesShown([
+        { field: "perforation", value: perforation },
+        { field: "issuedMonth", value: { key: "7", text: "7" } },
+        { field: "color", value: null },
+      ]),
+      { perforation: "11½", issuedMonth: 7, color: null }
+    );
+    assert.match(stampAttributesKept([{ field: "perforation", current: perforation }]), /already has the perforation "11½", which is left as it is\..*"replace": true/);
+    assert.match(
+      stampAttributesKept([{ field: "perforation", current: perforation }, { field: "color", current: { key: "c1", text: "Red" } }]),
+      /the perforation "11½" and the colour "Red", which are left as they are/
+    );
+  });
+
+  it("names each unknown value once, by dictionary, and lists no more than an answer holds", () => {
+    assert.deepEqual(
+      importUnknownValues([
+        { field: "paper", value: "Thin" },
+        { field: "color", value: "Carmine" },
+        { field: "color", value: "carmine" },
+        { field: "color", value: "Olive" },
+      ]),
+      [
+        { field: "color", count: 2, values: ["Carmine", "Olive"] },
+        { field: "paper", count: 1, values: ["Thin"] },
+      ]
+    );
+    assert.deepEqual(importUnknownValues([]), []);
+    const many = importUnknownValues(Array.from({ length: MAX_IMPORT_UNKNOWN_VALUES + 5 }, (_, i) => ({ field: "color" as const, value: `c${i}` })));
+    assert.equal(many[0].count, MAX_IMPORT_UNKNOWN_VALUES + 5);
+    assert.equal(many[0].values.length, MAX_IMPORT_UNKNOWN_VALUES);
+  });
+
+  it("keeps each field it writes and what there was", () => {
+    const payload = {
+      stampId: "s1",
+      values: [
+        { field: "color", wanted: { key: "c1", text: "Red" }, before: null },
+        { field: "issuedDay", wanted: null, before: { key: "1", text: "1" } },
+      ],
+    };
+    assert.deepEqual(readStampAttributesPayload(JSON.parse(JSON.stringify(payload))), payload);
+    for (const broken of [
+      "x",
+      { stampId: "s1", values: [] },
+      { values: payload.values },
+      { stampId: "s1", values: [{ field: "name", wanted: null, before: null }] },
+      { stampId: "s1", values: [{ field: "color", wanted: null }] },
+      { stampId: "s1", values: [{ field: "color", wanted: "c1", before: null }] },
+    ]) {
+      assert.equal(readStampAttributesPayload(broken), null, JSON.stringify(broken));
+    }
   });
 });
 

@@ -716,7 +716,8 @@ page, a dealer's list or Colnect, so that you do not type in what it could have.
 - **write a whole part of your catalogue to a file** — an area with or without the areas under it,
   a handful of issues, or one checklist, narrowed by years if you like — for work that goes over
   hundreds or thousands of stamps at once, such as matching an area against Colnect. You say what
-  the file should hold: the issues, the stamps (with their names in your other languages, so the
+  the file should hold: the issues, the stamps (with their names in your other languages, and their
+  denomination, perforation, colour, watermark, paper, printing and date of issue, so the
   file shows which still lack one), the checklists, the catalogue prices you recorded
   (every edition, or one), and how many copies you hold of each stamp per condition — numbers only,
   never the copies themselves. The assistant is told only **where the file is and how many rows it
@@ -724,9 +725,9 @@ page, a dealer's list or Colnect, so that you do not type in what it could have.
   what keeps a job over three thousand stamps from filling it up. This changes nothing, so a
   **read only** token is enough;
 - **make thousands of changes from a file** — Colnect item-IDs, catalogue numbers, catalogue
-  prices, checklists, new issues, translations or stamps' names for a whole area in one go, instead of a hundred
-  at a time. It works in three steps, and nothing in your catalogue changes before the last (see
-  *Changes from a file*, below);
+  prices, checklists, new issues, translations, stamps' names or their colours, perforations and
+  dates for a whole area in one go, instead of a hundred at a time. It works in three steps, and
+  nothing in your catalogue changes before the last (see *Changes from a file*, below);
 - **add an issue format, and rename, recolour and reorder them, or say whether its stamps
   [count towards the series](collections.md#entries-that-are-not-part-of-the-series)**, as *Settings → Issue formats* does,
   and translate their names with the other translations. A name or abbreviation one of your issue
@@ -769,6 +770,10 @@ the same kind, never through the conversation. One file holds up to 10,000 chang
 - **stamps' issue formats** — each line one stamp and the form it was issued in: a souvenir sheet, a
   stamp from one, a booklet pane, by its name or abbreviation in your *Settings → Issue formats*. It
   serves stamps you have had for years as well as those a file of new issues has just made;
+- **what the catalogue says of a stamp** — each line one stamp and any of its denomination,
+  perforation, colour, watermark, paper, printing, and year, month and day of issue, and which of
+  them to empty. The colour, watermark, paper and printing are ones you have in *Settings →
+  Attributes*, by name. Only the stamp the line names changes, not its variants;
 - **stamps for issues you already have** — each line one issue and the numbers to add to it, exactly
   as when the assistant adds stamps to one issue: they join the issue's first standard checklist,
   the checklist the line names, or none. An issue with no checklist is given one for them;
@@ -795,10 +800,15 @@ kept, unless the line says to replace it; a stamp with no name is given the one 
 a name the line says to take off is taken off. A file of issue formats has no such
 rule: a stamp that has **another issue format** gets the one in the file, as when the assistant
 sets a few at a time, and the line says which one it replaces. An issue format you do not have is
-refused, and none is added to your settings. Ask it to show you that before you let it go on. For a file of checklists it is
-also told, line by line, what the assistant is always told when it changes checklists: which stamps
-would end up on **two checklists of the same type**, and which on **none**. Those lines are still
-written — a warning is for you to decide on, not a refusal.
+refused, and none is added to your settings. A file of what the catalogue says of stamps follows the
+names' rule for each field on its own: an empty field is filled, one that **already has another
+value** keeps it unless the line says to replace it, and one line can do both — it says which values
+it kept. A colour, watermark, paper or printing you do not have is refused, and the assistant is
+told each of them once: add them in *Settings → Attributes* and let it preview the same file again.
+Ask it to show you that before you let it go on. For a file of checklists it is also told, line by
+line, what the assistant is always told when it changes checklists: which stamps would end up on
+**two checklists of the same type**, and which on **none**. Those lines are still written — a
+warning is for you to decide on, not a refusal.
 
 Only on **apply** are the lines that were to be written, written — each by the same rule as when
 the assistant changes one stamp, so everything that is refused there is refused here too. Three
@@ -810,8 +820,8 @@ things hold:
   as *changed since preview*; the assistant can preview a new file against what is there now. A
   checklist counts as changed when its name, its type, a name in another language, its stamps or
   their order is no longer what the preview found — or when it has been deleted.
-  A translation, a stamp's name or its issue format is left alone in the same way when it is no
-  longer what the preview found. A new
+  A translation, a stamp's name, its issue format or a field such as its colour is left alone in the
+  same way when it is no longer what the preview found. A new
   issue has nothing that could have changed: if another stamp has taken one of its numbers in the
   meantime, that line is refused, as it would be one at a time, and nothing of it is created. The
   same holds for added stamps and variants; variants are also left alone when the number of the stamp
@@ -821,29 +831,30 @@ things hold:
   A new issue, a new checklist, a new stamp or a new variant is made once however often the file is
   applied, and the assistant is told which issue, which stamps or which checklist each line made.
 
-A file never takes anything **off** a stamp — no Colnect item-ID, number or price is removed this
-way — and the lines are applied in the order of the file, so a run of stamps renumbered by one has
-to start from its far end; the preview says so when it does not. A file of checklists can take
-stamps off a checklist, as the assistant can; it never deletes a checklist. A file of translations
-writes translations and removes none. A file of stamps' names takes a name off only where a line
-says so. A file of issue formats never makes a stamp an ordinary one again: ask the assistant to do
-that without a file. A file needs a **read and write**
-token. Nothing is sent to Colnect: an item-ID is recorded on your stamp, as always.
+A file never takes a Colnect item-ID, a number or a price **off** a stamp — and the lines are
+applied in the order of the file, so a run of stamps renumbered by one has to start from its far
+end; the preview says so when it does not. A file of checklists can take stamps off a checklist, as
+the assistant can; it never deletes a checklist. A file of translations writes translations and
+removes none. A file of stamps' names, or of what the catalogue says of them, takes something off
+only where a line says so. A file of issue formats never makes a stamp an ordinary one again: ask
+the assistant to do that without a file. A file needs a **read and write** token. Nothing is sent to
+Colnect: an item-ID is recorded on your stamp, as always.
 
 **Undoing a file.** For **7 days** after a file was applied, the assistant can **revert** it: every
 line it wrote is put back as it was before — a Colnect item-ID, a catalogue number, a price, a
-translation, a stamp's name or its issue format goes back to what it was, and one that was empty is
-emptied again; a checklist it
-changed gets back its name, its names in other languages, its stamps and their order; and **what
-the file created is deleted** — a new checklist, a new issue with the stamps it made, the stamps and
-variants it added. A checklist made only to hold added stamps goes with them, unless it holds others
-by then or an album prints it. The lines are undone from the last to the first. Two things are never undone:
+translation, a stamp's name, its issue format, its colour or another field goes back to what it was,
+and one that was empty is emptied again; a checklist it changed gets back its name, its names in
+other languages, its stamps and their order; and **what the file created is deleted** — a new
+checklist, a new issue with the stamps it made, the stamps and variants it added. A checklist made
+only to hold added stamps goes with them, unless it holds others by then or an album prints it. The
+lines are undone from the last to the first. Two things are never undone:
 
-- **Anything you changed since.** A line whose stamp, number, price, checklist, translation, name or issue
-  format is no longer what the file wrote is left alone and reported as *changed since the import*, so a revert
-  never throws away your later work. An issue the file created that has since gained a stamp of
-  yours counts as changed in the same way, and so does an added stamp that you have since moved or
-  given variants: undo the file of variants first, then the file of their stamps.
+- **Anything you changed since.** A line whose stamp, number, price, checklist, translation, name,
+  issue format or other field is no longer what the file wrote is left alone and reported as
+  *changed since the import*, so a revert never throws away your later work. An issue the file
+  created that has since gained a stamp of yours counts as changed in the same way, and so does an
+  added stamp that you have since moved or given variants: undo the file of variants first, then the
+  file of their stamps.
 - **A stamp that has since gained a copy.** A new issue is deleted only together with every stamp it
   made, and only when none of them has a copy — or an offer, an auction lot, a price
   observation or a trade line. Otherwise that line is refused with the reason, and the issue stays

@@ -253,6 +253,17 @@ describe("export_catalogue and one-time file links (#3107)", () => {
       id[key] = created.id;
     };
     await stamp("w300", { name: "Mermaid 300", areaId: poland.id, issueKey: "warsaw", year: 1938, mi: "300", fi: "280", colnectId: "1133075" });
+    // Its printed facts, its colour and the rest of its date (#3809).
+    await prisma.stamp.update({
+      where: { id: id.w300 },
+      data: {
+        denomination: "10 gr",
+        perforation: "11½, line",
+        issuedMonth: 5,
+        issuedDay: 3,
+        color: { create: { collectionId, name: "Red", sortOrder: 0 } },
+      },
+    });
     // A stamp's translated name (#3194), as an issue's is.
     await prisma.stampTranslation.create({ data: { stampId: id.w300, language: "pl", name: "Syrenka 300" } });
     await stamp("w300a", { name: "Mermaid 300a", areaId: poland.id, issueKey: "warsaw", year: 1938, mi: "300a", parentKey: "w300", subtypeId: variety.id });
@@ -450,6 +461,11 @@ describe("export_catalogue and one-time file links (#3107)", () => {
           name: "Mermaid 300",
           translatedNames: { pl: "Syrenka 300" },
           issuedYear: 1938,
+          issuedMonth: 5,
+          issuedDay: 3,
+          denomination: "10 gr",
+          perforation: "11½, line",
+          color: "Red",
           catalogNumbers: ["Mi·PL 300", "Fi 280"],
           colnectId: "1133075",
           issueId: id.warsaw,
@@ -460,6 +476,9 @@ describe("export_catalogue and one-time file links (#3107)", () => {
       assert.equal(variant.parentStampId, id.w300);
       assert.equal(variant.hasVariants, false);
       assert.equal("colnectId" in variant, false, "a field with nothing to say is left out");
+      for (const field of ["denomination", "perforation", "color", "watermark", "paper", "printing", "issuedMonth", "issuedDay"]) {
+        assert.equal(field in variant, false, `${field}: a variant does not state its parent's`);
+      }
       assert.equal("translatedNames" in variant, false, "a stamp without translated names says none");
       assert.equal(byId.get(id.w301)!.issueFormat, "Souvenir sheet");
       assert.deepEqual(byId.get(id.c1)!.catalogNumbers, ["Mi·GGX1"]);
@@ -587,10 +606,10 @@ describe("export_catalogue and one-time file links (#3107)", () => {
       assert.match(response.headers.get("content-disposition") ?? "", /^attachment; filename="catalogue-export-\d{8}-\d{4}\.csv"$/);
       const lines = (await response.text()).split("\r\n");
       assert.equal(lines.pop(), "", "the file ends with a line break");
-      assert.equal(lines[0], "stampId,stampNo,parentStampId,hasVariants,name,translatedNames,issuedYear,catalogNumbers,colnectId,issueFormat,issueId,area");
+      assert.equal(lines[0], "stampId,stampNo,parentStampId,hasVariants,name,translatedNames,issuedYear,catalogNumbers,colnectId,issueFormat,issueId,area,denomination,perforation,color,watermark,paper,printing,issuedMonth,issuedDay");
       assert.equal(lines.length - 1, answer.rows.stamps);
       const [, stampNo] = lines[1].split(",");
-      assert.equal(lines[1], `${id.w300},${stampNo},,true,Mermaid 300,"{""pl"":""Syrenka 300""}",1938,Mi·PL 300; Fi 280,1133075,,${id.warsaw},Poland`);
+      assert.equal(lines[1], `${id.w300},${stampNo},,true,Mermaid 300,"{""pl"":""Syrenka 300""}",1938,Mi·PL 300; Fi 280,1133075,,${id.warsaw},Poland,10 gr,"11½, line",Red,,,,5,3`);
       assert.equal(lines[2].split(",")[2], id.w300, "a variant names its parent");
     });
 

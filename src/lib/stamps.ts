@@ -818,6 +818,47 @@ export async function setStampColnectAsParent(ownerId: string, collectionId: str
   await collectionDb(collectionId).stamp.update({ where: { id: stampId }, data: { colnectAsParent: value } });
 }
 
+/** The catalogue facts of a stamp a file of them writes (#3809): what is printed, the four
+ *  dictionaries' values by id, and the date of issue. */
+export interface StampFacts {
+  denomination: string | null;
+  perforation: string | null;
+  colorId: string | null;
+  watermarkId: string | null;
+  paperId: string | null;
+  printingId: string | null;
+  issuedYear: number | null;
+  issuedMonth: number | null;
+  issuedDay: number | null;
+}
+
+/**
+ * Write only the facts named, **while each of them still holds what `expected` says** — and answer
+ * whether they did. One statement, so a change made meanwhile is never written over, and the name,
+ * the numbers and every field not named are not touched at all, where the stamp form's write
+ * (`updateStampWithCatalog`) restates them.
+ */
+export async function writeStampFacts(
+  ownerId: string,
+  collectionId: string,
+  stampId: string,
+  facts: Partial<StampFacts>,
+  expected: Partial<StampFacts>
+): Promise<boolean> {
+  await assertStampOwner(ownerId, collectionId, stampId);
+  await assertCollectionReferences(collectionId, {
+    color: [facts.colorId],
+    watermark: [facts.watermarkId],
+    paper: [facts.paperId],
+    printing: [facts.printingId],
+  });
+  const { count } = await collectionDb(collectionId).stamp.updateMany({
+    where: { id: stampId, collectionId, ...expected },
+    data: facts,
+  });
+  return count === 1;
+}
+
 /** Whether a stamp is an umbrella, and whether it can also be the main type (#2873) — what the stamp
  *  form needs to offer the option, which only an umbrella has. */
 export async function getStampMainTypeOption(

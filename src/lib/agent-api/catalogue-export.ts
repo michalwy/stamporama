@@ -189,6 +189,16 @@ export interface ExportStampRow {
   /** Per-language names, keyed by ISO 639-1 code; absent when none is recorded (#3194). */
   readonly translatedNames?: Readonly<Record<string, string>>;
   readonly issuedYear?: number;
+  readonly issuedMonth?: number;
+  readonly issuedDay?: number;
+  /** The face value and the perforation as printed, and the dictionaries' values by name (#3809) —
+   *  under the names a `stamp_attributes` file takes them. */
+  readonly denomination?: string;
+  readonly perforation?: string;
+  readonly color?: string;
+  readonly watermark?: string;
+  readonly paper?: string;
+  readonly printing?: string;
   /** Every catalogue's number, labelled as everywhere (`Mi·PL 200`), the area's primary first. */
   readonly catalogNumbers: readonly string[];
   /** The Colnect item-ID; absent when the stamp carries none. */
@@ -207,6 +217,14 @@ export interface ExportStampSource {
   readonly name: string | null;
   readonly nameByLanguage: Readonly<Record<string, string>>;
   readonly issuedYear: number | null;
+  readonly issuedMonth: number | null;
+  readonly issuedDay: number | null;
+  readonly denomination: string | null;
+  readonly perforation: string | null;
+  readonly color: string | null;
+  readonly watermark: string | null;
+  readonly paper: string | null;
+  readonly printing: string | null;
   readonly colnectId: string | null;
   readonly issueFormat: string | null;
   readonly hasVariants: boolean;
@@ -226,6 +244,14 @@ export function exportStampRow(
     name: row.name ?? undefined,
     translatedNames: Object.keys(row.nameByLanguage).length > 0 ? { ...row.nameByLanguage } : undefined,
     issuedYear: row.issuedYear ?? undefined,
+    issuedMonth: row.issuedMonth ?? undefined,
+    issuedDay: row.issuedDay ?? undefined,
+    denomination: row.denomination ?? undefined,
+    perforation: row.perforation ?? undefined,
+    color: row.color ?? undefined,
+    watermark: row.watermark ?? undefined,
+    paper: row.paper ?? undefined,
+    printing: row.printing ?? undefined,
     catalogNumbers: [...extra.catalogNumbers],
     colnectId: row.colnectId ?? undefined,
     issueFormat: row.issueFormat ?? undefined,
@@ -444,6 +470,15 @@ export const CSV_COLUMNS: Record<CatalogueExportKind, readonly string[]> = {
     "issueFormat",
     "issueId",
     "area",
+    // Added later (#3809), so after the columns a program may already read by position.
+    "denomination",
+    "perforation",
+    "color",
+    "watermark",
+    "paper",
+    "printing",
+    "issuedMonth",
+    "issuedDay",
   ],
   checklists: ["checklistId", "issueId", "name", "translatedNames", "type", "stampIds"],
   prices: ["stampId", "edition", "condition", "certificate", "format", "amount", "currency", "mark", "unsettled"],
