@@ -2090,6 +2090,12 @@ function CandidateRow({
   );
   const node = members.find((m) => m.stampId === candidate.stampId) ?? null;
   const label = candidateLabel(candidate);
+  /** The stamp of this issue that carries a Colnect item-ID, by its leading number: what Colnect's
+   * page names only by that ID (#3812). */
+  const nameOnColnect = (colnectId: string) => {
+    const other = members.find((m) => m.colnectId?.trim() === colnectId);
+    return other ? (catalogChipLabels(other.catalogNumbers, vendorMap, primaryVendorId)[0]?.label ?? null) : null;
+  };
   /** A row the AI filled (#3181): how sure it was, as a word beside the title, and what it saw, as
    * one line under it — the row presses the same as any other. */
   const ai = candidate.ai ?? null;
@@ -2291,6 +2297,7 @@ function CandidateRow({
                               collectionId={collectionId}
                               colnectId={node.colnectId.trim()}
                               scan={scan}
+                              nameOf={nameOnColnect}
                             />
                           ),
                           onOpen: noteColnectOpened,

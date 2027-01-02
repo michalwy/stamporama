@@ -68,6 +68,7 @@ import {
   PHOTO_REQUEST_ATTRIBUTE,
   PHOTO_STATE_ATTRIBUTE,
   PHOTO_URL_ATTRIBUTE,
+  PHOTO_VARIANTS_ATTRIBUTE,
   type PhotoHandoffState,
 } from "../core/colnect-photo-handoff";
 import {
@@ -115,6 +116,7 @@ import type {
   RateBuyerRequest,
   RateBuyerResponse,
 } from "../core/messages";
+import type { ColnectVariantFacts } from "../platform/colnect/photo";
 
 // The content script that runs on a **registered instance's own origin** (#409) — registered
 // dynamically as profiles are (`background/instance-scripts.ts`), because a self-hosted instance has
@@ -624,16 +626,26 @@ async function pumpMarket(): Promise<void> {
 
 // ── The Colnect photo handoff (#3788) ────────────────────────────────────────
 // The market's two motions on a tenth node, for one stamp's page: no `running`, since the page that
-// asked draws the wait itself, and then the picture's address on `data-photo-url`.
+// asked draws the wait itself, and then the picture's address on `data-photo-url` and what the page says of
+// the stamp's variants on `data-photo-variants`.
 
 const photosHandled = new Set<string>();
 
-function reportPhoto(requestId: string, state: PhotoHandoffState, message: string, imageUrl: string | null): void {
+function reportPhoto(
+  requestId: string,
+  state: PhotoHandoffState,
+  message: string,
+  read: { imageUrl: string | null; variants: ColnectVariantFacts | null } | null
+): void {
   const el = document.getElementById(PHOTO_ELEMENT_ID);
   // Another stamp's read may have taken the node meanwhile; an answer goes only to its own question.
   if (!el || parsePhotoHandoff(el.textContent)?.requestId !== requestId) return;
-  if (imageUrl) el.setAttribute(PHOTO_URL_ATTRIBUTE, imageUrl);
+  if (read?.imageUrl) el.setAttribute(PHOTO_URL_ATTRIBUTE, read.imageUrl);
   else el.removeAttribute(PHOTO_URL_ATTRIBUTE);
+  // Always written for a page that was read, "could not tell" included: its absence is how the page knows
+  // an Assistant from before #3812.
+  if (read) el.setAttribute(PHOTO_VARIANTS_ATTRIBUTE, JSON.stringify(read.variants ?? null));
+  else el.removeAttribute(PHOTO_VARIANTS_ATTRIBUTE);
   el.setAttribute(PHOTO_MESSAGE_ATTRIBUTE, message);
   el.setAttribute(PHOTO_REQUEST_ATTRIBUTE, requestId);
   // The state last: the page reacts to it and finds the rest already there.
@@ -657,7 +669,7 @@ async function pumpPhoto(): Promise<void> {
     return;
   }
   if (!res) reportPhoto(handoff.requestId, "error", "The Assistant stopped before the picture was read.", null);
-  else if (res.ok) reportPhoto(handoff.requestId, "done", "", res.imageUrl);
+  else if (res.ok) reportPhoto(handoff.requestId, "done", "", res);
   else reportPhoto(handoff.requestId, res.challenged ? "challenged" : "error", res.error, null);
 }
 

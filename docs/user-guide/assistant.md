@@ -646,6 +646,18 @@ you rest on — passing over one asks for nothing — and only once: a picture y
 at once until you reload the page. It reads from a Colnect tab you have open, or opens one in the
 background the first time. The picture is the size Colnect has it, about 300 pixels tall, drawn larger.
 
+Under Colnect's picture stands what its page says about **variants**, so you can tell whether to pick the
+stamp at once or to look closer first:
+
+- **Has variants**: Colnect lists other variants beside it.
+- **17 minor variants**: that many stand under it. A stamp can have both.
+- **Minor variant of …**: it is itself a minor variant of the stamp named. Where that stamp is in the same
+  issue here and carries its Colnect ID, you see its catalogue number; otherwise its Colnect number.
+- **No variants on Colnect**, in green: the page was read and lists none of these.
+
+*Could not tell whether it has variants* says nothing about the stamp: open its page with the **Colnect**
+link. *Update the Assistant to see variants here* means that your Assistant is from before this.
+
 If Colnect wants to check that you are not a robot, the Assistant stops asking and the panel says so.
 Press the **Colnect** link, answer Colnect there, and the pictures come back.
 

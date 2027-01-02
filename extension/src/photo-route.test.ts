@@ -133,20 +133,29 @@ async function askForPicture(colnectId: string, answer: () => { status: number; 
     request: node.getAttribute("data-photo-request"),
     state: node.getAttribute("data-photo-state"),
     url: node.getAttribute("data-photo-url"),
+    variants: node.getAttribute("data-photo-variants"),
     message: node.getAttribute("data-photo-message"),
   };
 }
 
 describe("a stamp's Colnect picture, from the page's question to its answer (#3794)", () => {
   it("arrives from a Colnect tab that has read nothing before, for one page read", async () => {
-    const body = `<html><head></head><body><div id="item_full_top"><div id="item_pics_row"><div class="item_z_pic"><img data-src="//i.colnect.net/f/5914/599/Eagle.jpg" src="data:image/gif;base64,R0lGOD"></div></div></div></body></html>`;
+    const body = `<html><head></head><body><div id="item_full_top"><div id="item_pics_row"><div class="item_z_pic"><img data-src="//i.colnect.net/f/5914/599/Eagle.jpg" src="data:image/gif;base64,R0lGOD"></div></div><div id="item_full_details"><dl><dt></dt><dd class="minor_variants_dd"><a><strong>Minor variant of #136748</strong></a></dd></dl></div></div></body></html>`;
     assert.deepEqual(await askForPicture("873427", () => ({ status: 200, body })), {
       fetched: ["/en/stamps/stamp/873427"],
       request: "r1",
       state: "done",
       url: "https://i.colnect.net/f/5914/599/Eagle.jpg",
+      variants: '{"variants":false,"minorVariants":0,"minorVariantOf":"136748"}',
       message: "",
     });
+  });
+
+  it("says that what the page tells of variants could not be read, which is not the same as none (#3812)", async () => {
+    const body = `<html><head></head><body><div id="item_full_top"><div id="item_pics_row"></div></div></body></html>`;
+    const res = await askForPicture("873427", () => ({ status: 200, body }));
+    assert.equal(res.state, "done");
+    assert.equal(res.variants, "null");
   });
 
   it("says that Colnect challenged the browser, and asks no second time", async () => {
@@ -154,6 +163,7 @@ describe("a stamp's Colnect picture, from the page's question to its answer (#37
     const res = await askForPicture("873427", () => ({ status: 200, body }));
     assert.equal(res.state, "challenged");
     assert.equal(res.url, null);
+    assert.equal(res.variants, null);
     assert.equal(res.fetched.length, 1);
   });
 

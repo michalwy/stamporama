@@ -89,7 +89,12 @@ import {
   type ColnectMarketLotRead,
   type ColnectMarketOfferRead,
 } from "../platform/colnect/market";
-import { colnectStampPath, isColnectStampPage, readColnectStampPhoto } from "../platform/colnect/photo";
+import {
+  colnectStampPath,
+  isColnectStampPage,
+  readColnectStampPhoto,
+  readColnectStampVariants,
+} from "../platform/colnect/photo";
 import {
   COLNECT_LIST_WRITE_PATH,
   colnectCondQtyBody,
@@ -1182,7 +1187,8 @@ async function readColnectSale(saleCode: string): Promise<ColnectSaleFetchRespon
   return { ok: true, items: readColnectSalePage(answer.doc) };
 }
 
-/** Read the address of a stamp's picture off its own page (#3788). What the page *says* is
+/** Read the address of a stamp's picture (#3788) and what is said of its variants (#3812) off its own
+ *  page, one request for both. What the page *says* is
  *  `platform/colnect/photo.ts`'s answer. */
 async function readColnectPhoto(colnectId: string): Promise<ColnectPhotoFetchResponse> {
   const res = await fetch(colnectStampPath(colnectId), {
@@ -1191,7 +1197,11 @@ async function readColnectPhoto(colnectId: string): Promise<ColnectPhotoFetchRes
   });
   const answer = await readColnectAnswer(res, isColnectStampPage);
   if ("error" in answer) return answer;
-  return { ok: true, imageUrl: readColnectStampPhoto(answer.doc) };
+  return {
+    ok: true,
+    imageUrl: readColnectStampPhoto(answer.doc),
+    variants: readColnectStampVariants(answer.doc),
+  };
 }
 
 /**

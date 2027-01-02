@@ -10,17 +10,37 @@
 //   - a challenge stops the reading. It starts again once the collector has opened Colnect from a
 //     row's link — where the challenge is answered — or after a while. Never by asking on regardless.
 
+/**
+ * What Colnect says of the stamp's variants (#3812), which is what the collector decides on whether to
+ * pick the stamp at once. `unread` and `outdated` are kept apart from a `read` that names none: neither
+ * says anything about the stamp.
+ */
+export type ColnectVariants =
+  | {
+      state: "read";
+      /** It is one of several variants Colnect lists side by side. */
+      variants: boolean;
+      /** How many minor variants stand under it. */
+      minorVariants: number;
+      /** The Colnect item-ID of the stamp it is a minor variant of. */
+      minorVariantOf: string | null;
+    }
+  /** The page was read, and what it says of variants could not be told. */
+  | { state: "unread" }
+  /** The Assistant is from before it read them. */
+  | { state: "outdated" };
+
 /** What one question to the Assistant came back with. */
 export type ColnectPhotoAnswer =
-  | { state: "done"; imageUrl: string | null }
+  | { state: "done"; imageUrl: string | null; variants: ColnectVariants }
   | { state: "challenged" }
   | { state: "error"; message: string };
 
 /** What the panel for one stamp has to show. */
 export type ColnectPhotoView =
   | { state: "waiting" }
-  | { state: "photo"; imageUrl: string }
-  | { state: "none" }
+  | { state: "photo"; imageUrl: string; variants: ColnectVariants }
+  | { state: "none"; variants: ColnectVariants }
   | { state: "challenged" }
   | { state: "error"; message: string };
 
@@ -42,11 +62,36 @@ export function colnectPictureUrl(raw: string | null): string | null {
   }
 }
 
+/** The variants as the Assistant wrote them on the node, `null` where it wrote nothing. Anything that is
+ *  not wholly the contract is `unread`, never "no variants". */
+export function parseColnectVariants(raw: string | null): ColnectVariants {
+  if (raw === null) return { state: "outdated" };
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return { state: "unread" };
+  }
+  if (typeof data !== "object" || data === null) return { state: "unread" };
+  const { variants, minorVariants, minorVariantOf } = data as Record<string, unknown>;
+  if (
+    typeof variants !== "boolean" ||
+    typeof minorVariants !== "number" ||
+    !Number.isInteger(minorVariants) ||
+    minorVariants < 0 ||
+    !(minorVariantOf === null || (typeof minorVariantOf === "string" && /^\d+$/.test(minorVariantOf)))
+  ) {
+    return { state: "unread" };
+  }
+  return { state: "read", variants, minorVariants, minorVariantOf };
+}
+
 function viewOf(answer: ColnectPhotoAnswer): ColnectPhotoView {
   if (answer.state === "challenged") return CHALLENGED;
   if (answer.state === "error") return answer;
   const imageUrl = colnectPictureUrl(answer.imageUrl);
-  return imageUrl ? { state: "photo", imageUrl } : { state: "none" };
+  const { variants } = answer;
+  return imageUrl ? { state: "photo", imageUrl, variants } : { state: "none", variants };
 }
 
 export interface ColnectPhotoReads {

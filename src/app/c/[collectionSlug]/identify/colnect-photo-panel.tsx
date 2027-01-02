@@ -5,7 +5,7 @@ import { Icon } from "@/app/icons";
 import { THUMB_OBJECT_FIT } from "@/app/photo-viewer";
 import { photoFullUrl, photoThumbUrl } from "../inventory/photo-thumb";
 import { askAssistantForColnectPhoto } from "./assistant-photo-handoff";
-import { createColnectPhotoReads, type ColnectPhotoView } from "./colnect-photo-reads";
+import { createColnectPhotoReads, type ColnectPhotoView, type ColnectVariants } from "./colnect-photo-reads";
 
 /** One for the page, so a picture read for one tile is there for the rest of the card — and for the
  *  next card. */
@@ -15,7 +15,7 @@ const reads = createColnectPhotoReads({ ask: askAssistantForColnectPhoto });
 export const noteColnectOpened = () => reads.openedColnect();
 
 /** Each picture's box. Fixed, so the panel keeps its place when the picture arrives; the two and their
- *  captions stay under half of an ordinary window's height, which is what lets the panel open above or
+ *  lines under them stay under half of an ordinary window's height, which is what lets the panel open above or
  *  below the spot rather than over it. */
 const PICTURE_SIZE = "22rem";
 
@@ -36,9 +36,12 @@ export function ColnectPhotoPanel({
   collectionId,
   colnectId,
   scan,
+  nameOf,
 }: {
   collectionId: string;
   colnectId: string;
+  /** What the catalogue here calls the stamp with this Colnect item-ID, where it is at hand. */
+  nameOf: (colnectId: string) => string | null;
   /** Null for a piece with no picture left: Colnect's is then shown alone. */
   scan: PanelScan | null;
 }) {
@@ -58,11 +61,90 @@ export function ColnectPhotoPanel({
           caption={scan.label}
         />
       )}
-      {view.state === "photo" ? (
-        <ColnectPicture key={view.imageUrl} imageUrl={view.imageUrl} />
-      ) : (
-        <Picture caption="Colnect">{wordsFor(view)}</Picture>
+      <span style={{ display: "flex", flexDirection: "column", gap: "0.375rem" }}>
+        {view.state === "photo" ? (
+          <ColnectPicture key={view.imageUrl} imageUrl={view.imageUrl} />
+        ) : (
+          <Picture caption="Colnect">{wordsFor(view)}</Picture>
+        )}
+        {/* Its line is there from the start, so the panel keeps its size when the answer comes. */}
+        <span
+          style={{
+            display: "flex",
+            justifyContent: "center",
+            gap: "0.375rem",
+            width: PICTURE_SIZE,
+            height: "1.5rem",
+          }}
+        >
+          {(view.state === "photo" || view.state === "none") && (
+            <VariantMarks variants={view.variants} nameOf={nameOf} />
+          )}
+        </span>
+      </span>
+    </span>
+  );
+}
+
+/**
+ * Whether the stamp may be picked at once or its variants have to be followed first (#3812). Green is
+ * said only of a page that was read and names none; what could not be told is plain grey words.
+ */
+function VariantMarks({
+  variants,
+  nameOf,
+}: {
+  variants: ColnectVariants;
+  nameOf: (colnectId: string) => string | null;
+}) {
+  if (variants.state === "outdated") {
+    return <VariantMark tone="unknown">Update the Assistant to see variants here</VariantMark>;
+  }
+  if (variants.state === "unread") {
+    return <VariantMark tone="unknown">Could not tell whether it has variants</VariantMark>;
+  }
+  const { variants: has, minorVariants, minorVariantOf } = variants;
+  if (!has && minorVariants === 0 && minorVariantOf === null) {
+    return <VariantMark tone="none">No variants on Colnect</VariantMark>;
+  }
+  return (
+    <>
+      {has && <VariantMark tone="some">Has variants</VariantMark>}
+      {minorVariants > 0 && (
+        <VariantMark tone="some">
+          {minorVariants === 1 ? "1 minor variant" : `${minorVariants} minor variants`}
+        </VariantMark>
       )}
+      {minorVariantOf !== null && (
+        <VariantMark tone="some">Minor variant of {nameOf(minorVariantOf) ?? `#${minorVariantOf}`}</VariantMark>
+      )}
+    </>
+  );
+}
+
+const VARIANT_TONE = {
+  some: { color: "var(--color-warning)", background: "var(--color-warning-soft)", border: "1px solid var(--color-warning-border)" },
+  none: { color: "var(--color-success)", background: "var(--color-success-soft)", border: "1px solid var(--color-success-border)" },
+  unknown: { color: "var(--color-text-muted)", background: "transparent", border: "1px dashed var(--color-border-strong)" },
+} as const;
+
+function VariantMark({ tone, children }: { tone: keyof typeof VARIANT_TONE; children: ReactNode }) {
+  return (
+    <span
+      style={{
+        ...VARIANT_TONE[tone],
+        display: "inline-flex",
+        alignItems: "center",
+        gap: "0.25rem",
+        minWidth: 0,
+        padding: "0 0.5rem",
+        borderRadius: "999px",
+        fontWeight: tone === "unknown" ? 400 : 600,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {tone === "none" && <Icon name="check" size="xs" />}
+      <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{children}</span>
     </span>
   );
 }
