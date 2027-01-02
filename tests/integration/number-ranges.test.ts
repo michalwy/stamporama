@@ -369,12 +369,13 @@ describe("ranges of catalogue numbers in place of the years (#3822)", () => {
     });
 
     it("refuses what is no number, two series, and a range written backwards", async () => {
-      for (const query of [
+      const refused: Record<string, string>[] = [
         { number_from: "Bl" },
         { number_from: "1-99" },
         { number_from: "1", number_to: "Bl 3" },
         { number_from: "99", number_to: "1" },
-      ]) {
+      ];
+      for (const query of refused) {
         const { status, body } = await get("/stamps", query);
         assert.equal(status, 400, JSON.stringify(query));
         assert.match(body.error!.message, /number_from/);
