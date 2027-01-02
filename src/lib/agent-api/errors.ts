@@ -15,6 +15,8 @@
 // Pure: no Prisma, no `next/server`, no `server-only`. The route turns an `ApiError` into a
 // response; nothing here knows what a response is.
 
+import { isStampAttributeKind } from "../stamp-attribute-kinds";
+
 /**
  * The codes, with the status each maps to. The map **is** the enumeration — an agent branching on a
  * code and a maintainer choosing a status read the same line, and a code cannot be added without a
@@ -132,17 +134,23 @@ function withArticle(noun: string): string {
   return /^[aeiou]/i.test(noun) ? `an ${noun}` : `a ${noun}`;
 }
 
+/** What an unknown colour, watermark, paper or printing is answered with besides the names there are. */
+const ADD_ONCE_AGREED =
+  "If it is a new one, ask the collector, and once they agree add it with `add_stamp_attribute_values`.";
+
 export function unknownVocabularyValue(
   value: string,
   vocabulary: string,
   parameter: string,
   accepted: readonly string[]
 ): ApiError {
+  // Four dictionaries can be added to from here, once the collector agrees (#3811).
+  const addable = isStampAttributeKind(vocabulary);
   return new ApiError(
     "invalid_request",
     accepted.length === 0
-      ? `"${value}" is not ${withArticle(vocabulary)} in this collection, and this collection has no ${vocabulary} configured at all. Ask the collector to add one in Settings.`
-      : `"${value}" is not ${withArticle(vocabulary)} in this collection. Send one of the accepted names, or the id from \`get_collection_vocabulary\`, as "${parameter}".`,
+      ? `"${value}" is not ${withArticle(vocabulary)} in this collection, and this collection has no ${vocabulary} configured at all. ${addable ? ADD_ONCE_AGREED : "Ask the collector to add one in Settings."}`
+      : `"${value}" is not ${withArticle(vocabulary)} in this collection. Send one of the accepted names, or the id from \`get_collection_vocabulary\`, as "${parameter}".${addable ? ` ${ADD_ONCE_AGREED}` : ""}`,
     accepted
   );
 }

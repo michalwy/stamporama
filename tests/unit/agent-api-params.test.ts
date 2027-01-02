@@ -169,4 +169,13 @@ describe("agent API parameter parsing", () => {
     // A plain Error: only a bad registry entry reaches this, and an agent did nothing wrong.
     assert.throws(() => requiredString(params, "year"), (error: unknown) => !isApiError(error));
   });
+
+  it("refuses a blank entry of a list, unless the operation answers each entry on its own (#3811)", () => {
+    const names: ParameterSpec = { name: "names", in: "body", type: "string[]", required: true, description: "Names." };
+    const read = (spec: ParameterSpec, values: unknown[]) =>
+      stringList(parseParameters([spec], { path: {}, query: new URLSearchParams(), body: { names: values } }), "names");
+    assert.throws(() => read(names, ["Carmine", " "]), isApiError);
+    assert.deepEqual(read({ ...names, answersBlankEntries: true }, [" Carmine ", " "]), ["Carmine", " "]);
+    assert.throws(() => read({ ...names, answersBlankEntries: true }, ["Carmine", 7]), isApiError);
+  });
 });

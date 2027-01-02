@@ -205,6 +205,7 @@
     "action valuation-methods.ts#setValuationMethodRoleAction",
     "operation add_carrier_service",
     "operation add_postage_stamps",
+    "operation add_stamp_attribute_values",
     "operation create_area",
     "operation create_carrier",
     "operation create_certificate_requirements",

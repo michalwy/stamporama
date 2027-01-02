@@ -129,6 +129,7 @@ import { lotCopiesOperations } from "./operations/lot-copies";
 import { shippingOperations } from "./operations/shipping";
 import { frankingOperations } from "./operations/franking";
 import { catalogEditsOperations } from "./operations/catalog-edits";
+import { stampAttributesOperations } from "./operations/stamp-attributes";
 import { subtypesOperations } from "./operations/subtypes";
 import { issueFormatsOperations } from "./operations/issue-formats";
 import { stampListOperations } from "./operations/stamp-list";
@@ -195,6 +196,8 @@ const OPERATION_LISTS: readonly (readonly Operation[])[] = [
   frankingOperations,
   catalogEditsOperations,
   subtypesOperations,
+  // The colours, watermarks, papers and printings, added to with the collector's agreement (#3811).
+  stampAttributesOperations,
   // The issue-format dictionary and the stamp list (#2445).
   issueFormatsOperations,
   stampListOperations,

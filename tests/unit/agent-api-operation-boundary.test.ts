@@ -788,6 +788,39 @@ describe("the agent API's operation modules (#2445)", () => {
 });
 
 /**
+ * **The four stamp-attribute dictionaries are added to, and nothing else** (#3811). Renaming, ordering
+ * and deleting a value, and what Colnect calls it, stay in Settings.
+ */
+const STAMP_ATTRIBUTE_BOUNDARY = new Map<string, string>([
+  ["updateStampAttribute", "renames a value"],
+  ["deleteStampAttribute", "deletes a value"],
+  ["reorderStampAttributes", "rewrites the collector's dragged order of values"],
+  ["setStampAttributeColnectValue", "changes what Colnect's word for a value is read as"],
+]);
+
+describe("the agent API's operation modules (#3811)", () => {
+  it("reach no domain function that renames, deletes, reorders or maps a stamp attribute's value", () => {
+    const breaches: string[] = [];
+    for (const file of operationModules()) {
+      for (const { name, from } of importedBindings(file)) {
+        const why = STAMP_ATTRIBUTE_BOUNDARY.get(name);
+        if (why) breaches.push(`${path.relative(ROOT, file)} imports \`${name}\` from "${from}" — it ${why}`);
+      }
+    }
+    assert.deepEqual(breaches, [], `The agent adds values to these dictionaries, and nothing else (#3811).\n  ${breaches.join("\n  ")}`);
+  });
+
+  it("would notice one, because the walk sees the write that is allowed", () => {
+    const names = importedBindings(path.join(AGENT_API, "operations/stamp-attributes.ts")).map((binding) => binding.name);
+    assert.ok(names.includes("createStampAttribute"), "the walk did not see `createStampAttribute` in operations/stamp-attributes.ts");
+    const domain = readFileSync(path.join(ROOT, "src/lib/stamp-attributes.ts"), "utf8");
+    for (const name of STAMP_ATTRIBUTE_BOUNDARY.keys()) {
+      assert.match(domain, new RegExp(`export async function ${name}\\(`), `\`${name}\` is not an export of src/lib/stamp-attributes.ts any more`);
+    }
+  });
+});
+
+/**
  * **The catalogue writes create and correct, and never delete, move or reorder** (#1438). An issue,
  * a stamp or a variant is created and its names, numbers and attributes corrected; deleting one,
  * moving a stamp to another issue or under another parent, merging two issues, moving an issue to

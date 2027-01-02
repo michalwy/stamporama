@@ -46,6 +46,9 @@ export interface ParameterSpec {
    * (#708 extends the same shape to the collection's own configurable vocabularies).
    */
   readonly values?: readonly string[];
+  /** A list whose handler answers each entry on its own and refuses a blank one there, so that it does
+   *  not refuse the whole call (#3811). Without it a blank entry is a request error. */
+  readonly answersBlankEntries?: true;
 }
 
 /** A parameter value after parsing. `undefined` means an optional parameter was not supplied. */

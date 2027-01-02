@@ -702,6 +702,12 @@ page, a dealer's list or Colnect, so that you do not type in what it could have.
   acts as a variant unless the assistant says it is an entry of its own, such as a plate flaw. A name
   you already have, in any mix of capitals, is refused. Deleting a subtype, reordering them, choosing
   the default and changing whether one acts as a variant stay in Settings.
+- **add colours, watermarks, papers and printing methods to your lists** in *Settings → Attributes*,
+  when a catalogue names one you do not have yet. The assistant is told to **ask you first**: it shows
+  you the missing names, each next to the closest ones you already have, and adds the ones you agree
+  to, up to a hundred in one go. They go at the end of the list and can be used straight away. A name
+  you already have, in any mix of capitals, is not added twice, and nothing is ever added on the way
+  while it corrects a stamp or reads a file. Renaming, reordering and deleting stay in Settings;
 - **set a stamp's [issue format](collections.md#issue-formats)** — souvenir sheet, stamp from a
   souvenir sheet, booklet pane… — or take it off, which makes it an ordinary stamp again, exactly as
   the stamp form's *Issue format* field does. It can do this for many stamps at once: asked to *set
@@ -804,7 +810,8 @@ refused, and none is added to your settings. A file of what the catalogue says o
 names' rule for each field on its own: an empty field is filled, one that **already has another
 value** keeps it unless the line says to replace it, and one line can do both — it says which values
 it kept. A colour, watermark, paper or printing you do not have is refused, and the assistant is
-told each of them once: add them in *Settings → Attributes* and let it preview the same file again.
+told each of them once: let it add the ones you agree to, or add them yourself in *Settings →
+Attributes*, and let it preview the same file again.
 Ask it to show you that before you let it go on. For a file of checklists it is also told, line by
 line, what the assistant is always told when it changes checklists: which stamps would end up on
 **two checklists of the same type**, and which on **none**. Those lines are still written — a
