@@ -4,11 +4,11 @@
 // Every read is a visit to a page on Colnect in the collector's own session, and Colnect stops a
 // browser that makes too many (#3247). So:
 //
-//   - a stamp is asked for only while its link is being looked at — never in advance;
-//   - one read at a time; of the links passed meanwhile only the one still looked at is read next;
+//   - a stamp is asked for only while its *Photo* spot is being looked at — never in advance;
+//   - one read at a time; of the spots passed meanwhile only the one still looked at is read next;
 //   - what was read is kept until the page is reloaded, "Colnect has no picture" included;
-//   - a challenge stops the reading. It starts again once the collector has opened Colnect from one of
-//     these links — where the challenge is answered — or after a while. Never by asking on regardless.
+//   - a challenge stops the reading. It starts again once the collector has opened Colnect from a
+//     row's link — where the challenge is answered — or after a while. Never by asking on regardless.
 
 /** What one question to the Assistant came back with. */
 export type ColnectPhotoAnswer =
@@ -52,7 +52,7 @@ function viewOf(answer: ColnectPhotoAnswer): ColnectPhotoView {
 export interface ColnectPhotoReads {
   subscribe(onChange: () => void): () => void;
   view(colnectId: string): ColnectPhotoView;
-  /** The pointer rests on this stamp's link. Returns what to call when it leaves. */
+  /** The pointer rests on this stamp's *Photo* spot. Returns what to call when it leaves. */
   look(colnectId: string): () => void;
   /** The collector opened Colnect from a link: a challenge can have been answered there. */
   openedColnect(): void;

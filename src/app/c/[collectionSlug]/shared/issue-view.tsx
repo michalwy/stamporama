@@ -27,7 +27,7 @@ import { CatalogNumberChip } from "./catalog-number-chip";
 import { IssueFormatChip } from "@/app/c/[collectionSlug]/shared/issue-format-chip";
 import { EntityNoChip } from "./entity-no-chip";
 import { StalePriceIcon } from "./stale-price-icon";
-import { ColnectChip, colnectSearchQueryFor, type ColnectChipPreview } from "./colnect-chip";
+import { ColnectChip, ColnectPhotoSpot, colnectSearchQueryFor } from "./colnect-chip";
 import { SubtypeChip } from "./subtype-chip";
 import { CopyCountBadge } from "./copy-count-badge";
 import { GoalMark } from "@/app/c/[collectionSlug]/goals/goal-mark";
@@ -387,7 +387,7 @@ export function StampDetailLine({
   onSetPrice,
   onOpenCopies,
   compact = false,
-  colnectPreview,
+  colnectPhoto,
 }: {
   node: StampNodeData;
   vendorMap: VendorMap;
@@ -407,8 +407,9 @@ export function StampDetailLine({
    * way first, ending in an ellipsis, with the whole run in its tooltip. The main catalogue's chip
    * keeps its place, since it is what the row is read by. */
   compact?: boolean;
-  /** What resting on the Colnect link shows (#3788) — the *It could be* list's alone. */
-  colnectPreview?: ColnectChipPreview | null;
+  /** Colnect's picture of the stamp, shown by resting on a spot of its own beside the Colnect link
+   * (#3788, #3796) — the *It could be* list's alone. `onOpen`: the link was pressed. */
+  colnectPhoto?: { content: React.ReactNode; onOpen: () => void } | null;
 }) {
   const primaryCN = primaryVendorId
     ? node.catalogNumbers.find((cn) => cn.catalogVendorId === primaryVendorId) ?? null
@@ -448,10 +449,11 @@ export function StampDetailLine({
         ))
       )}
       <IssueFormatChip collectionId={collectionId} issueFormatId={node.issueFormatId} />
+      {colnectPhoto && <ColnectPhotoSpot content={colnectPhoto.content} />}
       <ColnectChip
         colnectId={node.colnectId}
         searchQuery={colnectSearchQueryFor(primaryCN ?? secondaryCNs[0], vendorMap)}
-        preview={colnectPreview}
+        onOpen={colnectPhoto?.onOpen}
       />
       <SubtypeChip subtype={node.subtype} />
       <CopyCountBadge

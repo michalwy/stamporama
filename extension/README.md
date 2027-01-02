@@ -440,7 +440,7 @@ than drives. An offer on Colnect's **Check Colnect market** writes a `MarketTask
 
 ### Reading a stamp's Colnect picture (#3788)
 
-Resting the pointer on a suggestion's *Colnect* link in the tile identify dialog asks for one thing:
+Resting the pointer on a suggestion's *Photo* spot in the tile identify dialog asks for one thing:
 the address of the picture on that stamp's page. A tenth handoff node,
 `stamporama-assistant-colnect-photo` (`src/core/colnect-photo-handoff.ts`); the worker
 (`src/background/colnect-photo.ts`) reads one stamp at a time through the market read's tab, and

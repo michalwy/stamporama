@@ -1570,7 +1570,7 @@ function CandidateShortlist({
    *  collector's hint when they gave one (#3206). */
   onSuggest: (hint?: string) => void;
   onIdentifyAs: (pick: TileStampPick) => void;
-  /** The piece's picture, held beside Colnect's when a row's *Colnect* link is hovered (#3788). */
+  /** The piece's picture, held beside Colnect's when a row's *Photo* spot is hovered (#3788). */
   scan: PanelScan | null;
   /** Open the reference comparison on a possibility (#1005); absent where there is no picture of the
    * piece to compare. */
@@ -2283,8 +2283,8 @@ function CandidateRow({
                   vendorMap={vendorMap}
                   primaryVendorId={primaryVendorId}
                   compact
-                  colnectPreview={
-                    readsColnectPhotos && node.colnectId
+                  colnectPhoto={
+                    readsColnectPhotos && node.colnectId?.trim()
                       ? {
                           content: (
                             <ColnectPhotoPanel

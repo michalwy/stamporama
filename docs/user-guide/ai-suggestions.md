@@ -86,7 +86,8 @@ the main catalogue's number as a chip with the other catalogues' numbers beside 
 (hover them for the whole run), and **compare** and **✕** as two small buttons in its corner. The
 list keeps a fixed height and scrolls inside, so a long list never pushes *Just identified* off the
 column. With the [Stamporama Assistant](assistant.md#seeing-colnects-picture-of-a-suggested-stamp),
-resting the pointer on a row's **Colnect** link shows Colnect's picture of the stamp beside your scan.
+resting the pointer on a row's **Photo** shows Colnect's picture of the stamp beside your scan, and
+pressing there picks the stamp like the rest of the row.
 
 Under the rows, one quiet line says who suggested them, how soon after the cut and what the read
 cost, with **Suggest again**. Suggesting again replaces only the AI's rows: the ones you added stay,

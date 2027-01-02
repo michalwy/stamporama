@@ -16,7 +16,7 @@ export const noteColnectOpened = () => reads.openedColnect();
 
 /** Each picture's box. Fixed, so the panel keeps its place when the picture arrives; the two and their
  *  captions stay under half of an ordinary window's height, which is what lets the panel open above or
- *  below the link rather than over it. */
+ *  below the spot rather than over it. */
 const PICTURE_SIZE = "22rem";
 
 /** The piece in hand, as the panel shows it beside Colnect's picture. */
@@ -27,9 +27,9 @@ export interface PanelScan {
 
 /**
  * The piece's scan and **Colnect's picture of the suggested stamp, side by side** (#3788) — what hovering
- * a suggestion's *Colnect* link shows, in place of opening the page, looking and closing it.
+ * a suggestion's *Photo* spot shows, in place of opening the page, looking and closing it.
  *
- * It is the content of the link's tooltip, so it exists exactly while the pointer rests there: being
+ * It is the content of that spot's tooltip, so it exists exactly while the pointer rests there: being
  * drawn is what asks for the picture, and being taken away is what stops asking.
  */
 export function ColnectPhotoPanel({
@@ -77,7 +77,7 @@ function wordsFor(view: Exclude<ColnectPhotoView, { state: "photo" }>): ReactNod
       return (
         <>
           <Icon name="warning" size="sm" /> Colnect wants to check that you are not a robot, so the
-          Assistant stopped asking it. Press the link and answer it there, then come back.
+          Assistant stopped asking it. Press the Colnect link and answer it there, then come back.
         </>
       );
     case "error":
