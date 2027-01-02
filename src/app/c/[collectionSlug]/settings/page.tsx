@@ -46,7 +46,6 @@ import { listAssistantTokens } from "@/lib/api-tokens";
 import { listOAuthGrants } from "@/lib/oauth-server";
 import { mcpResourceUrl } from "@/lib/oauth-rules";
 import { appBaseUrl } from "@/lib/app-url";
-import { getCollectionPhotoStorageBytes } from "@/lib/photos";
 import { getStorageCacheStatus } from "@/lib/storage-cache";
 import { getAppReleaseDate, getAppVersionLabel } from "@/lib/version";
 import { describeClosedOfferPhotoTtl } from "@/lib/offer-photo-cleanup-rules";
@@ -127,7 +126,6 @@ export default async function SettingsPage({ params, searchParams }: SettingsPag
     assistantTokens,
     connectedApps,
     accountCollections,
-    photoStorageBytes,
     storageCache,
     titleLanguages,
     mailSettings,
@@ -173,7 +171,6 @@ export default async function SettingsPage({ params, searchParams }: SettingsPag
     // The account's connected apps and its collections (#2728): a connection reaches several.
     listOAuthGrants(session.user.id),
     getCollectionsByOwner(session.user.id),
-    getCollectionPhotoStorageBytes(session.user.id, collection.id),
     getStorageCacheStatus(session.user.id, collection.id),
     getCollectionTitleLanguages(session.user.id, collection.id),
     getMailSettings(session.user.id, collection.id),
@@ -271,9 +268,9 @@ export default async function SettingsPage({ params, searchParams }: SettingsPag
               : DEFAULT_VALUATION_METHOD
           }
           valuationMethodRoles={valuationMethodRoles}
-          photoStorageBytes={photoStorageBytes}
-          // Beside the figure above and never added to it (#591): the storage figure is how much of
-          // the collector's data is held, this is how much disk the instance is using as scratch.
+          // Beside the storage figure, which the panel asks for itself (#3799), and never added to it
+          // (#591): that one is how much of the collector's data is held, this is how much disk the
+          // instance is using as scratch.
           storageCache={storageCache}
           appVersion={getAppVersionLabel()}
           appReleaseDate={getAppReleaseDate()}

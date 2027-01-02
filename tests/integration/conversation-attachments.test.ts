@@ -181,7 +181,8 @@ describe("files on conversation log entries (#2150)", () => {
       assert.deepEqual(shown?.attachments.map((a) => a.fileName), ["blik.png", "certificate.pdf"]);
 
       const storage = await getCollectionPhotoStorageBytes(userId, collectionId);
-      assert.equal(storage, png.length + PDF.length, "attachments count in the collection's storage");
+      const thumb = await getStorage(rows[0].storageBackend).stat(rows[0].thumbKey!);
+      assert.equal(storage, png.length + thumb!.sizeBytes + PDF.length, "attachments count in the collection's storage");
     });
 
     it("stores a picture without its hidden data, the right way up (#3800)", async () => {

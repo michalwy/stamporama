@@ -9,6 +9,7 @@ import { fireFeedbackNotification } from "./feedback-notify";
 import type { RateLimitResult } from "./rate-limit";
 import { rateLimit } from "./rate-limit-store";
 import { getActiveStorage, getStorage } from "./storage";
+import { dropFiles } from "./storage/drop";
 import { attachmentExtension } from "./conversation-attachment-rules";
 import {
   ConversationAttachmentError,
@@ -142,7 +143,7 @@ export async function createFeedbackReport(
     }
     return await storeReport(sender, submission, source, collection?.id ?? null, attachments);
   } catch (err) {
-    await Promise.all(written.map((key) => storage.delete(key).catch(() => undefined)));
+    await dropFiles(storage.backend, written);
     throw err;
   }
 }

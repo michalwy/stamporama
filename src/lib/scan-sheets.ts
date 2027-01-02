@@ -23,6 +23,7 @@ import {
   variantKey,
   type Storage,
 } from "./storage";
+import { dropFolder } from "./storage/drop";
 import { deletePhotoVariants } from "./photos";
 import {
   MAX_UPLOAD_BYTES,
@@ -2814,11 +2815,7 @@ export async function deleteScanStorageRefs(refs: readonly ScanStorageRef[]): Pr
 
 /** Everything stored for a sheet: the original, its display copy and its pieces. A sheet's prefix is
  * its own, so all of it goes at once and no list of its files has to be kept. */
-async function deleteSheetFiles(backend: string, storageKey: string): Promise<void> {
-  await getStorage(backend)
-    .deletePrefix(storageKey)
-    .catch(() => {});
-}
+const deleteSheetFiles = dropFolder;
 
 // ── Retention (#578) ──────────────────────────────────────────────────────────────────────────
 

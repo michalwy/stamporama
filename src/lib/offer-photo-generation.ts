@@ -13,9 +13,9 @@ import {
   getStorage,
   permanentPrefix,
   variantKey,
-  type PhotoVariant,
   type StorageAccess,
 } from "./storage";
+import { dropPhotoFiles } from "./storage/drop";
 import { makeOfferLabeller, STAMP_LABEL_SELECT } from "./offer-labels";
 import { CLOSED_OFFER_STATES, isOfferState, isTerminalState, offerFileSlug } from "./offer-rules";
 import { closedOfferPhotoClockStart, closedOfferPhotoCutoff } from "./offer-photo-cleanup-rules";
@@ -2224,14 +2224,7 @@ export async function readFullBytes(
 }
 
 /** Best-effort deletion of both variants under a prefix; byte cleanup never fails a caller. */
-export async function deleteVariants(backend: string, storageKey: string, mime: string): Promise<void> {
-  const storage = getStorage(backend);
-  await Promise.all(
-    (["full", "thumb"] as PhotoVariant[]).map((v) =>
-      storage.delete(variantKey(storageKey, v, mime)).catch(() => {})
-    )
-  );
-}
+export const deleteVariants = dropPhotoFiles;
 
 /**
  * Where the files of every image the offer owns are — the generated ones and the originals uploaded

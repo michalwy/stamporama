@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
 import { collectionDb } from "./db-handles";
 import { getActiveStorage } from "./storage";
+import { dropFiles } from "./storage/drop";
 import { attachmentExtension, attachmentKind } from "./conversation-attachment-rules";
 import {
   ConversationAttachmentError,
@@ -133,7 +134,7 @@ export async function addSaleAttachments(
     });
     return created.map(toData);
   } catch (err) {
-    await Promise.all(written.map((key) => storage.delete(key).catch(() => undefined)));
+    await dropFiles(storage.backend, written);
     throw err;
   }
 }

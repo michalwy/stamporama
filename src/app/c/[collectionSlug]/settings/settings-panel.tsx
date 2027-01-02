@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { DialogSecondaryButton } from "@/app/dialog-shell";
 import { Segmented } from "@/app/c/[collectionSlug]/shared/segmented";
 import {
@@ -27,6 +28,7 @@ import { COMMON_LANGUAGES } from "@/lib/languages";
 import { COMMON_MARKETS } from "@/lib/market-anchoring";
 import { formatBytes } from "@/lib/format-bytes";
 import type { StorageCacheStatus } from "@/lib/storage-cache";
+import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
 import {
   SETTINGS_FIELD_NUMBER_STYLE,
@@ -61,7 +63,6 @@ interface StorageSettingsPanelProps {
    * collection defers to the instance — whose answer, in words, is the second. */
   departedCopyPhotoTtl: string | null;
   instanceDepartedCopyPhotoTtlLabel: string;
-  photoStorageBytes: number;
   /** The local cache of remote storage objects (#591) — instance-wide, with this collection's
    * share broken out. Inactive on the filesystem backend, where the bytes are already local. */
   storageCache: StorageCacheStatus;
@@ -266,6 +267,34 @@ function CardFigure({ children }: { children: ReactNode }) {
     <span style={{ fontSize: "1.125rem", fontWeight: 600, color: "var(--color-text-primary)" }}>
       {children}
     </span>
+  );
+}
+
+/**
+ * What the collection holds in storage (#144). Measured where the files are, which walks every one of
+ * them (#3799): so it is asked for when this page is opened, never with the rest of Settings, and through
+ * a route, because a server action in hand would hold up a setting saved meanwhile.
+ */
+function StorageUsedCard({ collectionId }: { collectionId: string }) {
+  const { data, isError, refetch } = useQuery({
+    queryKey: ["collection-storage", collectionId] as const,
+    staleTime: 0,
+    queryFn: async (): Promise<number> => {
+      const res = await fetch(`/api/collections/${collectionId}/storage`);
+      if (!res.ok) throw new Error("The space used could not be measured.");
+      return ((await res.json()) as { bytes: number }).bytes;
+    },
+  });
+  return (
+    <SettingsFieldCard label="Photo storage" hint="Space used by every photo and file in this collection.">
+      {data !== undefined ? (
+        <CardFigure>{formatBytes(data)}</CardFigure>
+      ) : isError ? (
+        <LoadFailed onRetry={() => void refetch()}>The space used could not be measured.</LoadFailed>
+      ) : (
+        <CardFigure>Measuring…</CardFigure>
+      )}
+    </SettingsFieldCard>
   );
 }
 
@@ -492,7 +521,7 @@ export function CollectionSettingsPanel({ collectionId, baseCurrency, defaultLan
 }
 
 /** Settings → Photos & storage (#1469): the storage figures and the three retention periods. */
-export function StorageSettingsPanel({ collectionId, closedOfferPhotoTtl, instanceClosedOfferPhotoTtlLabel, scanSheetTtl, instanceScanSheetTtlLabel, departedCopyPhotoTtl, instanceDepartedCopyPhotoTtlLabel, photoStorageBytes, storageCache }: StorageSettingsPanelProps) {
+export function StorageSettingsPanel({ collectionId, closedOfferPhotoTtl, instanceClosedOfferPhotoTtlLabel, scanSheetTtl, instanceScanSheetTtlLabel, departedCopyPhotoTtl, instanceDepartedCopyPhotoTtlLabel, storageCache }: StorageSettingsPanelProps) {
   const [isPending, startTransition] = useTransition();
 
   // The two retention periods (#577, #578). One hook, used twice: they are separate settings with
@@ -522,9 +551,7 @@ export function StorageSettingsPanel({ collectionId, closedOfferPhotoTtl, instan
 
   return (
     <SettingsFieldGrid>
-      <SettingsFieldCard label="Photo storage" hint="Space used by all photos in this collection.">
-        <CardFigure>{formatBytes(photoStorageBytes)}</CardFigure>
-      </SettingsFieldCard>
+      <StorageUsedCard collectionId={collectionId} />
 
       <StorageCacheCard collectionId={collectionId} status={storageCache} disabled={isPending} />
 

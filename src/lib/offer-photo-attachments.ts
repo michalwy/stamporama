@@ -10,6 +10,7 @@ import {
   variantKey,
   type PhotoVariant,
 } from "./storage";
+import { dropPhotoFiles } from "./storage/drop";
 
 /**
  * Manual photo attachments on an offer (#313) — the server side of the plan entries a collector adds
@@ -839,11 +840,4 @@ async function readOwnedAttachment(ownerId: string, collectionId: string, attach
 
 /** Delete both stored variants under a photo prefix, best-effort — byte cleanup never fails a
  * caller (same contract as `photos.ts`). */
-async function deleteVariants(backend: string, storageKey: string, mime: string): Promise<void> {
-  const storage = getStorage(backend);
-  await Promise.all(
-    (["full", "thumb"] as PhotoVariant[]).map((v) =>
-      storage.delete(variantKey(storageKey, v, mime)).catch(() => {})
-    )
-  );
-}
+const deleteVariants = dropPhotoFiles;

@@ -2096,7 +2096,9 @@ The **first** promotion happens on its own: when a copy gets its **front** photo
 
 ### Photo storage used
 
-**Settings → Photos & storage** shows the **total space used by all photos in the collection** — copy photos, stamp photos and the listing images generated for offers, added up, together with the files attached to [conversation entries](sales.md#the-conversation-with-the-buyer). Use it to keep an eye on how much storage your images are taking. The figure updates as you add and remove photos.
+**Settings → Photos & storage** shows the **total space used by every photo and file in the collection** — copy, stamp and purchase photos, card scans, the listing images generated for offers, album pictures, and the files attached to [conversation entries](sales.md#the-conversation-with-the-buyer) and sales. Thumbnails and previews are counted too. Use it to keep an eye on how much storage your images are taking.
+
+The figure is measured where the files are stored each time you open the page, so in a large collection it can take a moment to appear. If the storage cannot be read just then, the card says so and offers **Try again**.
 
 It also drops on its own: a week after an offer's sale is delivered, or the offer withdrawn, its generated listing images are deleted, since they can always be made again from the copies' scans (see [when the listing is over](offers.md#when-the-listing-is-over)). Nothing you uploaded yourself is ever removed this way.
 
