@@ -20,6 +20,8 @@ import { PHONE_PURCHASE_STAMP_LIMIT } from "@/lib/phone-purchase-rules";
 import { phoneGoalRowMark } from "@/lib/phone-goal-view";
 import { phoneSearchHit, phoneSearchMiss } from "@/lib/phone-search-view";
 import { THUMB_OBJECT_FIT } from "@/app/photo-viewer";
+import { photoThumbUrl } from "@/app/c/[collectionSlug]/shared/photo-url";
+import type { BoughtLot } from "@/lib/ai-suggestions/lot-check-view";
 import { stagePhoto } from "@/app/c/[collectionSlug]/shared/stage-photo";
 import { UploadsProgress } from "@/app/c/[collectionSlug]/shared/uploads-progress";
 import { useUploads } from "@/app/c/[collectionSlug]/shared/use-uploads";
@@ -38,6 +40,9 @@ import { PhoneCameraButton } from "../phone-camera-button";
  * **Photos of what was bought** (#2011) are taken with the phone's camera and uploaded the moment
  * each is taken, so saving waits only for the last one; a picture taken by mistake comes off before
  * saving. They become the purchase's photos as it is saved.
+ *
+ * **From *Worth buying?*** (#3816) the form opens with the lot's price, the stamps recognised on it and its
+ * photos, which move to the purchase as it is saved; everything can be changed before that.
  */
 
 interface PickedStamp {
@@ -58,6 +63,8 @@ interface PhonePurchaseFormProps {
   baseCurrency: string;
   /** `yyyy-mm-dd`, the server's — the date's default and its latest. */
   today: string;
+  /** The checked lot this is (#3816), which fills the form in. */
+  lot?: BoughtLot | null;
 }
 
 export function PhonePurchaseForm({
@@ -65,13 +72,14 @@ export function PhonePurchaseForm({
   collectionSlug,
   baseCurrency,
   today,
+  lot = null,
 }: PhonePurchaseFormProps) {
   const router = useRouter();
   const { toast } = useToast();
   const { invalidateList } = useInvalidatePurchases();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const [picked, setPicked] = useState<PickedStamp[]>([]);
+  const [picked, setPicked] = useState<PickedStamp[]>(lot?.stamps ?? []);
   const [searchText, setSearchText] = useState("");
   const [query, setQuery] = useState("");
   const [photos, setPhotos] = useState<TakenPhoto[]>([]);
@@ -138,6 +146,7 @@ export function PhonePurchaseForm({
 
   return (
     <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+      {lot && <input type="hidden" name="lotCheckId" value={lot.checkId} />}
       <div style={LABEL}>
         <label htmlFor="phone-purchase-seller">Bought from</label>
         {/* The desk's own seller picker, at a thumb's height: a picked seller by id, a typed name
@@ -157,11 +166,11 @@ export function PhonePurchaseForm({
       <div style={{ display: "flex", gap: "0.5rem" }}>
         <label style={{ ...LABEL, flex: 1, minWidth: 0 }}>
           Amount paid
-          <NumericInput kind="amount" name="amount" required disabled={isPending} style={FIELD} />
+          <NumericInput kind="amount" name="amount" defaultValue={lot?.amount} required disabled={isPending} style={FIELD} />
         </label>
         <label style={{ ...LABEL, flex: "0 0 6.5rem" }}>
           Currency
-          <select name="currency" defaultValue={baseCurrency} disabled={isPending} style={FIELD}>
+          <select name="currency" defaultValue={lot?.currency ?? baseCurrency} disabled={isPending} style={FIELD}>
             {COMMON_CURRENCIES.map((c) => (
               <option key={c} value={c}>
                 {c}
@@ -221,7 +230,10 @@ export function PhonePurchaseForm({
           </ul>
         )}
         {full ? (
-          <p style={NOTE}>That is {PHONE_PURCHASE_STAMP_LIMIT} stamps, the most one purchase notes.</p>
+          <p style={NOTE}>
+            That is {PHONE_PURCHASE_STAMP_LIMIT} stamps, the most one purchase notes.
+            {lot && lot.more > 0 && ` The other ${lot.more} recognised stay on the lot’s check.`}
+          </p>
         ) : (
           <div style={{ display: "flex", gap: "0.5rem" }}>
             <TextInput
@@ -290,8 +302,12 @@ export function PhonePurchaseForm({
         <span style={LABEL}>
           Photos <span style={OPTIONAL}>optional</span>
         </span>
-        {photos.length > 0 && (
+        {(photos.length > 0 || (lot?.photoIds.length ?? 0) > 0) && (
           <div style={PHOTO_GRID}>
+            {lot?.photoIds.map((photoId, i) => (
+              // eslint-disable-next-line @next/next/no-img-element -- the collection's own photo route
+              <img key={photoId} src={photoThumbUrl(collectionId, photoId)} alt={`Photo ${i + 1} of the lot`} style={PHOTO} />
+            ))}
             {photos.map((p) => (
               <div key={p.uploadId} style={{ position: "relative" }}>
                 {/* eslint-disable-next-line @next/next/no-img-element -- a picture still on this phone */}

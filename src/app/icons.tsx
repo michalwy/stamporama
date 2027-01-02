@@ -134,6 +134,7 @@ import {
   Scale,
   ScanLine,
   Search,
+  SearchCheck,
   Settings,
   ShoppingBag,
   ShoppingCart,
@@ -252,6 +253,8 @@ const GLYPHS = {
   /** Taking a picture with the phone's camera (#2011). Not `snapshot`, which keeps the view on
    * screen as a photo. */
   camera: Camera,
+  /** *Worth buying?* (#3816): a lot looked over stamp by stamp. */
+  lotCheck: SearchCheck,
   /** A purchase's photos (#2011) — pictures of what was bought, as a whole. */
   purchasePhotos: Images,
   /** Picking pictures already on the phone (#2285) — the gallery, beside `camera`'s new one. */

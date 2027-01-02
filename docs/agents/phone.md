@@ -395,6 +395,13 @@ desktop-only.
 - **The row**: the search row's shape plus the AI's likelihood and reason, the catalogue value (`getStampListItem`'s `mainCatalogPrice`) and open offers (`OPEN_OFFER_STATES`, through offer sets' items) — the owner's decision; nothing of it is sent. Goal chip and thumbnail are the search's (`getGoalMarks`, `loadStampThumbs`).
 - **Offered only with AI on and a key** (`aiActionsAvailable`): `PHONE_ENTRIES`' `needsAi` row is filtered on the start screen, and the page says where to switch it on otherwise. Ledger purpose `phone`; no Sonnet second read.
 
+## Worth buying? (#3816)
+
+- **The screen** (ADR-0089 §18; approved by the owner as a drawing, 2027-01-02): `phone/worth-buying/`, the check in the address as `?check=`. Photos go up through `useUploads` and `stagePhoto`, then `startLotCheckAction` or `addLotCheckPhotosAction` with their ids. Every action of `actions/lot-checks.ts` answers with the whole check, because one correction moves other rows and every figure.
+- **Its pieces are the desk's too** (`shared/lot-check-parts.tsx`, `lot-check-photo.tsx`, `use-lot-check.ts`): `thumb` draws them for a finger. The order, the numbers, the folds and the words are `ai-suggestions/lot-check-view.ts`, pure; a verdict is never worked out in a component, except what the typed price comes to, which is the same `judgePrice`.
+- **Following a read**: `GET …/lot-checks/<id>?known=` every 2 s (`LOT_CHECK_POLL_MS`) while a photo is `reading`. `known` is `lotCheckProgress` of what the screen has, so nothing is judged again until a photo has moved on.
+- **I am buying it** opens *Start a purchase* with `?lot=`, filled in by `boughtLot`. `startPurchaseOnPhone` calls `giveLotCheckToPurchase` (`purchase-lot-check.ts`) in its transaction: the photos **move** to the purchase, the check keeps showing them, and a lot is bought once.
+
 ## Start a purchase (#2006)
 
 - **What the phone writes** (decided with the collector on 2026-10-17): a real purchase through
@@ -551,6 +558,7 @@ The first step, each its own issue (ADR-0072 §5):
 | Closing a Facebook post: sell each winner's ticked lots, withdraw the rest | #2631 |
 | A proposal made from a Facebook post not yet up | #2632 |
 | What the collecting goals say: on search hits, browsed stamps and the stamp screen | #3129 |
+| Worth buying?: a lot from photos against the goals and the price, on to a purchase | #3816 |
 
 **Browsing is read only** except starting a purchase (#2006, above) and its photos (#2011). **Stays at the desk**: preparing,
 editing and publishing offers — bar a Facebook post's publishing (#2629); intake, lots and the cost split; everything not in the table.

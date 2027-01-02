@@ -41,9 +41,9 @@ opens next time.
 The phone remembers this for your account, so it holds after signing in again and on another phone.
 Working in a collection at the desk does not change where the phone starts.
 
-The start screen lists the phone screens, one row each — **Browse by area**, **What stamp is this?**
-(only with [AI suggestions](ai-suggestions.md) on), **Start a purchase**, **Sales to do**, **Offers**,
-**Facebook posts** and **Proposals**. New ones arrive with new releases. Above them is the search for a
+The start screen lists the phone screens, one row each — **Browse by area**, **What stamp is this?** and
+**Worth buying?** (both only with [AI suggestions](ai-suggestions.md) on), **Start a purchase**, **Sales
+to do**, **Offers**, **Facebook posts** and **Proposals**. New ones arrive with new releases. Above them is the search for a
 stamp.
 
 ## Finding a stamp
@@ -100,6 +100,53 @@ What is sent is what a tile read sends — the photo (scaled down), your catalog
 catalogue rows its searches find and at most ten catalogue photos — and your hint. **Never your
 prices, offers or copies**: those are added on your own server. Each read is one row of the month's AI
 spend, inside the same limit.
+
+## Worth buying?
+
+Somebody offers you a page, a stockcard or a small pile of stamps and names a price. **Worth buying?**
+tells you which of the stamps you look for and whether the price is right. It is offered once
+[AI suggestions](ai-suggestions.md#checking-a-lot-from-photos) are switched on with an API key in the
+full app; that page says what is sent, which model reads and what it costs.
+
+1. **Take a photo**, or **Choose photos** you already have, several at once. One page or card to a photo,
+   close and sharp, reads best. A lot takes up to eight photos: **Another photo** and **+** add more at any
+   time, and they all count towards one answer.
+2. While a photo is being read, about half a minute for a page of twenty stamps, type what **the seller
+   asks**. You can also put the phone away: the reading goes on.
+3. Look at the answer.
+
+On the photo every stamp has a number, and what matters has a coloured frame. Tap a stamp to go to its row,
+or the picture in a row to see where on the photo it is. Below stand the four counts and the stamps
+themselves, the needed ones first:
+
+- **Wanted** — one of your [collecting goals](collecting-goals.md) misses it;
+- **Better than yours** — you have it, in a worse grade than this one seems to be;
+- **Check before you decide** — a photo cannot settle it, and the row says why: *May be Mi 253 or Mi 300*;
+- **Not needed** — folded away by reason: you already have it, no goal asks for it, a second copy in this
+  lot.
+
+Each row names the stamp, says what your goal makes of it and what it is worth to you, and has a **Colnect**
+button that opens the stamp there, so you can make sure it is that stamp. Where it may be one of two, there
+is a button for each.
+
+**The price** is held against two figures: what the stamps you need are worth, and what the whole lot is
+worth. The line below says what that comes to: worth it for your collection alone, only if you use or sell
+the rest, above what it is worth but within what you let yourself pay, or too dear. Stamps without a value
+in your catalogue are not in the figures, and it says how many there are.
+
+**What you can put right.** Everything is worked out again at once.
+
+- **As seen** judges each stamp by its postmark. If the seller says that they are all never hinged, or you
+  see that they are not, choose the condition beside it, and the whole lot is judged in that one.
+- **Change** on a row: pick one of the other stamps it may be, find another one by number or name, say that
+  it is not in your catalogue, or leave it out of the lot.
+- The same stamp on two photos counts once, and its row says so. If they are two, press **Two stamps**.
+
+**I am buying it** opens [Start a purchase](#starting-a-purchase) with the price, the recognised stamps and
+the photos filled in; add the seller and save. The photos then belong to the purchase.
+
+The first page lists your **Earlier** checks. The latest twenty are kept with their photos; **Delete this
+check** at the end of one removes it at once. A lot you bought keeps its photos with the purchase.
 
 ## Starting a purchase
 

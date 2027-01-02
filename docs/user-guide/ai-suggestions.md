@@ -338,7 +338,8 @@ Somebody offers you a page, a stockcard or a pile of stamps, and you want to kno
 **Worth buying?** reads the stamps off your photos, finds them in your catalogue, and tells you which
 ones your [collecting goals](collecting-goals.md) want, which are better than the copy you have, which
 to look at again, and which you do not need. With the price asked, it also says whether what you need
-covers it, or only the whole lot does.
+covers it, or only the whole lot does. You find it on the phone, where the lot usually is:
+[Worth buying?](phone.md#worth-buying) goes through the screen.
 
 A photo does not show everything. The watermark, the gum, the exact gauge and most shades are not on
 it, so a stamp whose variants matter to your goals is put under **Check**, with the reason, instead of

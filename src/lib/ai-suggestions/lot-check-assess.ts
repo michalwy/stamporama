@@ -4,7 +4,13 @@ import { recommendBidForLines } from "../bid-recommendations";
 import { recommendBid, type BidBandPercents, type BidLevel } from "../bid-recommendation";
 import { catalogSearchValueFromLabel } from "../catalog-number";
 import { makeCatalogLabeller } from "../collection-search";
-import { goalLineChipText, goalLineReadings, goalLineText, hintFormatNames } from "../collecting-goal-line-rules";
+import {
+  goalLineChipText,
+  goalLineReadings,
+  goalLineText,
+  hintFormatNames,
+  type GoalLineReading,
+} from "../collecting-goal-line-rules";
 import { getIntakeGoalHints } from "../collecting-goal-reads";
 import { collectionDb } from "../db-handles";
 import { generatedAmount, roundAmount } from "../decimal-input";
@@ -60,6 +66,8 @@ export interface LotStampLabel {
   stampNo: number;
   /** The area's own catalogue first. */
   numbers: string[];
+  /** The face value as the catalogue has it. */
+  value: string | null;
   name: string | null;
   issue: string | null;
   year: number | null;
@@ -74,7 +82,7 @@ export interface LotEntryAnswer {
   reason: LotReason | null;
   reasonText: string | null;
   /** What the goal says: which goal, its short mark, and the sentence the intake would show. */
-  goal: { goalId: string; name: string; mark: string; text: string } | null;
+  goal: { goalId: string; name: string; verdict: GoalLineReading["verdict"]; mark: string; text: string } | null;
   /** The conditions it was judged in, by abbreviation. */
   conditions: string[];
   value: ValueRange | null;
@@ -148,6 +156,7 @@ export async function readLotStampLabels(collectionId: string, stampIds: readonl
         id: true,
         stampNo: true,
         name: true,
+        denomination: true,
         issuedYear: true,
         colnectId: true,
         catalogNumbers: { select: { catalogVendorId: true, number: true } },
@@ -169,6 +178,7 @@ export async function readLotStampLabels(collectionId: string, stampIds: readonl
           stampId: s.id,
           stampNo: s.stampNo,
           numbers,
+          value: s.denomination,
           name: s.name,
           issue: issue?.name ?? null,
           year: s.issuedYear ?? issue?.year ?? null,
@@ -309,6 +319,7 @@ export async function assessLot(
             ? {
                 goalId: reading.goalId,
                 name: reading.goalName,
+                verdict: reading.verdict,
                 mark: goalLineChipText(reading),
                 text: goalLineText(reading, { conditionId: readingOf.conditionId, certificateStatusId: null, formatId: null }, names).line,
               }

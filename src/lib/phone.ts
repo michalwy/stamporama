@@ -103,8 +103,15 @@ export function phoneProposalsPath(collectionSlug: string): string {
 }
 
 /** Starting a purchase on the phone (#2006): the form. */
-export function phonePurchaseNewPath(collectionSlug: string): string {
-  return `${phoneHomePath(collectionSlug)}/purchases/new`;
+export function phonePurchaseNewPath(collectionSlug: string, lotCheckId?: string): string {
+  const path = `${phoneHomePath(collectionSlug)}/purchases/new`;
+  return lotCheckId ? `${path}?lot=${encodeURIComponent(lotCheckId)}` : path;
+}
+
+/** *Worth buying?* (#3816): a new check of a lot, or one already made. */
+export function phoneLotCheckPath(collectionSlug: string, checkId?: string): string {
+  const path = `${phoneHomePath(collectionSlug)}/worth-buying`;
+  return checkId ? `${path}?check=${encodeURIComponent(checkId)}` : path;
 }
 
 /** A purchase started on the phone — what saving the form opens, and where #2011 adds its photos. */

@@ -39,6 +39,7 @@ describe("starting a purchase on the phone (#2006)", () => {
       description: "Stockbook Poland 1950s",
       stampIds: [stampB, stampA],
       photoUploadIds: [],
+      lotCheckId: null,
       ...patch,
     };
   }

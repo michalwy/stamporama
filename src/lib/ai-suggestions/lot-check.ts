@@ -33,6 +33,7 @@ import {
   MAX_LOT_CHECKS_KEPT,
   MAX_LOT_CHECK_PHOTOS,
   MAX_LOT_PHOTO_ATTEMPTS,
+  lotCheckProgress,
   lotPhotoRequestText,
   lotPickRequestText,
   parseLotPhoto,
@@ -42,7 +43,7 @@ import {
   type PickQuestion,
   type ReadStamp,
 } from "./lot-check-rules";
-import { POSTMARKS, type LotGroup } from "./lot-check-verdict";
+import { POSTMARKS, type LotGroup, type LotReason } from "./lot-check-verdict";
 import { DEFAULT_LOT_PHOTO_MODEL, currentLotPhotoModelId } from "./models";
 import { AI_LOT_PHOTO_WORKER } from "./queue";
 import { areaPaths } from "./read-tile";
@@ -497,6 +498,9 @@ export interface LotCheckPhotoView {
   position: number;
   /** The stored picture, null once it was deleted. */
   photoId: string | null;
+  /** Its sides in pixels, which the stamps' places are fractions of; 0 without a picture. */
+  width: number;
+  height: number;
   status: LotPhotoStatus;
   message: string | null;
 }
@@ -513,6 +517,8 @@ export interface LotCheckStampView extends LotEntryAnswer {
   stamp: LotStampLabel | null;
   /** The others it may be. */
   candidates: LotStampLabel[];
+  /** Where its reason names stamps, those: each can be looked up on Colnect. */
+  named: LotStampLabel[];
   chosenByHand: boolean;
   countedApart: boolean;
   leftOut: boolean;
@@ -531,6 +537,9 @@ export interface LotCheckView {
   price: LotPriceAnswer;
 }
 
+const namedBy = (reason: LotReason | null): readonly string[] =>
+  reason?.kind === "several" || reason?.kind === "variant" ? reason.stampIds : [];
+
 const statusOf = (status: string): LotPhotoStatus => LOT_PHOTO_STATUSES.find((s) => s === status) ?? "failed";
 
 /** One check as it stands now, or null when it is not this collection's. */
@@ -541,7 +550,10 @@ export async function getLotCheck(ownerId: string, collectionId: string, checkId
     include: {
       photos: {
         orderBy: { position: "asc" },
-        include: { stamps: { orderBy: { position: "asc" }, include: { candidates: { orderBy: { position: "asc" } } } } },
+        include: {
+          photo: { select: { width: true, height: true } },
+          stamps: { orderBy: { position: "asc" }, include: { candidates: { orderBy: { position: "asc" } } } },
+        },
       },
     },
   });
@@ -574,7 +586,15 @@ export async function getLotCheck(ownerId: string, collectionId: string, checkId
     conditionId: check.conditionId,
     purchaseId: check.purchaseId,
     reading: check.photos.some((p) => p.status === "reading"),
-    photos: check.photos.map(({ id, position, photoId, status, message }) => ({ id, position, photoId, status: statusOf(status), message })),
+    photos: check.photos.map(({ id, position, photoId, photo, status, message }) => ({
+      id,
+      position,
+      photoId,
+      width: photo?.width ?? 0,
+      height: photo?.height ?? 0,
+      status: statusOf(status),
+      message,
+    })),
     counts: answer.counts,
     price: answer.price,
     stamps: rows.map((r, i) => ({
@@ -586,11 +606,24 @@ export async function getLotCheck(ownerId: string, collectionId: string, checkId
       postmark: r.postmark,
       stamp: r.stampId === null ? null : (answer.stamps.get(r.stampId) ?? null),
       candidates: r.candidates.flatMap((c) => answer.stamps.get(c.stampId) ?? []),
+      named: namedBy(answer.entries[i].reason).flatMap((id) => answer.stamps.get(id) ?? []),
       chosenByHand: r.chosenByHand,
       countedApart: r.countedApart,
       leftOut: r.leftOut,
     })),
   };
+}
+
+/** How far each photo of a check is, in one word a screen compares with what it has; null when the check is gone. */
+export async function lotCheckProgressOf(ownerId: string, collectionId: string, checkId: string): Promise<string | null> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const photos = await collectionDb(collectionId).lotCheckPhoto.findMany({
+    where: { checkId, collectionId },
+    orderBy: { position: "asc" },
+    select: { id: true, status: true },
+  });
+  if (photos.length === 0 && (await collectionDb(collectionId).lotCheck.count({ where: { id: checkId, collectionId } })) === 0) return null;
+  return lotCheckProgress(photos.map(({ id, status }) => ({ id, status: statusOf(status) })));
 }
 
 export interface LotCheckSummary {

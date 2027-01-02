@@ -16,6 +16,7 @@ import {
   deleteLotCheck,
   getLotCheck,
   listLotChecks,
+  lotCheckProgressOf,
   readLotPhotoAgain,
   removeLotPhoto,
   startLotCheck,
@@ -23,7 +24,9 @@ import {
   updateLotCheckStamp,
   type LotCheckView,
 } from "../../src/lib/ai-suggestions/lot-check";
-import { MAX_LOT_CHECKS_KEPT, MAX_LOT_PHOTO_ATTEMPTS } from "../../src/lib/ai-suggestions/lot-check-rules";
+import { MAX_LOT_CHECKS_KEPT, MAX_LOT_PHOTO_ATTEMPTS, lotCheckProgress } from "../../src/lib/ai-suggestions/lot-check-rules";
+import { boughtLot } from "../../src/lib/ai-suggestions/lot-check-view";
+import { startPurchaseOnPhone } from "../../src/lib/purchases";
 import { stageUpload } from "../../src/lib/photos";
 import { getStorage } from "../../src/lib/storage";
 import { variantKey } from "../../src/lib/storage/keys";
@@ -280,6 +283,39 @@ describe("Worth buying? — the photos of a lot (#3815)", () => {
     assert.equal((await startLotCheck(userId, collectionId, { uploadIds: [await upload()] })).ok, false);
     assert.equal(await prisma.lotCheck.count({ where: { collectionId } }), before);
     await prisma.aiSuggestionSettings.update({ where: { collectionId }, data: { enabled: true } });
+  });
+
+  it("becomes a purchase once, which takes its photos and keeps them when the check is deleted", async () => {
+    stubProvider([{ stamps: [seen(0, "5 Pf")] }]);
+    const started = await startLotCheck(userId, collectionId, { uploadIds: [await upload()], amount: 12 });
+    assert.ok(started.ok);
+    const waiting = await lotCheckProgressOf(userId, collectionId, started.checkId);
+    await readWaiting();
+    assert.notEqual(await lotCheckProgressOf(userId, collectionId, started.checkId), waiting);
+    const check = await view(started.checkId);
+    assert.equal(await lotCheckProgressOf(userId, collectionId, started.checkId), lotCheckProgress(check.photos));
+    assert.deepEqual([check.photos[0].width, check.photos[0].height], [900, 700]);
+
+    const lot = boughtLot(check, 50);
+    const bought = {
+      sellerContactId: null, sellerName: "Fair stall 12", amount: 12, currency: lot.currency, purchasedAt: "2026-12-20", description: null,
+      stampIds: lot.stamps.map((s) => s.stampId), photoUploadIds: [await upload()], lotCheckId: lot.checkId,
+    };
+    await assert.rejects(() => startPurchaseOnPhone(userId, collectionId, { ...bought, lotCheckId: "no-such-check" }), /is a purchase already/);
+    assert.equal(await prisma.contact.count({ where: { collectionId } }), 0, "nothing was written, the seller neither");
+    const { id: purchaseId } = await startPurchaseOnPhone(userId, collectionId, bought);
+    const photosOf = () => prisma.photo.findMany({ where: { purchaseId }, select: { id: true, lotCheckId: true } });
+    assert.equal((await photosOf()).length, 2, "the lot's and the one taken with the purchase");
+    assert.ok((await photosOf()).some((p) => p.id === lot.photoIds[0] && p.lotCheckId === null));
+    const after = await view(started.checkId);
+    assert.equal(after.purchaseId, purchaseId);
+    assert.equal(after.photos[0].photoId, lot.photoIds[0], "the check goes on showing it");
+
+    await assert.rejects(() => startPurchaseOnPhone(userId, collectionId, { ...bought, photoUploadIds: [] }), /is a purchase already/);
+    assert.equal((await addPhotosToLotCheck(userId, collectionId, started.checkId, [await upload()])).ok, false);
+    await deleteLotCheck(userId, collectionId, started.checkId);
+    assert.equal((await photosOf()).length, 2);
+    assert.equal(await lotCheckProgressOf(userId, collectionId, started.checkId), null);
   });
 
   it("is its owner's alone, and keeps only the latest checks", async () => {

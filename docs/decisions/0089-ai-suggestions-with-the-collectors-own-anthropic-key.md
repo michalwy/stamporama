@@ -502,6 +502,10 @@ Colnect link, so that it can be checked.
   job a photo, a claim each, ADR-0097), `lot_check_stamp` what was read, `lot_check_candidate` the stamps
   it could also be. Verdicts are **not** stored: they are worked out when the check is opened, so a copy
   bought since is in them. The latest twenty checks are kept with their photos, which are `Photo` rows.
+- **A lot that is bought hands its photos on** (#3816). They move to the purchase, in the transaction that
+  writes it, and are not copied: one picture has one place, the check goes on showing it, and deleting the
+  check later takes nothing from the purchase. The purchase itself stays what the collector saves: the check
+  only fills its form in.
 - **An assistant judges without a paid read.** An agent shown a photo sees it itself, so `judge_lot`
   takes the stamps described and answers the same verdict and price; the stored checks can be read and
   corrected. Starting a check, which spends the collector's key, stays in the app.
