@@ -87,6 +87,15 @@ async function picture(red: number): Promise<Buffer> {
     .toBuffer();
 }
 
+/** A phone's photo, taken on its side: a place and a device in the file, and which way up it is. */
+function phonePhoto(): Promise<Buffer> {
+  return sharp({ create: { width: 160, height: 120, channels: 3, background: { r: 30, g: 120, b: 60 } } })
+    .withExif({ IFD0: { Make: "SecretPhone" }, IFD3: { GPSLatitudeRef: "N", GPSLatitude: "52/1 13/1 47/1" } })
+    .withMetadata({ orientation: 6 })
+    .jpeg()
+    .toBuffer();
+}
+
 const PDF = Buffer.from("%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n");
 
 async function exists(backend: string, key: string, mime: string): Promise<boolean> {
@@ -173,6 +182,23 @@ describe("files on conversation log entries (#2150)", () => {
 
       const storage = await getCollectionPhotoStorageBytes(userId, collectionId);
       assert.equal(storage, png.length + PDF.length, "attachments count in the collection's storage");
+    });
+
+    it("stores a picture without its hidden data, the right way up (#3800)", async () => {
+      const [entryId] = await createConversationEntries(userId, collectionId, annaId, [entry("Sent a photo")], "collector");
+      const source = await phonePhoto();
+      assert.ok(source.includes("SecretPhone"));
+      const [photo] = await addConversationAttachments(userId, collectionId, entryId, [{ name: "photo.jpg", bytes: source }]);
+      assert.deepEqual([photo.widthPx, photo.heightPx], [120, 160], "its size as it is seen");
+
+      const served = Buffer.from(await (await fetchFile(token, `/api/collections/${collectionId}/conversation-attachments/${photo.id}`)).arrayBuffer());
+      assert.equal(served.includes("SecretPhone"), false);
+      const meta = await sharp(served).metadata();
+      assert.equal(meta.orientation, 6);
+      assert.ok(meta.exif!.length <= 32, "the block that turns it has room for nothing else");
+      assert.equal(photo.sizeBytes, served.length, "the size is the stored file's");
+      const pixels = (bytes: Buffer) => sharp(bytes).raw().toBuffer();
+      assert.deepEqual(await pixels(served), await pixels(source), "the picture itself is untouched");
     });
 
     it("refuses a file that is neither a picture nor a PDF, whatever its name, and stores nothing", async () => {

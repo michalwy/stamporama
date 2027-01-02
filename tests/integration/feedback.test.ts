@@ -836,6 +836,22 @@ describe("in-app feedback", () => {
       }
     });
 
+    it("stores a picture without its hidden data (#3800)", async () => {
+      const source = await sharp(await picture(100, 80)).withExif({ IFD0: { Make: "SecretPhone" } }).webp().toBuffer();
+      assert.ok(source.includes("SecretPhone"));
+      const { id } = await createFeedbackReport(
+        { userId: null },
+        submission({ kind: "problem", message: `${RUN} hidden data`, route: "/s/x" }),
+        [{ name: "a.webp", bytes: source }]
+      );
+      const row = await prisma.feedbackAttachment.findFirstOrThrow({ where: { feedbackReportId: id } });
+      const stored = await getStorage(row.storageBackend).get(row.storageKey, row.contentType, "delivery");
+      const chunks: Buffer[] = [];
+      for await (const chunk of stored.stream) chunks.push(Buffer.from(chunk));
+      assert.equal(Buffer.concat(chunks).includes("SecretPhone"), false);
+      assert.equal((await sharp(Buffer.concat(chunks)).metadata()).exif, undefined);
+    });
+
     it("serves a picture to an administrator only", async () => {
       const { id } = await createFeedbackReport(
         { userId: collectorId },
@@ -898,7 +914,8 @@ describe("in-app feedback", () => {
       assert.equal(full.status, 200, JSON.stringify(await full.clone().json()));
       const [stored] = (await ownReports()).filter((row) => row.message.endsWith("twenty"));
       const { attachments } = await getFeedbackReport(adminId, stored.id);
-      assert.equal(attachments.reduce((sum, file) => sum + file.sizeBytes, 0), MAX_FEEDBACK_TOGETHER_BYTES);
+      // The limit is on what is sent; what stood behind the picture's end is not kept (#3800).
+      assert.deepEqual(attachments.map((file) => file.sizeBytes), Array(4).fill(png.length));
 
       const before = (await ownReports()).length;
       const over = await postFeedback(

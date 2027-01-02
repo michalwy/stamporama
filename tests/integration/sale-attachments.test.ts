@@ -162,6 +162,18 @@ describe("a sale's own files (#2198)", () => {
       assert.equal(storage, jpeg.length + PDF.length, "a sale's files count in the collection's storage");
     });
 
+    it("stores a picture without its hidden data (#3800)", async () => {
+      const source = await sharp(await picture(200)).withExif({ IFD0: { Make: "SecretPhone" } }).jpeg().toBuffer();
+      assert.ok(source.includes("SecretPhone"));
+      const [photo] = await addSaleAttachments(userId, collectionId, await newSale(), [{ name: "parcel.jpg", bytes: source }]);
+      const row = await prisma.saleAttachment.findUniqueOrThrow({ where: { id: photo.id } });
+      const stored = await getStorage(row.storageBackend).get(row.storageKey, row.contentType, "delivery");
+      const chunks: Buffer[] = [];
+      for await (const chunk of stored.stream) chunks.push(Buffer.from(chunk));
+      assert.equal(Buffer.concat(chunks).includes("SecretPhone"), false);
+      assert.equal((await sharp(Buffer.concat(chunks)).metadata()).exif, undefined);
+    });
+
     it("refuses a file that is neither a picture nor a PDF, all or none", async () => {
       const saleId = await newSale();
       await assert.rejects(

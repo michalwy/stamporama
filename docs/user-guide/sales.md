@@ -1465,8 +1465,9 @@ colours.
   pictures (JPEG, PNG or WebP) and PDFs, several at a time and up to 20 on one entry, each as large
   as a photo may be (200 MB). Three upload at a time, with their speed and the time left. They are shown under the entry: a picture as a thumbnail that
   enlarges when clicked, a PDF by its name, which opens it in a new tab. The **×** on a file removes
-  it. Files are kept as they came, belong to their entry alone — they never become offer photos —
-  and are deleted with it. An assistant can attach them too.
+  it. A picture is stored without its hidden data — where and when it was taken, and with what
+  device — and looks as it did; a PDF is kept as it came. Files belong to their entry alone — they never
+  become offer photos — and are deleted with it. An assistant can attach them too.
 - **An entry changes nothing else** — no sale, status or amount.
 - **An entry stays with the person it was with.** If you change a sale's buyer, its entries stay
   with the previous buyer and no longer name the sale; the same happens when the sale is deleted,
@@ -1486,6 +1487,9 @@ parcel, so they are kept with the sale rather than somewhere on your phone.
 - **A picture** is a thumbnail that enlarges when you hover it; a click opens it full size, where the
   arrows step through the sale's other pictures and **Remove** takes it off the sale and deletes it.
 - **A PDF** is an icon with its name; a click opens it in a new tab, and its **×** removes it.
+- **A picture's hidden data is removed when you add it**: where and when it was taken, and with what
+  device. The picture looks as it did. A PDF is kept as it came. Pictures added before the app did
+  this keep what they had.
 - **From the phone**, [Sales to do](phone.md#sales-to-do) adds photos straight from the camera or
   the gallery — at the packing table or the post office — and they appear here at once. An
   [AI assistant](agent-api.md) can add files too.
