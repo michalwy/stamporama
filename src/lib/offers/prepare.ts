@@ -1,5 +1,6 @@
 import "server-only";
 import { readYearSelection } from "../list-area-year-filter";
+import { numberFacetsOf, numberKeyWhere, placeOfKey, type NumberFacets } from "../catalog-number-ranges";
 import { listingYearFacets, type ListingYearFacet } from "../listing-year-facets";
 import type { Prisma } from "@/generated/prisma/client";
 import { assertCollectionOwner } from "../collection-owner";
@@ -337,7 +338,15 @@ function prepareOfferWhere(collectionId: string, filters: PrepareOfferFilters): 
     });
   }
   const year = readYearSelection(filters.year);
-  if (year.kind !== "all") {
+  if (year.kind === "numbers") {
+    // Every copy in those numbers (#3822), with `not: null` for the reason the years below give.
+    const key = numberKeyWhere(year.numbers);
+    const stamp: Prisma.StampWhereInput = { primaryCatalogSortKey: key ? { not: null, ...key } : null };
+    and.push(
+      { sets: { some: { items: { some: {} } } } },
+      { sets: { every: { items: { every: { item: { stamp } } } } } }
+    );
+  } else if (year.kind !== "all") {
     const issuedYear: Prisma.IntNullableFilter =
       year.kind === "none"
         ? { equals: null }
@@ -383,6 +392,7 @@ export async function listPreparingOffers(
   nextCursor: string | null;
   counts?: PrepareStateCounts;
   yearFacets?: ListingYearFacet[];
+  numberFacets?: NumberFacets;
 }> {
   const { baseCurrency } = await assertCollectionOwner(ownerId, collectionId);
   const pageSize = filters.pageSize ?? PREPARE_PAGE_SIZE;
@@ -450,16 +460,23 @@ export async function listPreparingOffers(
     : anyState;
   const db = collectionDb(collectionId);
   // Side by side: none of the three needs another's answer.
-  const [yearFacets, counts, rows] = await Promise.all([
+  const [facets, counts, rows] = await Promise.all([
     offset === 0
       ? db.offer
           .findMany({
             where: { AND: [noYear, links, inTab] },
-            select: { sets: { select: { items: { select: { item: { select: { stamp: { select: { issuedYear: true } } } } } } } } },
+            select: { sets: { select: { items: { select: { item: { select: { stamp: { select: { issuedYear: true, primaryCatalogSortKey: true } } } } } } } } },
           })
-          .then((offers) =>
-            listingYearFacets(offers.map((o) => o.sets.flatMap((set) => set.items.map((li) => li.item.stamp.issuedYear))))
-          )
+          .then((offers) => {
+            const stamps = offers.map((o) => o.sets.flatMap((set) => set.items.map((li) => li.item.stamp)));
+            return {
+              yearFacets: listingYearFacets(stamps.map((of) => of.map((s) => s.issuedYear))),
+              numberFacets: numberFacetsOf(
+                stamps.map((of) => ({ places: of.map((s) => placeOfKey(s.primaryCatalogSortKey)) })),
+                { whole: true }
+              ),
+            };
+          })
       : undefined,
     offset === 0
       ? Promise.all([
@@ -494,7 +511,7 @@ export async function listPreparingOffers(
     items: await buildPrepareOffers(ownerId, collectionId, baseCurrency, page),
     nextCursor: hasMore ? String(offset + pageSize) : null,
     ...(counts ? { counts } : {}),
-    ...(yearFacets ? { yearFacets } : {}),
+    ...facets,
   };
 }
 

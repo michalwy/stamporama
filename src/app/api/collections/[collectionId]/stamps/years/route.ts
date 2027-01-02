@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { CATALOG_SCOPE_PARAM, parseCatalogScope } from "@/lib/catalog-search-scope";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { listStampYearFacets } from "@/lib/shell/stamp-reads";
+import { listStampNumberFacets, listStampYearFacets } from "@/lib/shell/stamp-reads";
 import { stampAttributeFiltersFromParams } from "@/lib/stamp-attribute-kinds";
 import { GAP_PARAM, readGapFilter } from "@/lib/collecting-goal-gap-rules";
 import { readGoalFilterParams } from "@/lib/collecting-goal-mark-rules";
@@ -33,7 +33,7 @@ export async function GET(
   const issueId = sp.get("issueId") || undefined;
 
   try {
-    const years = await listStampYearFacets(session.user.id, collectionId, {
+    const filters = {
       areaIds,
       search,
       searchExact,
@@ -52,8 +52,13 @@ export async function GET(
       goal: readGoalFilterParams(sp),
       // The stamps of a goal's scope on no counted checklist (#3619).
       gap: readGapFilter(sp.get(GAP_PARAM)),
-    });
-    return NextResponse.json({ years });
+    };
+    // `by=number`: the ranges of catalogue numbers instead of the years (#3822).
+    return NextResponse.json(
+      sp.get("by") === "number"
+        ? { numbers: await listStampNumberFacets(session.user.id, collectionId, filters) }
+        : { years: await listStampYearFacets(session.user.id, collectionId, filters) }
+    );
   } catch (error) {
     return routeError(error);
   }

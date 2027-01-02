@@ -35,7 +35,13 @@ import {
   yearSelects,
 } from "./list-area-year-filter";
 import { DEFAULT_TAG_FILTER_MODE, NO_TAGS, tagFilterFromParams, type TagFilterMode } from "./tag-filter";
-import { copiesListAreaId, copiesListDecade, copiesListRailYear } from "./copies-list-url";
+import { readNumberSelection } from "./catalog-number-ranges";
+import {
+  copiesListAreaId,
+  copiesListRailYear,
+  copiesListYearsBeside,
+  DECADE_FILTER_PARAM,
+} from "./copies-list-url";
 import type { HoldingsSummary } from "./valuation";
 
 /** The copies filed nowhere — `location-groups.ts`' `NO_LOCATION`, spelled here so this module does
@@ -135,10 +141,11 @@ export interface StructureNarrowing {
   tagMode: TagFilterMode;
   /** An area id or {@link NO_AREA}. */
   areaId: string | null;
-  /** The rail's year: a year, `none`, or a span of years (#2258). */
+  /** A year, `none`, or a span of years — the rail's own (#2258), or those beside it: a decade, and
+   *  any of them while the rail stands on catalogue numbers (#3822). */
   year: string | null;
-  /** The first year of a decade. */
-  decade: number | null;
+  /** The rail stands on catalogue numbers, which a step into a year has to leave there. */
+  byNumber: boolean;
   /** A location id or {@link NOT_FILED}. */
   locationId: string | null;
 }
@@ -154,6 +161,9 @@ export function readStructureNarrowing(
   areas: readonly { id: string }[]
 ): StructureNarrowing {
   const tags = tagFilterFromParams(url);
+  const railYear = copiesListRailYear(url);
+  const byNumber = readNumberSelection(railYear) !== null;
+  const beside = copiesListYearsBeside(railYear, url.get(DECADE_FILTER_PARAM));
   return {
     dispositions: DISPOSITION_MARKS.map((m) => m.key).filter((key) => url.get(key) === "true"),
     deliveryStates: csv(url, "deliveryStates"),
@@ -164,8 +174,8 @@ export function readStructureNarrowing(
     tagIds: tags.tagIds ?? [],
     tagMode: tags.tagMode ?? DEFAULT_TAG_FILTER_MODE,
     areaId: copiesListAreaId(url, areas),
-    year: copiesListRailYear(url),
-    decade: copiesListDecade(url),
+    year: beside?.value ?? (byNumber ? null : railYear),
+    byNumber,
     locationId: url.get("locationId") || null,
   };
 }
@@ -315,6 +325,16 @@ function treeSegments(
  * dictionary — with *No year* last, where the rail puts it.
  */
 function yearSegments(copies: StructureCopy[], narrowing: StructureNarrowing): StructureSegment[] {
+  const segments = yearSegmentsOf(copies, narrowing);
+  if (!narrowing.byNumber) return segments;
+  // The rail's numbers stay (#3822): the year goes beside them, in the decade's parameter.
+  return segments.map(({ params: { year, decade }, ...segment }) => ({
+    ...segment,
+    params: { decade: decade || year },
+  }));
+}
+
+function yearSegmentsOf(copies: StructureCopy[], narrowing: StructureNarrowing): StructureSegment[] {
   const noYear: StructureSegment = {
     key: "none",
     label: "No year",
@@ -327,13 +347,10 @@ function yearSegments(copies: StructureCopy[], narrowing: StructureNarrowing): S
     ...new Set(copies.map((c) => c.issuedYear).filter((y): y is number => y !== null)),
   ].sort((a, b) => a - b);
   // A span of years from the rail (#2258) opens into its years, as a decade does.
-  const { decade } = narrowing;
   const inSpan =
     readYearSelection(narrowing.year).kind === "range"
       ? (y: number) => yearSelects(narrowing.year, y)
-      : decade !== null
-        ? (y: number) => y >= decade && y <= decade + 9
-        : null;
+      : null;
   if (!inSpan && narrowing.year) {
     const year = Number(narrowing.year);
     return [

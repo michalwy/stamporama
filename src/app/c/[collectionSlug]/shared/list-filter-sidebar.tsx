@@ -3,6 +3,8 @@
 import type { CollectionAreaData } from "@/lib/areas";
 import type { AreaFacet } from "@/lib/area-facets";
 import { AreaFilterSidebar, type AreaExtraEntry } from "./area-filter-sidebar";
+import type { NumberFacets } from "@/lib/catalog-number-ranges";
+import type { YearsBesideRail } from "@/lib/copies-list-url";
 import { YearFilterPanel, type YearFacet } from "./year-filter-panel";
 import { GoalFilterControl } from "@/app/c/[collectionSlug]/goals/goal-filter-control";
 import { GoalsOnlyToggle, useGoalFacets } from "@/app/c/[collectionSlug]/goals/goal-facet-marks";
@@ -36,11 +38,15 @@ interface ListFilterSidebarProps {
   /** null represents "no facets loaded yet". */
   yearFacets: YearFacet[] | undefined;
   yearsLoading: boolean;
-  /** Active year: a numeric string, "none" (no-year bucket), or null when unset. */
+  /** The same rows by catalogue number (#3822). A screen fetching the two apart asks `useRailAxis`
+   *  which of them is on screen, and passes the other undefined. */
+  numberFacets: NumberFacets | undefined;
+  numbersLoading: boolean;
+  /** What the column is narrowed to — years or catalogue numbers, see `YearFilterPanel` — or null. */
   selectedYear: string | null;
   onSelectYear: (year: string | null) => void;
   /** A span of years in force instead of one (#1401) — see `YearFilterPanel`. */
-  yearSpan?: { label: string; from: number; to: number } | null;
+  yearSpan?: YearsBesideRail | null;
 
   /** "page" (default): panels manage their own full-height / sticky layout.
    *  "dialog": each panel is wrapped in a bounded scroll box so long trees scroll
@@ -67,6 +73,8 @@ export function ListFilterSidebar({
   goalMarksCollectionId,
   yearFacets,
   yearsLoading,
+  numberFacets,
+  numbersLoading,
   selectedYear,
   onSelectYear,
   yearSpan,
@@ -105,6 +113,8 @@ export function ListFilterSidebar({
     <YearFilterPanel
       facets={yearFacets}
       isLoading={yearsLoading}
+      numberFacets={numberFacets}
+      numbersLoading={numbersLoading}
       selectedYear={selectedYear}
       onSelect={onSelectYear}
       span={yearSpan}

@@ -341,7 +341,7 @@ the same heading in the history.
 
 ## Listing an area's issues (#2167)
 
-- **`list_issues` is the Issues list for an agent** (#2167, read): an `area`'s issues (sub-areas unless `sub_areas` false), narrowed by `year_from` / `year_to`, `catalogue`, `text`, in the list's order, each with number, range, own prefixes, counts and held copies by condition; `include_numbers` adds every stamp's numbers; pages up to 200 (`ISSUE_LIST_MAX_LIMIT`).
+- **`list_issues` is the Issues list for an agent** (#2167, read): an `area`'s issues (sub-areas unless `sub_areas` false), narrowed by `year_from` / `year_to`, `number_from` / `number_to` (#3822, `number-range.ts`; also on `list_stamps`, `list_holdings`, `summarize_valuation`, `find_unlisted_copies`), `catalogue`, `text`, in the list's order, each with number, range, own prefixes, counts and held copies by condition; `include_numbers` adds every stamp's numbers; pages up to 200 (`ISSUE_LIST_MAX_LIMIT`).
 - **It is the screen's own read** (`listIssuesPaginated`, default order year → leading catalogue number → name; `countIssues` for `total`); **the span of years is the API's addition**. **A row is what the Issues list shows and nothing it prices** (`catalogRanges` as `get_issue`, `loadIssueLabelling`; `prefixes` + `joinedPrefixes` #2658; `memberCount`, `requiredCount`; `heldCopies`, `heldByCondition`).
 - **#2170 added** `catalogue` (issues with numbers in it — a declared range or a numbered stamp, `IssueListFilterOpts.numberedInVendorId`) and `include_numbers` (`stamps`: `stampId`, `stampNo`, `catalogNumbers`, `isVariant`, `parentStampId` — **the stamps outside the declared range included**; prefixes as on **the row's issue**). A call with none of the new inputs is unchanged.
 

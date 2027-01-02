@@ -10,7 +10,8 @@ import {
   DialogPrimaryButton,
   DialogSecondaryButton,
 } from "@/app/dialog-shell";
-import { yearSelects } from "@/lib/list-area-year-filter";
+import { numberFacetsOfKeys } from "@/lib/catalog-number-ranges";
+import { railSelects } from "@/lib/list-area-year-filter";
 import type { CollectionAreaData } from "@/lib/areas";
 import type { LocationData } from "@/lib/locations";
 import { countHiddenTicks, hiddenTicksSuffix } from "@/lib/picker-hidden-ticks";
@@ -185,10 +186,16 @@ export function ComposeSetDialog({
       .sort((a, b) => (a.year === null ? 1 : b.year === null ? -1 : a.year - b.year));
   }, [copies]);
 
-  // One year, No year or a span of them (#2258), read as the rail and the routes read it. The search
+  const numberFacets = useMemo(
+    () => numberFacetsOfKeys(copies.map((c) => ({ key: c.catalogSortKey }))),
+    [copies]
+  );
+
+  // One year, No year or a span of them (#2258), or catalogue numbers (#3822), read as the rail and
+  // the routes read it. The search
   // is already applied: the server answered it (#2963).
   const visibleCopies = useMemo(
-    () => copies.filter((c) => yearSelects(year, c.issuedYear)),
+    () => copies.filter((c) => railSelects(year, { year: c.issuedYear, key: c.catalogSortKey })),
     [copies, year]
   );
 
@@ -374,6 +381,8 @@ export function ComposeSetDialog({
           onNavigateArea={setAreaId}
           yearFacets={yearFacets}
           yearsLoading={isLoading}
+          numberFacets={numberFacets}
+          numbersLoading={isLoading}
           selectedYear={year}
           onSelectYear={setYear}
           quickAddCollectionId={collectionId}

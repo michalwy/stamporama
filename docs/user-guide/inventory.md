@@ -175,7 +175,8 @@ than it says. Clear them from the area panel (**All areas**) and the year panel.
   [collection structure](overview.md#collection-structure) screen can narrow the list to a whole
   **decade** instead: the year panel then shows the span, *1950–1959*, as the selection under
   **All years**. Clicking **All years** or any single year replaces it. The decade is not remembered
-  for your next visit the way the year is.
+  for your next visit the way the year is. The switch at the top of the panel turns the years into
+  **ranges of catalogue numbers**; see [the year filter](collections.md#filtering-the-issues-stamps-and-copies-lists).
 
 The rest sit in the toolbar, and they are listed here in the order they appear on it — left to
 right, from *which copies* to *how they are shown*.

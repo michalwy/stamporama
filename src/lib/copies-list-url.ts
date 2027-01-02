@@ -15,15 +15,16 @@
  */
 
 import { parseCatalogSearch } from "./catalog-number";
+import { numbersWithYears, readNumberSelection } from "./catalog-number-ranges";
 import { CATALOG_SCOPE_PARAM, writeCatalogScope } from "./catalog-search-scope";
 import {
   ALL_SENTINEL,
   AREA_FILTER_PARAM,
   NO_AREA,
   YEAR_FILTER_PARAM,
-  decadeValue,
   parseDecade,
   readYearSelection,
+  yearRangeLabel,
 } from "./list-area-year-filter";
 
 /** The Copies list's own parameter for a decade (#1401); see `inventory-list-panel.tsx`. */
@@ -76,18 +77,49 @@ export function copiesListAreaId(
 }
 
 /** The year a Copies address narrows to, as the rail reads it: a year, `none`, a span of years
- *  (#2258), or null — anything else is no year, as `readYearFilter` reads it. A decade has its own
- *  parameter ({@link copiesListDecade}) and is not a rail value. */
+ *  (#2258), catalogue numbers (#3822), or null — anything else is no year, as `readYearFilter` reads it. A decade has its own
+ *  parameter ({@link copiesListYearsBeside}) and is not a rail value. */
 export function copiesListRailYear(url: URLSearchParams): string | null {
   const raw = url.get(YEAR_FILTER_PARAM);
   if (!raw || parseDecade(raw) !== null) return null;
   return readYearSelection(raw).kind === "all" ? null : raw;
 }
 
-/** The decade a Copies address narrows to — only while the rail names no single year, as the list
- *  itself reads it. */
-export function copiesListDecade(url: URLSearchParams): number | null {
-  return copiesListRailYear(url) ? null : parseDecade(url.get(DECADE_FILTER_PARAM));
+/** Years in force that the rail does not hold as its own choice, as it names them. */
+export interface YearsBesideRail {
+  label: string;
+  /** Their ends, where they are a span of years. */
+  from?: number;
+  to?: number;
+}
+
+/**
+ * The years a Copies address names **beside** what its rail holds: a decade while the rail is open
+ * (#1401), and while it stands on catalogue numbers (#3822) a decade, one year or `none` — the
+ * structure screen opens the years of such a screen too, and its link must keep both. `value` is the
+ * year half as the routes read it.
+ */
+export function copiesListYearsBeside(
+  railYear: string | null,
+  decadeParam: string | null
+): (YearsBesideRail & { value: string }) | null {
+  if (!decadeParam || (railYear && !readNumberSelection(railYear))) return null;
+  if (!railYear && parseDecade(decadeParam) === null) return null;
+  const years = readYearSelection(decadeParam);
+  if (years.kind === "none") return { value: decadeParam, label: "No year" };
+  if (years.kind === "year") return { value: decadeParam, label: String(years.year) };
+  if (years.kind !== "range" || years.from === null || years.to === null) return null;
+  const { from, to } = years;
+  return { value: decadeParam, label: yearRangeLabel(from, to), from, to };
+}
+
+/** The `year` the Copies routes are asked with, for what the rail holds and the years beside it. */
+export function copiesListYearQuery(
+  railYear: string | null,
+  beside: { value: string } | null
+): string | null {
+  if (!beside) return railYear;
+  return railYear ? numbersWithYears(railYear, beside.value) : beside.value;
 }
 
 /**
@@ -111,8 +143,11 @@ export function copiesListQueryParams(
     );
   }
 
-  const decade = copiesListDecade(url);
-  const year = decade !== null ? decadeValue(decade) : copiesListRailYear(url);
+  const railYear = copiesListRailYear(url);
+  const year = copiesListYearQuery(
+    railYear,
+    copiesListYearsBeside(railYear, url.get(DECADE_FILTER_PARAM))
+  );
   if (year) query.set("year", year);
 
   if (url.get("locationId") && !ctx.includeSubLocations) query.set("locationExact", "true");

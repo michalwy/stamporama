@@ -1,4 +1,5 @@
 import "server-only";
+import type { NumberSelection } from "./catalog-number-ranges";
 import type { GoalFilter } from "./collecting-goal-mark-rules";
 import { nameSearchClauses } from "./search-fold";
 import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
@@ -618,6 +619,12 @@ export interface IssueListFilterOpts {
    *  span, because a catalogue period is entered a few years at a time. */
   yearFrom?: number;
   yearTo?: number;
+  /** Restrict to the issues reaching a stretch of catalogue numbers, or to those without any (#3822) —
+   *  by the issue's own number, its declared first – last, or a stamp of it. Independent of the years. */
+  numbers?: NumberSelection;
+  /** The issues whose declared range runs into {@link numbers} from below — resolved by the read
+   *  itself, never given. */
+  numberSpanIssueIds?: string[];
   sortBy?: IssueSortBy;
   sortDir?: "asc" | "desc";
   /** Condition whose price fills the list price column / issue totals. When

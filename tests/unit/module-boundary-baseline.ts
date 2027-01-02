@@ -192,10 +192,10 @@ export const SHARED_SCREENS_IMPORT_FEATURES: readonly (readonly [
   ["stamp-form-dialog.tsx", "inventory/photo-editor.tsx"],
   ["stamp-form-dialog.tsx", "issues/use-issues-query.ts"],
   ["tile-stamp-photo-field.tsx", "inventory/photo-thumb.tsx"],
+  ["rail-filter-rows.tsx", "goals/goal-facet-marks.tsx"],
   ["use-checklists-action.tsx", "issues/use-issues-query.ts"],
   ["use-edit-picked-stamp.tsx", "inventory/use-inventory-query.ts"],
   ["use-invalidate-stamps-and-issues.ts", "issues/use-issues-query.ts"],
   ["use-invalidate-stamps-and-issues.ts", "stamps/use-stamps-query.ts"],
   ["use-scans-query.ts", "purchases/use-purchases-query.ts"],
-  ["year-filter-panel.tsx", "goals/goal-facet-marks.tsx"],
 ];

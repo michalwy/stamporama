@@ -2682,7 +2682,9 @@ it does for ticked offers, with the same progress on its button.
   which came from somewhere else.
 - **Year** — the year rail beside the area tree, by decade, each year with how many offers it would
   show. As with the area, an offer counts under a year — and matches it — only when every copy is of
-  that year, so an offer of 1950 and 1955 stamps is under neither. Your area and year are the same
+  that year, so an offer of 1950 and 1955 stamps is under neither. Switched to **By number**, the rail
+  shows ranges of catalogue numbers by the same rule: an offer counts under a range only when every copy's
+  number is in it. Your area and year are the same
   selection the Issues, Stamps and Inventory lists use, so they carry between them.
 - **No price yet** — only the offers still without a price.
 - **Colnect links** — see [Linking the stamps](#linking-the-stamps).

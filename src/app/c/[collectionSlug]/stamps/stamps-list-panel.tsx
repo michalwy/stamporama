@@ -1,5 +1,6 @@
 "use client";
 
+import { useRailAxis } from "@/app/c/[collectionSlug]/shared/use-rail-axis";
 import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { ListPresetsControl } from "@/app/c/[collectionSlug]/shared/list-presets-control";
 import { STAMPS_VIEW } from "@/app/c/[collectionSlug]/shared/list-view-specs";
@@ -29,6 +30,7 @@ import { SearchFieldsControl } from "@/app/c/[collectionSlug]/shared/search-fiel
 import { STAMP_SEARCH_FIELDS, STAMP_SEARCH_FIELD_KEYS } from "@/lib/stamp-search-fields";
 import {
   useStampsInfinite,
+  useStampNumbers,
   useStampYears,
   useStampAreaFacets,
   type StampListFilters,
@@ -198,9 +200,16 @@ export function StampsListPanel({
     [goal, gap, filterAreaIds, search, narrowedSearchFields, effectiveCatalogVendorId, effectiveCatalogNumber, sentCatalogScope, issueId, attributeFilters, tagFilter]
   );
 
+  const { byNumber } = useRailAxis(year || null);
   const { data: yearFacets, isLoading: yearsLoading } = useStampYears(
     collectionId,
-    yearFacetFilters
+    yearFacetFilters,
+    !byNumber
+  );
+  const { data: numberFacets, isLoading: numbersLoading } = useStampNumbers(
+    collectionId,
+    yearFacetFilters,
+    byNumber
   );
 
   // The area rail's counts (#843): the same filter set one axis over — the year stays in, the area
@@ -313,6 +322,8 @@ export function StampsListPanel({
         quickAddCollectionId={collectionId}
         yearFacets={yearFacets}
         yearsLoading={yearsLoading}
+        numberFacets={numberFacets}
+        numbersLoading={numbersLoading}
         selectedYear={year || null}
         onSelectYear={(y) => updateParams({ year: y ?? "all" })}
       />

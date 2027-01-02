@@ -88,7 +88,7 @@ export function readItemFilters(sp: URLSearchParams): ItemListFiltersPaginated {
     // The exact in-location ref a filing group addresses (#421); `"none"` is the unlabelled bucket.
     locationRef: sp.get("locationRef") || undefined,
     // One year, the no-year bucket, or a decade as a span (#1401) — the one parser every Copies route
-    // reads the year with.
+    // reads the year with. It reads catalogue numbers too (#3822), where the rail stands on those.
     ...readYearFilter(sp.get("year")),
     // The Goal filter (#3128), beside the rail's area and years.
     goal: readGoalFilterParams(sp),
@@ -169,14 +169,16 @@ export function readAreaFacetFilters(sp: URLSearchParams): Omit<ItemListFiltersP
   return filters;
 }
 
-/** The year rail's filter set (#142): the list's own, less the year — one year, the no-year bucket
- *  or a decade's span alike — for the reason {@link readAreaFacetFilters} gives. */
+/** The year rail's filter set (#142): the list's own, less the year — one year, the no-year bucket,
+ *  a decade's span or the numbers it stands on instead (#3822) alike — for the reason
+ *  {@link readAreaFacetFilters} gives. */
 export function readYearFacetFilters(
   sp: URLSearchParams
-): Omit<ItemListFiltersPaginated, "year" | "yearFrom" | "yearTo"> {
+): Omit<ItemListFiltersPaginated, "year" | "yearFrom" | "yearTo" | "numbers"> {
   const filters = readItemFilters(sp);
   delete filters.year;
   delete filters.yearFrom;
   delete filters.yearTo;
+  delete filters.numbers;
   return filters;
 }

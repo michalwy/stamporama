@@ -1,4 +1,5 @@
 import { CATALOG_SCOPE_PARAM, parseCatalogScope } from "./catalog-search-scope";
+import type { NumberSelection } from "./catalog-number-ranges";
 import { readYearFilter } from "./list-area-year-filter";
 import {
   appendGoalFilterParams,
@@ -60,6 +61,7 @@ export interface IssueListScopeOpts extends TagFilterOpts {
   year?: number | "none";
   yearFrom?: number;
   yearTo?: number;
+  numbers?: NumberSelection;
   goal?: GoalFilter;
 }
 

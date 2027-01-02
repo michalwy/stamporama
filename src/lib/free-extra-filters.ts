@@ -1,4 +1,4 @@
-import { yearSelects } from "./list-area-year-filter";
+import { railSelects } from "./list-area-year-filter";
 import { appendIssueFormatParam, ISSUE_FORMAT_FILTER_PARAM } from "./issue-format-filter";
 
 // The filters of *Add free extras* (#2423): area, year of issue, condition, certificate and format —
@@ -16,7 +16,8 @@ import { appendIssueFormatParam, ISSUE_FORMAT_FILTER_PARAM } from "./issue-forma
 export interface FreeExtraFilters {
   /** The selected area with its descendants as the rail resolves them; null is every area. */
   areaIds: string[] | null;
-  /** The rail's year value — one year, `none`, or a range (#2258); null is every year. */
+  /** The rail's value — one year, `none`, a range (#2258) or catalogue numbers (#3822); null is
+   *  everything. */
   year: string | null;
   conditionIds: string[];
   certificateStatusIds: string[];
@@ -94,7 +95,11 @@ export function freeExtraYearFacets(years: readonly (number | null)[]): FreeExtr
     .sort((a, b) => (a.year === null ? 1 : b.year === null ? -1 : a.year - b.year));
 }
 
-/** Whether a copy issued in `issuedYear` is in the year filter — the rail's own reading. */
-export function freeExtraYearSelects(filters: FreeExtraFilters, issuedYear: number | null): boolean {
-  return yearSelects(filters.year, issuedYear);
+/** Whether a copy of a stamp of that year and catalogue sort key is in the rail's filter — the
+ *  rail's own reading, by whichever of the two it stands on. */
+export function freeExtraRailSelects(
+  filters: FreeExtraFilters,
+  stamp: { year: number | null; key: string | null }
+): boolean {
+  return railSelects(filters.year, stamp);
 }

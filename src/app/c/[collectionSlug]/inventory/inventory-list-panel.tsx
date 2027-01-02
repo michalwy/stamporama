@@ -1,5 +1,6 @@
 "use client";
 
+import { useRailAxis } from "@/app/c/[collectionSlug]/shared/use-rail-axis";
 import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { ListPresetsControl, useDetachListPreset } from "@/app/c/[collectionSlug]/shared/list-presets-control";
 import { COPIES_VIEW } from "@/app/c/[collectionSlug]/shared/list-view-specs";
@@ -62,7 +63,8 @@ import {
 } from "@/app/c/[collectionSlug]/shared/filter-popover";
 import { DEFAULT_TAG_FILTER_MODE, isTagFilterMode } from "@/lib/tag-filter";
 import { parseCatalogSearch } from "@/lib/catalog-number";
-import { NO_AREA, decadeValue, parseDecade } from "@/lib/list-area-year-filter";
+import { NO_AREA } from "@/lib/list-area-year-filter";
+import { copiesListYearQuery, copiesListYearsBeside } from "@/lib/copies-list-url";
 import { usePersistedSort } from "@/app/c/[collectionSlug]/shared/use-persisted-sort";
 import { usePersistedSearchFields } from "@/app/c/[collectionSlug]/shared/use-persisted-search-fields";
 import { SearchFieldsControl } from "@/app/c/[collectionSlug]/shared/search-fields-control";
@@ -91,6 +93,7 @@ import {
   useIssueGroupCompleteness,
   useHoldingsValuation,
   useItemCount,
+  useItemNumbers,
   useItemYears,
   useItemAreaFacets,
   useInvalidateInventory,
@@ -384,9 +387,10 @@ export function InventoryListPanel({
   // count links here narrowed to the same ten years. Its own parameter rather than a spelling of the
   // shared `year`, which the Stamps list reads from the same memory and could not honour;
   // not remembered, and in force only while the rail names no single year. It reaches the queries as
-  // the decade spelling of the `year` filter, which every route reads through `readYearFilter`.
-  const decade = railYear ? null : parseDecade(searchParams.get("decade"));
-  const year = decade !== null ? decadeValue(decade) : railYear;
+  // the decade spelling of the `year` filter, which every route reads through `readYearFilter`. While
+  // the rail stands on catalogue numbers (#3822) it can name any year that screen opened beside them.
+  const yearsBeside = copiesListYearsBeside(railYear || null, searchParams.get("decade"));
+  const year = copiesListYearQuery(railYear || null, yearsBeside) ?? "";
 
   // Whether a selected area brings its sub-areas with it is the collector's choice (#385); the
   // toggle lives in the area sidebar and the resolution is shared so every list agrees.
@@ -712,9 +716,16 @@ export function InventoryListPanel({
     [goal, filterAreaIds, search, parsedCatalog, sentCatalogScope, narrowedSearchFields, conditionIds, certificateStatusIds, formatIds, subtypeIds, issueFormatIds, tagIds, tagMode, faultIds, locationId, includeSubLocations, activeDispositions, noPhotos, withPhotos, missingCatalogValue, variantToSettle, toReview, notOnOpenOffer, notOfferedPlatformId, excludedPlatformId, deliveryStates, includeGone, includeDisposed, multiStamp, complete, held, heldAxes]
   );
 
+  const { byNumber } = useRailAxis(railYear || null, yearsBeside !== null);
   const { data: yearFacets, isLoading: yearsLoading } = useItemYears(
     collectionId,
-    yearFacetFilters
+    yearFacetFilters,
+    !byNumber
+  );
+  const { data: numberFacets, isLoading: numbersLoading } = useItemNumbers(
+    collectionId,
+    yearFacetFilters,
+    byNumber
   );
 
   // The area rail's counts (#843): the year facets' filter set one axis over — the year stays in,
@@ -1505,9 +1516,11 @@ export function InventoryListPanel({
           quickAddCollectionId={collectionId}
           yearFacets={yearFacets}
           yearsLoading={yearsLoading}
+          numberFacets={numberFacets}
+          numbersLoading={numbersLoading}
           selectedYear={railYear || null}
           onSelectYear={(y) => updateParams({ year: y ?? "all", decade: "" })}
-          yearSpan={decade !== null ? { label: `${decade}–${decade + 9}`, from: decade, to: decade + 9 } : null}
+          yearSpan={yearsBeside}
         />
 
         <div

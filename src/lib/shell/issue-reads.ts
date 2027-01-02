@@ -5,6 +5,8 @@
 // the reads that need only the catalogue.
 
 import "server-only";
+import { numberFacetsOf, type NumberFacets } from "../catalog-number-ranges";
+import { issueNumberPlaces, issueNumbersWhere, issuesSpanningInto } from "./issue-numbers";
 import { goalFilterStampIds } from "../collecting-goal-filter";
 import { issueInGoalScopeWhere, speakingGoalScopes } from "../collecting-goal-facet-where";
 import { searchTextFilter } from "../search-fields";
@@ -587,13 +589,17 @@ async function buildIssueListItems(
   );
 }
 
-/** The filters with the Goal filter (#3128) resolved to the stamps it keeps; untouched without one. */
-async function withGoalStamps<T extends Pick<IssueListFilterOpts, "goal" | "goalStampIds">>(
-  collectionId: string,
-  opts: T
-): Promise<T> {
-  if (!opts.goal) return opts;
-  return { ...opts, goalStampIds: await goalFilterStampIds(collectionId, opts.goal) };
+/** The filters with what a `where` cannot ask resolved to ids: the Goal filter (#3128) to the stamps it
+ *  keeps, a stretch of numbers (#3822) to the issues running into it. Untouched without either. */
+async function withResolvedIds<
+  T extends Pick<IssueListFilterOpts, "goal" | "goalStampIds" | "numbers" | "numberSpanIssueIds">,
+>(collectionId: string, opts: T): Promise<T> {
+  if (!opts.goal && !opts.numbers) return opts;
+  const [goalStampIds, numberSpanIssueIds] = await Promise.all([
+    opts.goal ? goalFilterStampIds(collectionId, opts.goal) : opts.goalStampIds,
+    opts.numbers ? issuesSpanningInto(collectionId, opts.numbers) : undefined,
+  ]);
+  return { ...opts, goalStampIds, numberSpanIssueIds };
 }
 
 /** Build the Prisma `where` for the issue list from the active filters.
@@ -716,6 +722,8 @@ function buildIssueListWhere(collectionId: string, opts: IssueListFilterOpts): a
     });
   }
 
+  if (opts.numbers) conditions.push(issueNumbersWhere(opts.numbers, opts.numberSpanIssueIds));
+
   // The collector's own labels (#1182). Goes in the `AND` list rather than at the top level: under
   // *all* it is itself an `AND`, and the search's own `OR` already sits here — two clauses on one
   // key would have the second spread silently replacing the first.
@@ -742,7 +750,7 @@ export async function listIssueYearFacets(
   opts: Omit<IssueListFilterOpts, "year" | "offset" | "pageSize" | "sortBy" | "sortDir" | "displayConditionId">
 ): Promise<YearFacet[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const where = buildIssueListWhere(collectionId, await withGoalStamps(collectionId, opts));
+  const where = buildIssueListWhere(collectionId, await withResolvedIds(collectionId, opts));
   const [groups, scopes] = await Promise.all([
     collectionDb(collectionId).issue.groupBy({
       by: ["year"],
@@ -780,6 +788,34 @@ export async function listIssueYearFacets(
     });
 }
 
+/** The number ranges of the Issues rail (#3822), over the same narrowing as
+ *  {@link listIssueYearFacets}. An issue is counted in every range it reaches (`issue-numbers.ts`), so
+ *  each count is what choosing that range lists, and a hundred is not the sum of its tens. */
+export async function listIssueNumberFacets(
+  ownerId: string,
+  collectionId: string,
+  opts: Omit<IssueListFilterOpts, "numbers" | "offset" | "pageSize" | "sortBy" | "sortDir" | "displayConditionId">
+): Promise<NumberFacets> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const where = buildIssueListWhere(collectionId, await withResolvedIds(collectionId, opts));
+  const db = collectionDb(collectionId);
+  const scopes = await speakingGoalScopes(collectionId, opts.goal?.goalId);
+  const [issues, covered] = await Promise.all([
+    db.issue.findMany({ where, select: { id: true, primaryCatalogSortKey: true } }),
+    scopes.length === 0
+      ? null
+      : db.issue.findMany({ where: { AND: [where, issueInGoalScopeWhere(scopes)] }, select: { id: true } }),
+  ]);
+  const inGoals = covered && new Set(covered.map((i) => i.id));
+  const places = await issueNumberPlaces(collectionId, issues);
+  return numberFacetsOf(
+    issues.map(({ id }) => ({
+      places: places.get(id) ?? [null],
+      ...(inGoals ? { goalCount: inGoals.has(id) ? 1 : 0 } : {}),
+    }))
+  );
+}
+
 /**
  * Rows per area for the area rail's counts (#843), each area's **own** issues — the roll-up onto
  * parents is the client's (`rollUpAreaCounts`), because what a parent shows depends on the
@@ -800,7 +836,7 @@ export async function listIssueAreaFacets(
   >
 ): Promise<AreaFacet[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const where = buildIssueListWhere(collectionId, await withGoalStamps(collectionId, opts));
+  const where = buildIssueListWhere(collectionId, await withResolvedIds(collectionId, opts));
   const groups = await collectionDb(collectionId).issue.groupBy({
     by: ["collectionAreaId"],
     where,
@@ -826,7 +862,7 @@ export async function listIssuesPaginated(
   // Null is the single (ADR-0020); there is no "first format" to resolve to.
   const displayFormatId = opts.displayFormatId ?? null;
 
-  const where = buildIssueListWhere(collectionId, await withGoalStamps(collectionId, opts));
+  const where = buildIssueListWhere(collectionId, await withResolvedIds(collectionId, opts));
 
   // The primary catalog number is the implicit secondary (tiebreaker) sort key everywhere (#181),
   // served by the denormalized `primaryCatalogSortKey` column (ADR-0012) so the sort stays an
@@ -874,7 +910,7 @@ export async function countIssues(
   opts: Omit<IssueListFilterOpts, "offset" | "pageSize" | "sortBy" | "sortDir" | "displayConditionId" | "displayFormatId">
 ): Promise<number> {
   await assertCollectionOwner(ownerId, collectionId);
-  return collectionDb(collectionId).issue.count({ where: buildIssueListWhere(collectionId, await withGoalStamps(collectionId, opts)) });
+  return collectionDb(collectionId).issue.count({ where: buildIssueListWhere(collectionId, await withResolvedIds(collectionId, opts)) });
 }
 
 /** The ids of every issue {@link listIssuesPaginated} would list over all its pages, for the same
@@ -887,7 +923,7 @@ export async function listIssueIds(
 ): Promise<string[]> {
   await assertCollectionOwner(ownerId, collectionId);
   const rows = await collectionDb(collectionId).issue.findMany({
-    where: buildIssueListWhere(collectionId, await withGoalStamps(collectionId, opts)),
+    where: buildIssueListWhere(collectionId, await withResolvedIds(collectionId, opts)),
     select: { id: true },
   });
   return rows.map((r) => r.id);

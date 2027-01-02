@@ -441,6 +441,8 @@ export function FreeExtrasDialog({
           onNavigateArea={setAreaId}
           yearFacets={data?.yearFacets}
           yearsLoading={isLoading}
+          numberFacets={data?.numberFacets}
+          numbersLoading={isLoading}
           selectedYear={year}
           onSelectYear={setYear}
           quickAddCollectionId={collectionId}

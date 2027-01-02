@@ -19,6 +19,7 @@ const copy = (id: string, over: Partial<Candidate> = {}): Candidate => ({
   issueYear: null,
   issuedYear: null,
   stampName: null,
+  catalogSortKey: null,
   locationRef: null,
   value: { baseAmount: null },
   catalogueOrder: { issueSortKey: null, memberRank: null, stampSortKey: null },
@@ -53,6 +54,25 @@ describe("planAttachPicker (#2179)", () => {
   it("searches as a picker always has: #809 is that copy alone, text matches the stamp", () => {
     assert.deepEqual(plan(rows, { search: "#809" }).ids, ["d"]);
     assert.deepEqual(plan(rows, { search: "eagle" }).ids, ["c", "a"]);
+  });
+
+  it("narrows by catalogue number and counts the ranges over every other filter (#3822)", () => {
+    const numbered = [
+      copy("a", { itemNo: 1, catalogSortKey: "0000000105", stampName: "Eagle" }),
+      copy("b", { itemNo: 2, catalogSortKey: "0000000012a", stampName: "Eagle" }),
+      copy("c", { itemNo: 3, stampName: "Eagle" }),
+      copy("d", { itemNo: 4, catalogSortKey: "0000000106", stampName: "Lion" }),
+    ];
+    const picked = plan(numbered, { year: "no.100-199", search: "eagle" });
+    assert.deepEqual(picked.ids, ["a"]);
+    assert.deepEqual(
+      picked.numberFacets.blocks.map((b) => [b.start, b.count]),
+      [
+        [0, 1],
+        [100, 1],
+      ]
+    );
+    assert.deepEqual(picked.numberFacets.none, { count: 1 });
   });
 
   it("narrows by year, the no-year facet included", () => {

@@ -3,10 +3,12 @@ import { collectionDb } from "../../db-handles";
 import { areaSubtreeIds } from "../../areas";
 import { countItems, countItemsByCondition, listItemsPaginated } from "../../holdings/copy-list";
 import { getHoldingsValuation } from "../../holdings/value-summaries";
+import type { NumberSelection } from "../../catalog-number-ranges";
 import { conditionCounts, holding, valuationSummary } from "../collection-reads";
 import { notFound } from "../errors";
 import { listResponse, parseListWindow } from "../list";
 import { issueFormatFilterParameter, resolveIssueFormatFilter } from "../issue-formats";
+import { numberRangeParam, numberRangeParameters } from "../number-range";
 import { optionalBoolean, optionalInteger, optionalString, stringList } from "../params";
 import { loadIssueFormatEntries } from "./issue-formats";
 import { resolveVocabularyValue } from "../vocabulary";
@@ -41,7 +43,7 @@ import { goalNamesOf, loadGoalSayings } from "./goals";
  *
  * **Six named scopes and not a filter surface**, which is #710's first decision — and a seventh since
  * #1651, *variant to settle*, which names the collector's own worklist of copies still to identify, and an eighth since #2445,
- * *issue format* — *my souvenir sheets*. Each names something
+ * *issue format* — *my souvenir sheets* — and since #3822 a range of catalogue numbers. Each names something
  * a collector would say out loud — *what have I got from this series, from this country, from this
  * year, of this stamp, in this drawer, in this grade* — and they compose with AND. What is
  * deliberately **not** here is the rest of the Copies list's two dozen filters: an agent resolves a
@@ -85,6 +87,7 @@ const SCOPE_PARAMETERS: readonly ParameterSpec[] = [
     required: false,
     description: "Restrict to copies whose stamp was issued in this year.",
   },
+  ...numberRangeParameters("copies of stamps"),
   {
     name: "location",
     in: "query",
@@ -120,6 +123,7 @@ interface HoldingScope {
   readonly stampId?: string;
   readonly areaIds?: string[];
   readonly year?: number;
+  readonly numbers?: NumberSelection;
   readonly locationId?: string;
   readonly conditionIds?: string[];
   readonly variantToSettle?: boolean;
@@ -151,6 +155,7 @@ async function resolveScope(
   const stampId = stampIdRef === null ? null : await stampIdFromRef(context, stampIdRef, "stamp_id");
   const area = optionalString(params, "area");
   const year = optionalInteger(params, "year");
+  const numbers = numberRangeParam(params);
   const location = optionalString(params, "location");
   const condition = optionalString(params, "condition");
   const variantToSettle = optionalBoolean(params, "variant_to_settle");
@@ -165,6 +170,7 @@ async function resolveScope(
     ...(issueId !== null ? { issueId } : {}),
     ...(stampId !== null ? { stampId } : {}),
     ...(year !== null ? { year } : {}),
+    ...(numbers ? { numbers } : {}),
     ...(variantToSettle !== null ? { variantToSettle } : {}),
     ...(issueFormatRefs.length > 0
       ? {
@@ -307,7 +313,7 @@ export const listHoldingsOperation: Operation = {
   method: "GET",
   path: "/holdings",
   description:
-    "What the collection actually holds, narrowed to a series, a stamp, an area, a year, a storage location, a grade or the stamp's issue format — any of them, in combination. Each row says which stamp it is, what condition it is in and where it is filed, so one call answers what is held and where it sits. This is the operation for `what do I have from …` questions; sold copies and ones written off are not in it.",
+    "What the collection actually holds, narrowed to a series, a stamp, an area, a year, a range of catalogue numbers, a storage location, a grade or the stamp's issue format — any of them, in combination. Each row says which stamp it is, what condition it is in and where it is filed, so one call answers what is held and where it sits. This is the operation for `what do I have from …` questions; sold copies and ones written off are not in it.",
   writes: false,
   parameters: SCOPE_PARAMETERS,
   result: {

@@ -20,6 +20,7 @@ import { invalidRequest, isApiError, notFound } from "../errors";
 import { checkBatchSize, countStatuses, refusalOf } from "../batch";
 import type { BatchRefusal } from "../batch";
 import { listResponse, parseListWindow } from "../list";
+import { numberRangeParam, numberRangeParameters } from "../number-range";
 import {
   optionalBoolean,
   optionalInteger,
@@ -177,6 +178,7 @@ const UNLISTED_PARAMETERS: readonly ParameterSpec[] = [
     required: false,
     description: "Restrict to copies whose stamp was issued in this year.",
   },
+  ...numberRangeParameters("copies of stamps"),
   {
     name: "condition",
     in: "query",
@@ -220,6 +222,7 @@ export async function readUnlistedCopies(
   const area = optionalString(params, "area");
   const condition = optionalString(params, "condition");
   const year = optionalInteger(params, "year");
+  const numbers = numberRangeParam(params);
   const min = optionalInteger(params, "min_catalogue_value");
   const max = optionalInteger(params, "max_catalogue_value");
   if (min !== null && max !== null && min > max) {
@@ -239,6 +242,7 @@ export async function readUnlistedCopies(
     // gone.
     excludeGone: true,
     ...(year !== null ? { year } : {}),
+    ...(numbers ? { numbers } : {}),
     ...(min !== null ? { catalogValueMin: min } : {}),
     ...(max !== null ? { catalogValueMax: max } : {}),
     ...(condition !== null
@@ -328,7 +332,7 @@ export const findUnlistedCopiesOperation: Operation = {
   method: "GET",
   path: "/copies/unlisted",
   description:
-    "Copies that are for sale and not yet on a listing on this marketplace — the starting point for building one. Narrow it to an area, a year, a grade or a band of catalogue value. Every row states what the catalogue prices the copy at and what the market has actually paid for copies like it, so what to ask for is answered by the row rather than by a second call.",
+    "Copies that are for sale and not yet on a listing on this marketplace — the starting point for building one. Narrow it to an area, a year, a range of catalogue numbers, a grade or a band of catalogue value. Every row states what the catalogue prices the copy at and what the market has actually paid for copies like it, so what to ask for is answered by the row rather than by a second call.",
   writes: false,
   parameters: UNLISTED_PARAMETERS,
   result: {

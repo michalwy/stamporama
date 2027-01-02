@@ -81,6 +81,7 @@ import { orderTagSummaries, TAG_SUMMARY_SELECT, type TagSummary } from "../tags"
 import { tagFilterWhere, type TagFilterMode } from "../tag-filter";
 import { orderFaultSummaries, FAULT_SUMMARY_SELECT, type FaultSummary } from "../faults";
 import { faultFilterWhere } from "../fault-filter";
+import { numberFacetsOfKeys, numberKeyWhere, type NumberFacets, type NumberSelection } from "../catalog-number-ranges";
 import { NO_AREA } from "../list-area-year-filter";
 import { NO_CONDITION } from "../piece-condition";
 import { CLOSED_OFFER_STATES, OPEN_OFFER_STATES, isOfferState } from "../offer-rules";
@@ -386,6 +387,9 @@ export interface ItemListFiltersPaginated extends Omit<ItemListFilters, "conditi
    * one exact question and one loose one about the same field. */
   yearFrom?: number;
   yearTo?: number;
+  /** Restrict to a stretch of catalogue numbers, or to the copies without one (#3822), read on the sort
+   *  key of the stamp's own primary catalogue. Independent of the years. */
+  numbers?: NumberSelection;
   /** Restrict to copies with no attached photos (#177), so users can find pieces that
    * still need photographing (#112). */
   noPhotos?: boolean;
@@ -565,6 +569,7 @@ export function buildItemWhere(
       ...(filters.yearTo !== undefined ? { lte: filters.yearTo } : {}),
     };
   }
+  if (filters.numbers) stampWhere.primaryCatalogSortKey = numberKeyWhere(filters.numbers);
   // Constraints that would otherwise collide on the same top-level key (several
   // `offerSetMemberships` filters, the search `OR`) are collected here and AND-ed.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1163,6 +1168,8 @@ export interface ItemListItem {
    *  stamps carry their own on {@link carriedStamps}. */
   issueFormatId: string | null;
   catalogNumbers: { catalogVendorId: string; number: string }[];
+  /** The stamp's catalogue sort key, what the rail's number ranges read (#3822); null is no number. */
+  catalogSortKey: string | null;
   /** The stamp's Colnect Marketplace item-ID (#247), or null when unset — shown as a
    *  link to its Colnect page next to the catalog numbers (#290). */
   colnectId: string | null;
@@ -1505,6 +1512,7 @@ export const ITEM_LIST_SELECT = {
       issuedMonth: true,
       issuedYear: true,
       catalogNumbers: { select: { catalogVendorId: true, number: true } },
+      primaryCatalogSortKey: true,
       colnectId: true,
       stampAreaLinks: { select: { collectionAreaId: true, isPrimary: true } },
       canBeMainType: true, variants: { select: VARIANT_FLAG_SELECT },
@@ -1665,6 +1673,7 @@ function toItemListItem(row: ItemListRow, valuation: CopyValuation): ItemListIte
     issuedYear: row.stamp.issuedYear,
     issueFormatId: row.stamp.issueFormatId,
     catalogNumbers: row.stamp.catalogNumbers,
+    catalogSortKey: row.stamp.primaryCatalogSortKey,
     colnectId: row.stamp.colnectId,
     areaId,
     issueId: firstIssue?.id ?? null,
@@ -1923,6 +1932,7 @@ export interface ItemListKeys {
   stampName: string | null;
   issuedYear: number | null;
   catalogNumbers: { catalogVendorId: string; number: string }[];
+  catalogSortKey: string | null;
   areaId: string | null;
   issueId: string | null;
   issueName: string | null;
@@ -1947,6 +1957,7 @@ export async function readItemListKeys(
           name: true,
           issuedYear: true,
           catalogNumbers: { select: { catalogVendorId: true, number: true } },
+          primaryCatalogSortKey: true,
           stampAreaLinks: { select: { collectionAreaId: true, isPrimary: true } },
           issueMemberships: {
             ...FIRST_ISSUE_MEMBERSHIP,
@@ -1967,6 +1978,7 @@ export async function readItemListKeys(
       stampName: row.stamp.name,
       issuedYear: row.stamp.issuedYear,
       catalogNumbers: row.stamp.catalogNumbers,
+      catalogSortKey: row.stamp.primaryCatalogSortKey,
       areaId: (links.find((l) => l.isPrimary) ?? links[0])?.collectionAreaId ?? null,
       issueId: firstIssue?.id ?? null,
       issueName: firstIssue?.name ?? null,
@@ -2450,17 +2462,13 @@ export async function listItemAreaFacets(
   return [...counts.entries()].map(([areaId, count]) => ({ areaId, count }));
 }
 
-/** Distinct issued years (of the linked stamps) present in the copy list for the
- * given filters (year filter itself is ignored), each with a count of matching
- * copies. Sorted ascending, null ("No year") last (#703). Mirrors the stamps list year
- * facets (#142); the year lives on the related stamp so counts are aggregated in
- * memory rather than via `groupBy` (which cannot group by a relation field). */
-export async function listItemYearFacets(
-  ownerId: string,
+/** Every copy the filters hold, as the two halves of the year rail count it: its stamp's year and
+ *  catalogue sort key, and whether a speaking collecting goal covers it (#3169) — left out while no
+ *  goal speaks. Ownership is the caller's. */
+async function readCopyRailRows(
   collectionId: string,
-  filters: Omit<ItemListFiltersPaginated, "year" | "offset" | "pageSize" | "sortBy" | "sortDir">
-): Promise<ItemYearFacet[]> {
-  await assertCollectionOwner(ownerId, collectionId);
+  filters: ItemListFiltersPaginated
+): Promise<{ year: number | null; key: string | null; inGoal?: boolean }[]> {
   const locationIds = await resolveLocationScope(collectionId, filters);
   const where = await withDerivedFilters(
     collectionId,
@@ -2474,24 +2482,57 @@ export async function listItemYearFacets(
       stamp: {
         select: {
           issuedYear: true,
+          primaryCatalogSortKey: true,
           // Only while a goal speaks (#3169): the areas are what its scope reads.
           ...(scopes.length > 0 ? { stampAreaLinks: { select: { collectionAreaId: true } } } : {}),
         },
       },
     },
   });
+  return rows.map(({ stamp }) => {
+    const row = { year: stamp.issuedYear, key: stamp.primaryCatalogSortKey };
+    if (scopes.length === 0) return row;
+    // The copy's stamp inside a speaking goal's scope — `stampInScope`, the scope's own rule.
+    const areaIds = (stamp.stampAreaLinks ?? []).map((link) => link.collectionAreaId);
+    return {
+      ...row,
+      inGoal: scopes.some((scope) => stampInScope(scope, { areaIds, issuedYear: stamp.issuedYear })),
+    };
+  });
+}
+
+/** The number ranges of the Copies rail (#3822): the mirror of {@link listItemYearFacets}, over each
+ *  copy's stamp's catalogue sort key. */
+export async function listItemNumberFacets(
+  ownerId: string,
+  collectionId: string,
+  filters: Omit<ItemListFiltersPaginated, "numbers" | "offset" | "pageSize" | "sortBy" | "sortDir">
+): Promise<NumberFacets> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const rows = await readCopyRailRows(collectionId, filters);
+  return numberFacetsOfKeys(
+    rows.map(({ key, inGoal }) => ({ key, ...(inGoal === undefined ? {} : { goalCount: Number(inGoal) }) }))
+  );
+}
+
+/** Distinct issued years (of the linked stamps) present in the copy list for the
+ * given filters (year filter itself is ignored), each with a count of matching
+ * copies. Sorted ascending, null ("No year") last (#703). Mirrors the stamps list year
+ * facets (#142); the year lives on the related stamp so counts are aggregated in
+ * memory rather than via `groupBy` (which cannot group by a relation field). */
+export async function listItemYearFacets(
+  ownerId: string,
+  collectionId: string,
+  filters: Omit<ItemListFiltersPaginated, "year" | "offset" | "pageSize" | "sortBy" | "sortDir">
+): Promise<ItemYearFacet[]> {
+  await assertCollectionOwner(ownerId, collectionId);
   const counts = new Map<number | null, number>();
-  const inGoals = scopes.length > 0 ? new Map<number | null, number>() : null;
-  for (const row of rows) {
-    const y = row.stamp.issuedYear;
-    counts.set(y, (counts.get(y) ?? 0) + 1);
-    if (inGoals) {
-      // The copy's stamp inside a speaking goal's scope — `stampInScope`, the scope's own rule.
-      const stamp = {
-        areaIds: (row.stamp.stampAreaLinks ?? []).map((link) => link.collectionAreaId),
-        issuedYear: y,
-      };
-      if (scopes.some((scope) => stampInScope(scope, stamp))) inGoals.set(y, (inGoals.get(y) ?? 0) + 1);
+  let inGoals: Map<number | null, number> | null = null;
+  for (const { year, inGoal } of await readCopyRailRows(collectionId, filters)) {
+    counts.set(year, (counts.get(year) ?? 0) + 1);
+    if (inGoal !== undefined) {
+      inGoals ??= new Map();
+      if (inGoal) inGoals.set(year, (inGoals.get(year) ?? 0) + 1);
     }
   }
   return [...counts.entries()]

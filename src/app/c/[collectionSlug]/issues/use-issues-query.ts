@@ -1,5 +1,6 @@
 "use client";
 
+import type { NumberFacets } from "@/lib/catalog-number-ranges";
 import {
   useInfiniteQuery,
   useQuery,
@@ -89,6 +90,8 @@ export const issueKeys = {
     ["issues", collectionId, "list", filters] as const,
   years: (collectionId: string, filters: IssueYearFacetFilters) =>
     ["issues", collectionId, "years", filters] as const,
+  numbers: (collectionId: string, filters: IssueYearFacetFilters) =>
+    ["issues", collectionId, "numbers", filters] as const,
   areaFacets: (collectionId: string, filters: IssueAreaFacetFilters) =>
     ["issues", collectionId, "area-facets", filters] as const,
   members: (
@@ -141,13 +144,35 @@ export function useIssuesInfinite(
   });
 }
 
+/** What both halves of the rail's year column are counted under: every filter but the column's own. */
+function issueRailParams(filters: IssueYearFacetFilters): URLSearchParams {
+  const params = new URLSearchParams();
+  if (filters.areaIds && filters.areaIds.length > 0)
+    params.set("areaIds", filters.areaIds.join(","));
+  if (filters.search) params.set("search", filters.search);
+  if (filters.searchCatalogVendorId)
+    params.set("searchCatalogVendorId", filters.searchCatalogVendorId);
+  if (filters.searchCatalogNumber)
+    params.set("searchCatalogNumber", filters.searchCatalogNumber);
+  if (filters.searchFields) params.set(SEARCH_FIELDS_PARAM, filters.searchFields.join(","));
+  if (filters.catalogVendorId) params.set("catalogVendorId", filters.catalogVendorId);
+  if (filters.catalogNumber) params.set("catalogNumber", filters.catalogNumber);
+  if (filters.catalogScope) params.set(CATALOG_SCOPE_PARAM, filters.catalogScope.join(","));
+  appendTagFilterParams(params, filters);
+  if (filters.goal) appendGoalFilterParams(params, filters.goal);
+  appendIssueFormatParam(params, filters.issueFormatIds);
+  return params;
+}
+
 export function useIssueYears(
   collectionId: string,
   filters: IssueYearFacetFilters,
   /** As on `useIssuesInfinite` (#977). */
-  areaSelection?: AreaSelection
+  areaSelection?: AreaSelection,
+  enabled = true
 ) {
   return useQuery<YearFacet[]>({
+    enabled,
     queryKey: issueKeys.years(collectionId, filters),
     ...(areaSelection &&
       keepRowsAcrossTreeChange<YearFacet[]>(
@@ -155,27 +180,38 @@ export function useIssueYears(
         issueKeys.years(collectionId, { ...filters, areaIds: undefined })
       )),
     queryFn: async () => {
-      const params = new URLSearchParams();
-      if (filters.areaIds && filters.areaIds.length > 0)
-        params.set("areaIds", filters.areaIds.join(","));
-      if (filters.search) params.set("search", filters.search);
-      if (filters.searchCatalogVendorId)
-        params.set("searchCatalogVendorId", filters.searchCatalogVendorId);
-      if (filters.searchCatalogNumber)
-        params.set("searchCatalogNumber", filters.searchCatalogNumber);
-      if (filters.searchFields) params.set(SEARCH_FIELDS_PARAM, filters.searchFields.join(","));
-      if (filters.catalogVendorId) params.set("catalogVendorId", filters.catalogVendorId);
-      if (filters.catalogNumber) params.set("catalogNumber", filters.catalogNumber);
-      if (filters.catalogScope) params.set(CATALOG_SCOPE_PARAM, filters.catalogScope.join(","));
-      appendTagFilterParams(params, filters);
-      if (filters.goal) appendGoalFilterParams(params, filters.goal);
-      appendIssueFormatParam(params, filters.issueFormatIds);
+      const params = issueRailParams(filters);
       const res = await fetch(
         `/api/collections/${collectionId}/issues/years?${params.toString()}`
       );
       if (!res.ok) throw new Error("Failed to fetch issue years");
       const data = await res.json();
       return data.years;
+    },
+  });
+}
+
+/** The same column by catalogue number (#3822), asked only while the rail stands on numbers. */
+export function useIssueNumbers(
+  collectionId: string,
+  filters: IssueYearFacetFilters,
+  enabled: boolean,
+  areaSelection?: AreaSelection
+) {
+  return useQuery<NumberFacets>({
+    enabled,
+    queryKey: issueKeys.numbers(collectionId, filters),
+    ...(areaSelection &&
+      keepRowsAcrossTreeChange<NumberFacets>(
+        areaSelection,
+        issueKeys.numbers(collectionId, { ...filters, areaIds: undefined })
+      )),
+    queryFn: async () => {
+      const params = issueRailParams(filters);
+      params.set("by", "number");
+      const res = await fetch(`/api/collections/${collectionId}/issues/years?${params.toString()}`);
+      if (!res.ok) throw new Error("Failed to fetch issue numbers");
+      return (await res.json()).numbers;
     },
   });
 }

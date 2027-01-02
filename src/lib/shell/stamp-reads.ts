@@ -5,6 +5,7 @@
 // writes and the reads that need only the catalogue.
 
 import "server-only";
+import { numberFacetsOfKeys, numberKeyWhere, type NumberFacets } from "../catalog-number-ranges";
 import { gapFilterStampIds, goalFilterStampIds } from "../collecting-goal-filter";
 import { speakingGoalScopes, stampInGoalScopeWhere } from "../collecting-goal-facet-where";
 import { searchTextFilter } from "../search-fields";
@@ -420,6 +421,8 @@ function buildStampListWhere(collectionId: string, opts: StampListFilterOpts): a
     });
   }
 
+  if (opts.numbers) conditions.push({ primaryCatalogSortKey: numberKeyWhere(opts.numbers) });
+
   // The collector's own labels (#1182) — `buildIssueListWhere`'s clause exactly, one level down, and
   // in the `AND` list for the same reason: under *all* it is itself an `AND`.
   const tags = tagFilterWhere(opts);
@@ -498,6 +501,33 @@ export async function listStampYearFacets(
       if (b.year === null) return -1;
       return a.year - b.year;
     });
+}
+
+/** The number ranges of the Stamps rail (#3822), counted over the same narrowing as
+ *  {@link listStampYearFacets}: each stamp under the number its own area's primary catalogue gives it. */
+export async function listStampNumberFacets(
+  ownerId: string,
+  collectionId: string,
+  opts: Omit<StampListFilterOpts, "numbers" | "offset" | "pageSize" | "sortBy" | "sortDir" | "displayConditionId">
+): Promise<NumberFacets> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const where = buildStampListWhere(collectionId, await withGoalStamps(collectionId, opts));
+  const scopes = await speakingGoalScopes(collectionId, opts.goal?.goalId);
+  const db = collectionDb(collectionId);
+  const count = (within: Prisma.StampWhereInput) =>
+    db.stamp.groupBy({ by: ["primaryCatalogSortKey"], where: within, _count: { _all: true } });
+  const [groups, covered] = await Promise.all([
+    count(where),
+    scopes.length === 0 ? null : count({ AND: [where, stampInGoalScopeWhere(scopes)] }),
+  ]);
+  const inGoals = covered && new Map(covered.map((g) => [g.primaryCatalogSortKey, g._count._all]));
+  return numberFacetsOfKeys(
+    groups.map((g) => ({
+      key: g.primaryCatalogSortKey,
+      count: g._count._all,
+      ...(inGoals ? { goalCount: inGoals.get(g.primaryCatalogSortKey) ?? 0 } : {}),
+    }))
+  );
 }
 
 /**

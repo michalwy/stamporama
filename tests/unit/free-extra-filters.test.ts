@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   freeExtraFiltersNarrow,
   freeExtraYearFacets,
-  freeExtraYearSelects,
+  freeExtraRailSelects,
   NO_FREE_EXTRA_FILTERS,
   readFreeExtraFilterQuery,
   writeFreeExtraFilterQuery,
@@ -47,13 +47,16 @@ describe("free-extra filters (#2423)", () => {
 
   it("reads the year as the rail does: one year, no year, or a span", () => {
     const at = (year: string | null) => ({ ...NO_FREE_EXTRA_FILTERS, year });
-    assert.equal(freeExtraYearSelects(at(null), null), true);
-    assert.equal(freeExtraYearSelects(at("1955"), 1955), true);
-    assert.equal(freeExtraYearSelects(at("1955"), 1956), false);
-    assert.equal(freeExtraYearSelects(at("none"), null), true);
-    assert.equal(freeExtraYearSelects(at("none"), 1955), false);
-    assert.equal(freeExtraYearSelects(at("1950-1955"), 1952), true);
-    assert.equal(freeExtraYearSelects(at("1950-1955"), null), false);
+    assert.equal(freeExtraRailSelects(at(null), { year: null, key: null }), true);
+    assert.equal(freeExtraRailSelects(at("1955"), { year: 1955, key: null }), true);
+    assert.equal(freeExtraRailSelects(at("1955"), { year: 1956, key: null }), false);
+    assert.equal(freeExtraRailSelects(at("none"), { year: null, key: null }), true);
+    assert.equal(freeExtraRailSelects(at("none"), { year: 1955, key: null }), false);
+    assert.equal(freeExtraRailSelects(at("1950-1955"), { year: 1952, key: null }), true);
+    assert.equal(freeExtraRailSelects(at("1950-1955"), { year: null, key: null }), false);
+    // Catalogue numbers in the rail's place (#3822): the year has no say.
+    assert.equal(freeExtraRailSelects(at("no.100-199"), { year: 1950, key: "0000000150" }), true);
+    assert.equal(freeExtraRailSelects(at("no.100-199"), { year: 1950, key: null }), false);
   });
 
   it("counts the year facets oldest first, no year last", () => {

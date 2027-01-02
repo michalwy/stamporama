@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { CATALOG_SCOPE_PARAM, parseCatalogScope } from "@/lib/catalog-search-scope";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { listIssueYearFacets } from "@/lib/shell/issue-reads";
+import { listIssueNumberFacets, listIssueYearFacets } from "@/lib/shell/issue-reads";
 import { readGoalFilterParams } from "@/lib/collecting-goal-mark-rules";
 import { tagFilterFromParams } from "@/lib/tag-filter";
 import { ISSUE_FORMAT_FILTER_PARAM, parseIssueFormatIds } from "@/lib/issue-format-filter";
@@ -33,7 +33,7 @@ export async function GET(
   const catalogNumber = sp.get("catalogNumber") || undefined;
 
   try {
-    const years = await listIssueYearFacets(session.user.id, collectionId, {
+    const filters = {
       areaIds,
       search,
       searchExact,
@@ -50,8 +50,13 @@ export async function GET(
       goal: readGoalFilterParams(sp),
       // The issue format (#2440): issues holding a stamp in one of the ticked formats.
       issueFormatIds: parseIssueFormatIds(sp.get(ISSUE_FORMAT_FILTER_PARAM)),
-    });
-    return NextResponse.json({ years });
+    };
+    // `by=number`: the ranges of catalogue numbers instead of the years (#3822).
+    return NextResponse.json(
+      sp.get("by") === "number"
+        ? { numbers: await listIssueNumberFacets(session.user.id, collectionId, filters) }
+        : { years: await listIssueYearFacets(session.user.id, collectionId, filters) }
+    );
   } catch (error) {
     return routeError(error);
   }

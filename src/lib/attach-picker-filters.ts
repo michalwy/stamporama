@@ -171,7 +171,8 @@ export function toggleValue<T extends string>(list: readonly T[], value: T): T[]
 }
 
 /** The year facet's value as the rail spells it: one year, `"none"` for the copies of no year, a
- *  span of years (#2258), or null for every year — read with `yearSelects`. */
+ *  span of years (#2258), catalogue numbers (#3822), or null for everything — read with
+ *  `railSelects`. */
 export type AttachYear = string | null;
 
 /** Everything the picker narrows and orders its list by, beside the area rail and the state. */
