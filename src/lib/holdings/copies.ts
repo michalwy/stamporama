@@ -19,7 +19,7 @@ import {
   VARIANT_FLAG_SELECT,
   type SubtypeLabel,
 } from "../variant-classification";
-import { deletePhotoBytesForItem } from "../photos";
+import { copyPhotoStorageRefs, deletePhotoStorageRefs } from "../photos";
 import {
   createLeadingEntriesTx,
   readItemStamps,
@@ -936,10 +936,15 @@ export async function deleteItem(
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
   await assertItemInCollection(collectionId, itemId);
-  // Prisma cascade removes the copy's `Photo` rows, but not their stored bytes. Delete the
-  // files first so no orphans are left behind (#112).
-  await deletePhotoBytesForItem(collectionId, itemId);
-  await collectionDb(collectionId).item.delete({ where: { id: itemId } });
+  // The cascade removes the copy's `Photo` rows, never their files (#112). Where those are is read
+  // before the delete, and they go only once it has committed (#3798): a copy on a sale or a trade
+  // is refused, and keeps its photos.
+  const files = await collectionDb(collectionId).$transaction(async (tx) => {
+    const files = await copyPhotoStorageRefs(tx, { id: itemId, collectionId });
+    await tx.item.delete({ where: { id: itemId, collectionId } });
+    return files;
+  });
+  await deletePhotoStorageRefs(files);
 }
 
 /** Variant refinement trail for a copy, oldest change first. Each entry carries the

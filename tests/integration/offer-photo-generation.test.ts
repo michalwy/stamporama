@@ -22,7 +22,6 @@ import { inflateRawSync } from "node:zlib";
 import {
   buildOfferPhotoArchive,
   buildOffersPhotoArchive,
-  deleteOfferPhotoBytes,
   enqueueOfferPhotoGeneration,
   failOfferPhotoGeneration,
   getOfferPhotoPlanState,
@@ -1028,8 +1027,6 @@ describe("offer photo generation (#311)", () => {
     for (const photo of photos) {
       assert.equal(await bytesExist(photo), false);
     }
-    // Idempotent: cleaning an offer with nothing left is a no-op, not an error.
-    await deleteOfferPhotoBytes(collectionId, offerId);
   });
 
   it("records the pre-downscale dimensions of an oversized scan", async () => {

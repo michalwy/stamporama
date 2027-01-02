@@ -2729,7 +2729,7 @@ export async function removeBackScan(
 }
 
 /** Delete tiles matching a scope, taking their photo bytes with them. Prisma's cascade drops the
- * `Photo` rows but never the files — the same split `deletePhotoBytesForItem` exists for. */
+ * `Photo` rows but never the files — so they are read first and deleted after them. */
 async function deleteTiles(where: {
   collectionId: string;
   purchaseId: string;

@@ -2,6 +2,7 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { randomUUID } from "node:crypto";
 import type { DbTransaction } from "./db";
+import type { PhotoStorageRef } from "./photos";
 import { collectionDb, forEachNotClosed, instanceTaskDb } from "./db-handles";
 import { classOf, PRIORITY_OF, priorityBelow, priorityWithin, type JobClass } from "./platform/job-classes";
 import type { Asked, Narrowing } from "./platform/shared-queue";
@@ -2233,17 +2234,16 @@ export async function deleteVariants(backend: string, storageKey: string, mime: 
 }
 
 /**
- * Delete the stored bytes of every image the offer owns — the generated ones and the originals
- * uploaded straight to it for a manual attachment (#313). Prisma's cascade drops the rows with the
- * offer, but never the files — same contract as the copy/stamp paths in `photos.ts`. Call *before*
- * deleting the offer, while the rows can still be read.
+ * Where the files of every image the offer owns are — the generated ones and the originals uploaded
+ * straight to it for a manual attachment (#313). The cascade drops the rows with the offer, never the
+ * files: read **before** the offer is deleted, in the same transaction, and deleted with
+ * `deletePhotoStorageRefs` only once that has committed (#3798).
  */
-export async function deleteOfferPhotoBytes(collectionId: string, offerId: string): Promise<void> {
-  const rows = await collectionDb(collectionId).photo.findMany({
+export async function offerPhotoStorageRefs(tx: DbTransaction, offerId: string): Promise<PhotoStorageRef[]> {
+  return tx.photo.findMany({
     where: { offerId },
     select: { storageBackend: true, storageKey: true, mime: true },
   });
-  await Promise.all(rows.map((r) => deleteVariants(r.storageBackend, r.storageKey, r.mime)));
 }
 
 /** What one pass of {@link purgeClosedOfferPhotos} freed. */
