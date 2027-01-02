@@ -1,5 +1,6 @@
 "use client";
 
+import { useRailAxis } from "@/app/c/[collectionSlug]/shared/use-rail-axis";
 import Link from "next/link";
 import { useCallback, useMemo, type CSSProperties, type MouseEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -28,9 +29,9 @@ import {
 import {
   COPIES_LIST_RAIL_KEYS,
   copiesListAreaId,
-  copiesListDecade,
   copiesListQueryParams,
   copiesListRailYear,
+  copiesListYearsBeside,
 } from "@/lib/copies-list-url";
 import { CATALOG_SCOPE_PARAM, writeCatalogScope } from "@/lib/catalog-search-scope";
 import { useCatalogSearchScope } from "@/app/c/[collectionSlug]/shared/catalog-search-scope";
@@ -50,6 +51,7 @@ import { CopiesFilterControls, NO_SHRINK, SPARE_FILTERS } from "../copies-filter
 import {
   useCollectionStructure,
   useStructureAreaFacets,
+  useStructureNumberFacets,
   useStructureYearFacets,
 } from "./use-structure-query";
 import { faultReducedTotalHint } from "@/lib/fault-reduction";
@@ -291,7 +293,7 @@ export function StructurePanel({
   }, [searchParams]);
   const areaId = copiesListAreaId(searchParams, areas);
   const railYear = copiesListRailYear(searchParams);
-  const decade = copiesListDecade(searchParams);
+  const yearsBeside = copiesListYearsBeside(railYear, searchParams.get("decade"));
 
   /** The one write funnel: every filter, dimension and step change is a navigation, so the back
    * button steps through the screen's states (#1401). */
@@ -353,9 +355,16 @@ export function StructurePanel({
     areasOnly.sort();
     return { yearQuery: years.toString(), areaQuery: areasOnly.toString() };
   }, [searchParams, areas, includeSubAreas, includeSubLocations, catalogVendors, catalogScope]);
+  const { byNumber } = useRailAxis(railYear, yearsBeside !== null);
   const { data: yearFacets, isLoading: yearsLoading } = useStructureYearFacets(
     collectionId,
-    yearQuery
+    yearQuery,
+    !byNumber
+  );
+  const { data: numberFacets, isLoading: numbersLoading } = useStructureNumberFacets(
+    collectionId,
+    yearQuery,
+    byNumber
   );
   const { data: areaFacets } = useStructureAreaFacets(collectionId, areaQuery);
 
@@ -428,9 +437,11 @@ export function StructurePanel({
         areaFacets={areaFacets}
         yearFacets={yearFacets}
         yearsLoading={yearsLoading}
+        numberFacets={numberFacets}
+        numbersLoading={numbersLoading}
         selectedYear={railYear}
         onSelectYear={(y) => update({ year: y ?? "", decade: "" })}
-        yearSpan={decade !== null ? { label: `${decade}–${decade + 9}`, from: decade, to: decade + 9 } : null}
+        yearSpan={yearsBeside}
       />
 
       <div style={MAIN_STYLE}>

@@ -457,6 +457,8 @@ export function AttachCopiesDialog({
           onNavigateArea={setAreaId}
           yearFacets={yearFacets}
           yearsLoading={isLoading}
+          numberFacets={data?.pages[0]?.numberFacets}
+          numbersLoading={isLoading}
           selectedYear={year}
           onSelectYear={setYear}
           quickAddCollectionId={collectionId}

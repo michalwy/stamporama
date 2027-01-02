@@ -1,4 +1,5 @@
 import "server-only";
+import type { NumberSelection } from "./catalog-number-ranges";
 import type { GapFilter } from "./collecting-goal-gap-rules";
 import type { GoalFilter } from "./collecting-goal-mark-rules";
 import { foldedSearchFilter, foldedSearchMatches, nameSearchClauses } from "./search-fold";
@@ -419,6 +420,9 @@ export interface StampListFilterOpts {
    *  stamp with no issued year is outside every span. */
   yearFrom?: number;
   yearTo?: number;
+  /** Restrict to a stretch of catalogue numbers, or to the stamps without one (#3822), read on the sort
+   *  key of the stamp's own primary catalogue. Independent of the years. */
+  numbers?: NumberSelection;
   sortBy?: StampSortBy;
   sortDir?: "asc" | "desc";
   /** Condition whose price fills the list price column. When omitted, defaults

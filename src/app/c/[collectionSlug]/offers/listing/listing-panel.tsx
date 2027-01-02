@@ -1700,6 +1700,8 @@ export function ListingPanel({
           onNavigateArea={(id) => updateParams({ areaId: id ?? "all" })}
           yearFacets={data?.pages[0]?.yearFacets}
           yearsLoading={isLoading}
+          numberFacets={data?.pages[0]?.numberFacets}
+          numbersLoading={isLoading}
           selectedYear={year || null}
           onSelectYear={(y) => updateParams({ year: y ?? "all" })}
         />

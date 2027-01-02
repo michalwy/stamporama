@@ -22,6 +22,13 @@
  * area" without the memory re-supplying one on the next load.
  */
 
+import {
+  numberSelects,
+  readNumberSelection,
+  yearsBesideNumbers,
+  type NumberSelection,
+} from "./catalog-number-ranges";
+
 /** The address-bar names for the two halves of the selection. */
 export const AREA_FILTER_PARAM = "areaId";
 export const YEAR_FILTER_PARAM = "year";
@@ -71,17 +78,21 @@ const RANGE_PATTERN = /^(\d*)-(\d*)$/;
 
 /**
  * What a `year` value selects: every year, the no-year bucket, one year, or an inclusive span with
- * either end possibly open (`null`). A decade is read as the span it names.
+ * either end possibly open (`null`). A decade is read as the span it names. The rail can stand on
+ * catalogue numbers instead (#3822), and the same value then names those.
  */
 export type YearSelection =
   | { kind: "all" }
   | { kind: "none" }
   | { kind: "year"; year: number }
-  | { kind: "range"; from: number | null; to: number | null };
+  | { kind: "range"; from: number | null; to: number | null }
+  | { kind: "numbers"; numbers: NumberSelection };
 
 /** A `year` value read as a selection. Anything it cannot read selects every year. */
 export function readYearSelection(value: string | null | undefined): YearSelection {
   if (!value || value === ALL_SENTINEL) return { kind: "all" };
+  const numbers = readNumberSelection(value);
+  if (numbers) return { kind: "numbers", numbers };
   if (value === "none") return { kind: "none" };
   if (/^\d+$/.test(value)) return { kind: "year", year: parseInt(value, 10) };
   const decade = parseDecade(value);
@@ -110,11 +121,13 @@ export function yearRangeValue(from: number | null, to: number | null): string |
 }
 
 /** Whether a thing of year `year` (null: it has none) is inside what `value` selects. **No year
- *  is outside every span**: it is selected on its own or not at all. */
+ *  is outside every span**: it is selected on its own or not at all. Numbers say nothing of years —
+ *  a screen filtering its own rows asks {@link railSelects}. */
 export function yearSelects(value: string | null | undefined, year: number | null): boolean {
   const selection = readYearSelection(value);
   switch (selection.kind) {
     case "all":
+    case "numbers":
       return true;
     case "none":
       return year === null;
@@ -127,6 +140,18 @@ export function yearSelects(value: string | null | undefined, year: number | nul
         (selection.to === null || year <= selection.to)
       );
   }
+}
+
+/** Whether a stamp is inside what the rail's `value` selects, by its year or by its catalogue
+ *  number (`key`, the sort key) — whichever of the two the value names. */
+export function railSelects(
+  value: string | null | undefined,
+  stamp: { year: number | null; key: string | null }
+): boolean {
+  const selection = readYearSelection(value);
+  return selection.kind === "numbers"
+    ? numberSelects(selection.numbers, stamp.key)
+    : yearSelects(value, stamp.year);
 }
 
 /** The one year `value` selects, or null when it selects every year, no year or a span — what a
@@ -199,13 +224,13 @@ export function yearRangeLabel(from: number | null, to: number | null): string {
 
 /**
  * A list filter's `year` value as the domain reads it: one year, the no-year bucket, or an
- * inclusive span — a decade (#1401) or a range (#2258), either end of it possibly open — or
- * nothing. **The one parser** every route reads its year with, so the rows, their count, the rail
+ * inclusive span — a decade (#1401) or a range (#2258), either end of it possibly open — or the
+ * catalogue numbers it names instead (#3822), or nothing. **The one parser** every route reads its year with, so the rows, their count, the rail
  * and the holdings bar cannot come to read a span differently.
  */
 export function readYearFilter(
   value: string | null | undefined
-): { year?: number | "none"; yearFrom?: number; yearTo?: number } {
+): { year?: number | "none"; yearFrom?: number; yearTo?: number; numbers?: NumberSelection } {
   const selection = readYearSelection(value);
   switch (selection.kind) {
     case "all":
@@ -214,6 +239,9 @@ export function readYearFilter(
       return { year: "none" };
     case "year":
       return { year: selection.year };
+    case "numbers":
+      // The years named beside them first, so nothing there can take the numbers' place.
+      return { ...readYearFilter(yearsBesideNumbers(value ?? "")), numbers: selection.numbers };
     case "range":
       return {
         ...(selection.from !== null ? { yearFrom: selection.from } : {}),
@@ -226,7 +254,8 @@ export function readYearFilter(
 export interface AreaYearFilter {
   /** Area id, or null for every area. */
   areaId: string | null;
-  /** A year (`"none"` is the no-year bucket), or null for every year. */
+  /** A year, a span of them, `"none"` (no year) or catalogue numbers — see
+   *  {@link readYearSelection} — or null for everything. */
   year: string | null;
 }
 

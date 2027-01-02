@@ -1,4 +1,5 @@
 import "server-only";
+import type { NumberSelection } from "./catalog-number-ranges";
 import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
 import { COPY_PICKER_BOUND, type CopyPickerServerSearch } from "./copy-picker-search";
 import { Prisma } from "@/generated/prisma/client";
@@ -737,6 +738,9 @@ export interface OfferableCopyFilters extends CopyPickerServerSearch {
   /** A span of years, both ends included (#2258) — either end may be open. */
   yearFrom?: number;
   yearTo?: number;
+  /** Restrict to a stretch of catalogue numbers, or to the copies without one (#3822), read on the sort
+   *  key of the stamp's own primary catalogue. Independent of the years. */
+  numbers?: NumberSelection;
   /**
    * Narrow to copies marked **for trade** (`Item.forTrade`, ADR-0007 §4) — the picker's default.
    *
@@ -793,6 +797,7 @@ export async function listOfferableCopies(
     year: filters.year,
     yearFrom: filters.yearFrom,
     yearTo: filters.yearTo,
+    numbers: filters.numbers,
     ...(filters.forTradeOnly ? { forTrade: true } : {}),
     notOnOpenOffer: filters.notOnOpenOffer || undefined,
     deliveryStates: [...IN_HAND_DELIVERY_STATES],

@@ -16,6 +16,7 @@ runsAsTheRestrictedRole("the shell", [
   "collection-owner.test.ts",
   "collection-route-ownership.test.ts",
   "collection-structure.test.ts",
+  "number-ranges.test.ts",
   "collections.test.ts",
   "contact-writes.test.ts",
   "demo-seeder.test.ts",

@@ -656,7 +656,8 @@ page, a dealer's list or Colnect, so that you do not type in what it could have.
 
 - **list the issues of an area** — what you already have catalogued there, whether you hold any of it
   or not — in the order the *Issues* list shows them, with or without the areas under it, narrowed to
-  some years and to a name or a catalogue number as the list's search box narrows it. Each issue
+  some years, to a stretch of catalogue numbers (*100 to 199*, *Bl 3 to Bl 20*) as the list's **By
+  number** ranges narrow it, and to a name or a catalogue number as the list's search box does. Each issue
   comes with its year, its name in your languages, its area, the range it declares in each
   catalogue, any prefix of its own, how many stamps it has, and how many copies you hold of them in
   each condition. It can narrow the list to the issues with numbers in one catalogue, read up to 200
@@ -717,8 +718,8 @@ page, a dealer's list or Colnect, so that you do not type in what it could have.
   your word changes up to a hundred in one go, each answered on its own. The issue format belongs to
   the stamp, not to your copy of it: a pair cut from a souvenir sheet is still a *Pair*, of a stamp
   whose issue format is *Stamp from a souvenir sheet*;
-- **list your stamps** — every stamp of an area, held or not, narrowed by years, by text and by
-  issue format, including the ones with **none**: *which of my Polish stamps have no issue format
+- **list your stamps** — every stamp of an area, held or not, narrowed by years, by a stretch of
+  catalogue numbers, by text and by issue format, including the ones with **none**: *which of my Polish stamps have no issue format
   yet?* is one question. Your copies and your issues can be narrowed by issue format the same way,
   and everything it reads about a stamp or a copy says the stamp's issue format;
 - **write a whole part of your catalogue to a file** — an area with or without the areas under it,

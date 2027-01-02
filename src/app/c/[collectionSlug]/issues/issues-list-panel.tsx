@@ -1,5 +1,6 @@
 "use client";
 
+import { useRailAxis } from "@/app/c/[collectionSlug]/shared/use-rail-axis";
 import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { ListPresetsControl } from "@/app/c/[collectionSlug]/shared/list-presets-control";
 import { ISSUES_VIEW } from "@/app/c/[collectionSlug]/shared/list-view-specs";
@@ -55,6 +56,7 @@ import { useInvalidateStampsAndIssues } from "@/app/c/[collectionSlug]/shared/us
 import {
   issueKeys,
   useIssuesInfinite,
+  useIssueNumbers,
   useIssueYears,
   useIssueAreaFacets,
   useInvalidateIssues,
@@ -332,9 +334,17 @@ export function IssuesListPanel({
     [goal, filterAreaIds, search, parsedSearch, narrowedSearchFields, effectiveCatalogVendorId, effectiveCatalogNumber, sentCatalogScope, tagFilter, issueFormatIds]
   );
 
+  const { byNumber } = useRailAxis(year || null);
   const { data: yearFacets, isLoading: yearsLoading } = useIssueYears(
     collectionId,
-    yearFacetFilters
+    yearFacetFilters,
+    undefined,
+    !byNumber
+  );
+  const { data: numberFacets, isLoading: numbersLoading } = useIssueNumbers(
+    collectionId,
+    yearFacetFilters,
+    byNumber
   );
 
   // The area rail's counts (#843) — everything the year facets are counted against, plus the year,
@@ -639,6 +649,8 @@ export function IssuesListPanel({
         quickAddCollectionId={collectionId}
         yearFacets={yearFacets}
         yearsLoading={yearsLoading}
+        numberFacets={numberFacets}
+        numbersLoading={numbersLoading}
         selectedYear={year || null}
         onSelectYear={(y) => updateParams({ year: y ?? "all" })}
       />

@@ -17,6 +17,7 @@ import {
 } from "../issue-list-reads";
 import { listResponse, parseListWindow, type ListResponse } from "../list";
 import { issueFormatFilterParameter, resolveIssueFormatFilter } from "../issue-formats";
+import { numberRangeParam, numberRangeParameters } from "../number-range";
 import { optionalBoolean, optionalInteger, optionalString, stringList } from "../params";
 import { resolveVocabularyValue } from "../vocabulary";
 import { loadIssueFormatEntries } from "./issue-formats";
@@ -60,6 +61,7 @@ async function listIssues(
   const yearFrom = optionalInteger(params, "year_from");
   const yearTo = optionalInteger(params, "year_to");
   const issueFormatRefs = stringList(params, "issue_format");
+  const numbers = numberRangeParam(params);
   checkIssueListNarrowing({ area, text, yearFrom, yearTo });
   const header = await loadCollectionHeader(context);
 
@@ -107,6 +109,7 @@ async function listIssues(
     numberedInVendorId,
     yearFrom: yearFrom ?? undefined,
     yearTo: yearTo ?? undefined,
+    numbers,
     includeSpecialised: includeSpecialisedParam(params),
   };
   const [page, total, labelling, conditions] = await Promise.all([
@@ -208,7 +211,7 @@ export const listIssuesOperation: Operation = {
   method: "GET",
   path: "/issues",
   description:
-    "List the issues (series) of an area, held or not — what is already catalogued there — in the Issues list's order: by year, then by the leading catalogue's number. Narrow by `area` (with its sub-areas unless `sub_areas` is false), by a span of years, by `catalogue`, by `issue_format` (an issue with a stamp in it), and by `text` matching an issue's name, a stamp's name or a catalogue number, as the Issues list's search does; send at least `area` or `text`. With `include_numbers` each issue lists every stamp filed under it with its catalogue numbers — the stamps outside its declared range too — so the numbers already taken can be seen before writing. Pages run to 200 issues. Call `get_issue` to read one issue in full, and `list_holdings` with its `issue_id` for the copies themselves.",
+    "List the issues (series) of an area, held or not — what is already catalogued there — in the Issues list's order: by year, then by the leading catalogue's number. Narrow by `area` (with its sub-areas unless `sub_areas` is false), by a span of years, by a range of catalogue numbers (`number_from`, `number_to` — an issue reaching it by its declared range or by any stamp of it), by `catalogue`, by `issue_format` (an issue with a stamp in it), and by `text` matching an issue's name, a stamp's name or a catalogue number, as the Issues list's search does; send at least `area` or `text`. With `include_numbers` each issue lists every stamp filed under it with its catalogue numbers — the stamps outside its declared range too — so the numbers already taken can be seen before writing. Pages run to 200 issues. Call `get_issue` to read one issue in full, and `list_holdings` with its `issue_id` for the copies themselves.",
   writes: false,
   parameters: [
     {
@@ -239,6 +242,7 @@ export const listIssuesOperation: Operation = {
       required: false,
       description: "The latest year of issue to list, included.",
     },
+    ...numberRangeParameters("issues"),
     {
       name: "text",
       in: "query",

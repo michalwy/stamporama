@@ -1,4 +1,5 @@
 import "server-only";
+import type { NumberFacets } from "./catalog-number-ranges";
 import { catalogNumberTest } from "./catalog-search-scope";
 import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
 import { Prisma } from "@/generated/prisma/client";
@@ -965,6 +966,7 @@ export interface AttachableCopiesPage {
   nextCursor: string | null;
   total: number;
   yearFacets: AttachYearFacet[];
+  numberFacets: NumberFacets;
 }
 
 /**
@@ -1096,6 +1098,7 @@ export async function listAttachableCopies(
     nextCursor: offset + pageSize < plan.ids.length ? String(offset + pageSize) : null,
     total: plan.ids.length,
     yearFacets: plan.yearFacets,
+    numberFacets: plan.numberFacets,
   };
 }
 

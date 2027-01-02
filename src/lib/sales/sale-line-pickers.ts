@@ -3,6 +3,7 @@
 // writes that take what is picked are in `sale-core.ts`.
 
 import "server-only";
+import { numberFacetsOfKeys, type NumberFacets } from "../catalog-number-ranges";
 import { COPY_PICKER_BOUND, type CopyPickerServerSearch } from "../copy-picker-search";
 import { Prisma } from "@/generated/prisma/client";
 import { assertCollectionOwner } from "../collection-owner";
@@ -21,8 +22,8 @@ import {
 } from "../free-extra-rules";
 import {
   freeExtraFiltersNarrow,
+  freeExtraRailSelects,
   freeExtraYearFacets,
-  freeExtraYearSelects,
   NO_FREE_EXTRA_FILTERS,
   type FreeExtraFilters,
   type FreeExtraYearFacet,
@@ -398,6 +399,7 @@ export interface FreeExtraCandidates {
   /** The rail's year facets (#2423): the candidates — loose copies and the copies of whole sets — that
    *  every filter but the year leaves, counted by year of issue. */
   yearFacets: FreeExtraYearFacet[];
+  numberFacets: NumberFacets;
   /** The sale's platform's free-extras settings (#2409), in the sale's currency — null where the
    *  platform states none. */
   platformDefaults: FreeExtraPlatformDefaultsData | null;
@@ -511,9 +513,9 @@ export async function listFreeExtraCandidates(
 
   const { rows, pool, checklists } = await loadFreeExtraPool(collectionId, includeSpecialised);
   // The filters (#2423): every axis but the year is the Copies list's own `where`, run over the pool;
-  // the year is the rail's reading of the stamp's year, held apart so the rail's facets can be
+  // the year is the rail's reading of the stamp's year or number, held apart so the rail's facets can be
   // counted over every other filter.
-  const yearOf = new Map(rows.map((r) => [r.id, r.issuedYear]));
+  const railOf = new Map(rows.map((r) => [r.id, { year: r.issuedYear, key: r.catalogSortKey }]));
   const matchingOtherAxes = freeExtraFiltersNarrow({ ...filters, year: null })
     ? new Set(
         (
@@ -536,7 +538,7 @@ export async function listFreeExtraCandidates(
       )
     : null;
   const inOtherAxes = (id: string) => matchingOtherAxes === null || matchingOtherAxes.has(id);
-  const inFilters = (id: string) => inOtherAxes(id) && freeExtraYearSelects(filters, yearOf.get(id) ?? null);
+  const inFilters = (id: string) => inOtherAxes(id) && freeExtraRailSelects(filters, railOf.get(id) ?? { year: null, key: null });
 
   // Only the copies within every filter but the year are valued (#2579): a loose copy outside them is
   // never shown nor counted, and a set is shown — and counted in the year facets — only when all its
@@ -577,12 +579,12 @@ export async function listFreeExtraCandidates(
   // A set goes whole, so it is offered when every copy of it is in the filters.
   const seriesIn = (s: FreeExtraSeriesCandidate, test: (id: string) => boolean) =>
     s.copies.every((c) => test(c.itemId));
-  const yearFacets = freeExtraYearFacets(
-    [
-      ...valuedLoose.filter((c) => inOtherAxes(c.itemId)),
-      ...valuedSeries.filter((s) => seriesIn(s, inOtherAxes)).flatMap((s) => s.copies),
-    ].map((c) => yearOf.get(c.itemId) ?? null)
-  );
+  const counted = [
+    ...valuedLoose.filter((c) => inOtherAxes(c.itemId)),
+    ...valuedSeries.filter((s) => seriesIn(s, inOtherAxes)).flatMap((s) => s.copies),
+  ].map((c) => railOf.get(c.itemId) ?? { year: null, key: null });
+  const yearFacets = freeExtraYearFacets(counted.map((c) => c.year));
+  const numberFacets = numberFacetsOfKeys(counted);
   const filteredLoose = valuedLoose.filter((c) => inFilters(c.itemId));
   const filteredSeries = valuedSeries.filter((s) => seriesIn(s, inFilters));
   const ranked = rankFreeExtraCandidates(filteredLoose).slice(0, FREE_EXTRA_CANDIDATE_LIMIT);
@@ -627,6 +629,7 @@ export async function listFreeExtraCandidates(
     unvaluedCount,
     truncated: filteredLoose.length > ranked.length || filteredSeries.length > rankedSeries.length,
     yearFacets,
+    numberFacets,
     platformDefaults,
     contactTerms,
   };

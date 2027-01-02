@@ -148,6 +148,12 @@ describe("structure segments (#1401)", () => {
     assert.deepEqual(labels("year", copies, { year: "-1958" }), ["1952", "1958"]);
     const [fifties] = structureSegments("year", copies, vocab, narrowing());
     assert.deepEqual(fifties.params, { year: "all", decade: "1950s" });
+    // While the rail stands on numbers (#3822) a step into a year leaves them there.
+    const beside = (url: Record<string, string>) =>
+      structureSegments("year", copies, vocab, narrowing({ year: "no.100-199", ...url })).map((s) => s.params);
+    assert.deepEqual(beside({})[0], { decade: "1950s" });
+    assert.deepEqual(beside({}).at(-1), { decade: "none" });
+    assert.deepEqual(beside({ decade: "1950s" })[0], { decade: "1952" });
   });
 
   it("restates an all-of-several tag filter rather than narrowing it to one tag", () => {
@@ -409,6 +415,15 @@ describe("the Copies list's address, as a route reads it (#1401)", () => {
     assert.equal(read({ year: "all", decade: "1950s" }).year, "1950s");
     assert.equal(read({ year: "1955", decade: "1950s" }).year, "1955");
     assert.equal(read({ decade: "195" }).year, undefined);
+  });
+
+  it("keeps the rail's numbers and the year opened beside them (#3822)", () => {
+    assert.equal(read({ year: "no.100-199" }).year, "no.100-199");
+    assert.equal(read({ year: "no.100-199", decade: "1950s" }).year, "no.100-199@1950s");
+    assert.equal(read({ year: "no.100-199", decade: "1955" }).year, "no.100-199@1955");
+    assert.equal(read({ year: "no.100-199", decade: "none" }).year, "no.100-199@none");
+    // With years on the rail a stray `decade` still says nothing.
+    assert.equal(read({ year: "all", decade: "1955" }).year, undefined);
   });
 
   it("carries a span of years from the rail, but not a decade spelt in the rail's place (#2258)", () => {

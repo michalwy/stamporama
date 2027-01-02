@@ -1,5 +1,6 @@
 "use client";
 
+import type { NumberFacets } from "@/lib/catalog-number-ranges";
 import { appendGoalFilterParams, type GoalFilter } from "@/lib/collecting-goal-mark-rules";
 import { useInfiniteQuery, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CATALOG_SCOPE_PARAM } from "@/lib/catalog-search-scope";
@@ -258,6 +259,8 @@ export const inventoryKeys = {
   ) => ["inventory", collectionId, "issueGroupCompleteness", filters, issueIds] as const,
   years: (collectionId: string, filters: InventoryYearFacetFilters) =>
     ["inventory", collectionId, "years", filters] as const,
+  numbers: (collectionId: string, filters: InventoryYearFacetFilters) =>
+    ["inventory", collectionId, "numbers", filters] as const,
   areaFacets: (collectionId: string, filters: InventoryAreaFacetFilters) =>
     ["inventory", collectionId, "area-facets", filters] as const,
 };
@@ -677,67 +680,90 @@ export function useHoldingsValuation(
   });
 }
 
+/** What both halves of the rail's year column are counted under: every filter but the column's own. */
+function itemRailParams(filters: InventoryYearFacetFilters): URLSearchParams {
+  const params = new URLSearchParams();
+  if (filters.conditionIds && filters.conditionIds.length > 0)
+    params.set("conditionIds", filters.conditionIds.join(","));
+  if (filters.certificateStatusIds && filters.certificateStatusIds.length > 0)
+    params.set("certificateStatusIds", filters.certificateStatusIds.join(","));
+  if (filters.formatIds && filters.formatIds.length > 0)
+    params.set("formatIds", filters.formatIds.join(","));
+  if (filters.subtypeIds && filters.subtypeIds.length > 0)
+    params.set("subtypeIds", filters.subtypeIds.join(","));
+  if (filters.issueFormatIds && filters.issueFormatIds.length > 0)
+    params.set("issueFormatIds", filters.issueFormatIds.join(","));
+  if (filters.areaIds && filters.areaIds.length > 0)
+    params.set("areaIds", filters.areaIds.join(","));
+  if (filters.search) params.set("search", filters.search);
+  if (filters.catalogVendorId) params.set("catalogVendorId", filters.catalogVendorId);
+  if (filters.catalogNumber) params.set("catalogNumber", filters.catalogNumber);
+  if (filters.catalogScope) params.set(CATALOG_SCOPE_PARAM, filters.catalogScope.join(","));
+  if (filters.searchFields) params.set(SEARCH_FIELDS_PARAM, filters.searchFields.join(","));
+  if (filters.stampId) params.set("stampId", filters.stampId);
+  if (filters.issueId) params.set("issueId", filters.issueId);
+  if (filters.locationId) params.set("locationId", filters.locationId);
+  if (filters.locationExact) params.set("locationExact", "true");
+  if (filters.inCollection) params.set("inCollection", "true");
+  if (filters.goal) appendGoalFilterParams(params, filters.goal);
+  if (filters.forSale) params.set("forSale", "true");
+  if (filters.forTrade) params.set("forTrade", "true");
+  if (filters.noPhotos) params.set("noPhotos", "true");
+  if (filters.withPhotos) params.set("withPhotos", "true");
+  if (filters.missingCatalogValue) params.set("missingCatalogValue", "true");
+  if (filters.variantToSettle) params.set("variantToSettle", "true");
+  if (filters.toReview) params.set("toReview", "true");
+  if (filters.notOnOpenOffer) params.set("notOnOpenOffer", "true");
+  if (filters.notOfferedPlatformId)
+    params.set("notOfferedPlatformId", filters.notOfferedPlatformId);
+  if (filters.excludedPlatformId)
+    params.set("excludedPlatformId", filters.excludedPlatformId);
+  if (filters.deliveryStates && filters.deliveryStates.length > 0)
+    params.set("deliveryStates", filters.deliveryStates.join(","));
+  if (filters.includeGone) params.set("includeGone", "true");
+  if (filters.includeDisposed) params.set("includeDisposed", "true");
+  if (filters.multiStamp) params.set("multiStamp", filters.multiStamp);
+  if (filters.complete) params.set("complete", filters.complete);
+  appendHeldFilterParams(params, filters);
+  appendTagFilterParams(params, filters);
+  appendFaultFilterParams(params, filters);
+  return params;
+}
+
 /** Distinct issued years present in the current copy set, with counts (#142).
  * Respects every active filter except the year selection itself, so the panel
  * stays stable while a year is selected. */
 export function useItemYears(
   collectionId: string,
-  filters: InventoryYearFacetFilters
+  filters: InventoryYearFacetFilters,
+  enabled = true
 ) {
   return useQuery<ItemYearFacet[]>({
+    enabled,
     queryKey: inventoryKeys.years(collectionId, filters),
     queryFn: async () => {
-      const params = new URLSearchParams();
-      if (filters.conditionIds && filters.conditionIds.length > 0)
-        params.set("conditionIds", filters.conditionIds.join(","));
-      if (filters.certificateStatusIds && filters.certificateStatusIds.length > 0)
-        params.set("certificateStatusIds", filters.certificateStatusIds.join(","));
-      if (filters.formatIds && filters.formatIds.length > 0)
-        params.set("formatIds", filters.formatIds.join(","));
-      if (filters.subtypeIds && filters.subtypeIds.length > 0)
-        params.set("subtypeIds", filters.subtypeIds.join(","));
-      if (filters.issueFormatIds && filters.issueFormatIds.length > 0)
-        params.set("issueFormatIds", filters.issueFormatIds.join(","));
-      if (filters.areaIds && filters.areaIds.length > 0)
-        params.set("areaIds", filters.areaIds.join(","));
-      if (filters.search) params.set("search", filters.search);
-      if (filters.catalogVendorId) params.set("catalogVendorId", filters.catalogVendorId);
-      if (filters.catalogNumber) params.set("catalogNumber", filters.catalogNumber);
-      if (filters.catalogScope) params.set(CATALOG_SCOPE_PARAM, filters.catalogScope.join(","));
-      if (filters.searchFields) params.set(SEARCH_FIELDS_PARAM, filters.searchFields.join(","));
-      if (filters.stampId) params.set("stampId", filters.stampId);
-      if (filters.issueId) params.set("issueId", filters.issueId);
-      if (filters.locationId) params.set("locationId", filters.locationId);
-      if (filters.locationExact) params.set("locationExact", "true");
-      if (filters.inCollection) params.set("inCollection", "true");
-  if (filters.goal) appendGoalFilterParams(params, filters.goal);
-      if (filters.forSale) params.set("forSale", "true");
-      if (filters.forTrade) params.set("forTrade", "true");
-      if (filters.noPhotos) params.set("noPhotos", "true");
-      if (filters.withPhotos) params.set("withPhotos", "true");
-      if (filters.missingCatalogValue) params.set("missingCatalogValue", "true");
-  if (filters.variantToSettle) params.set("variantToSettle", "true");
-  if (filters.toReview) params.set("toReview", "true");
-  if (filters.notOnOpenOffer) params.set("notOnOpenOffer", "true");
-      if (filters.notOfferedPlatformId)
-        params.set("notOfferedPlatformId", filters.notOfferedPlatformId);
-      if (filters.excludedPlatformId)
-        params.set("excludedPlatformId", filters.excludedPlatformId);
-      if (filters.deliveryStates && filters.deliveryStates.length > 0)
-        params.set("deliveryStates", filters.deliveryStates.join(","));
-      if (filters.includeGone) params.set("includeGone", "true");
-      if (filters.includeDisposed) params.set("includeDisposed", "true");
-      if (filters.multiStamp) params.set("multiStamp", filters.multiStamp);
-      if (filters.complete) params.set("complete", filters.complete);
-      appendHeldFilterParams(params, filters);
-      appendTagFilterParams(params, filters);
-      appendFaultFilterParams(params, filters);
+      const params = itemRailParams(filters);
       const res = await fetch(
         `/api/collections/${collectionId}/items/years?${params.toString()}`
       );
       if (!res.ok) throw new Error("Failed to fetch inventory years");
       const data = await res.json();
       return data.years;
+    },
+  });
+}
+
+/** The same column by catalogue number (#3822), asked only while the rail stands on numbers. */
+export function useItemNumbers(collectionId: string, filters: InventoryYearFacetFilters, enabled: boolean) {
+  return useQuery<NumberFacets>({
+    enabled,
+    queryKey: inventoryKeys.numbers(collectionId, filters),
+    queryFn: async () => {
+      const params = itemRailParams(filters);
+      params.set("by", "number");
+      const res = await fetch(`/api/collections/${collectionId}/items/years?${params.toString()}`);
+      if (!res.ok) throw new Error("Failed to fetch inventory numbers");
+      return (await res.json()).numbers;
     },
   });
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import type { NumberFacets } from "@/lib/catalog-number-ranges";
 import { GAP_PARAM } from "@/lib/collecting-goal-gap-rules";
 import { appendGoalFilterParams, type GoalFilter } from "@/lib/collecting-goal-mark-rules";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
@@ -100,6 +101,8 @@ export const stampKeys = {
     ["stamps", collectionId, "list", filters] as const,
   years: (collectionId: string, filters: StampYearFacetFilters) =>
     ["stamps", collectionId, "years", filters] as const,
+  numbers: (collectionId: string, filters: StampYearFacetFilters) =>
+    ["stamps", collectionId, "numbers", filters] as const,
   areaFacets: (collectionId: string, filters: StampAreaFacetFilters) =>
     ["stamps", collectionId, "area-facets", filters] as const,
   issueSearch: (collectionId: string, query: string, areaIds?: string[]) =>
@@ -160,32 +163,55 @@ export function useStampsInfinite(
   });
 }
 
+/** What both halves of the rail's year column are counted under: every filter but the column's own. */
+function stampRailParams(filters: StampYearFacetFilters): URLSearchParams {
+  const params = new URLSearchParams();
+  if (filters.areaIds && filters.areaIds.length > 0)
+    params.set("areaIds", filters.areaIds.join(","));
+  if (filters.search) params.set("search", filters.search);
+  if (filters.searchFields) params.set(SEARCH_FIELDS_PARAM, filters.searchFields.join(","));
+  if (filters.catalogVendorId) params.set("catalogVendorId", filters.catalogVendorId);
+  if (filters.catalogNumber) params.set("catalogNumber", filters.catalogNumber);
+  if (filters.catalogScope) params.set(CATALOG_SCOPE_PARAM, filters.catalogScope.join(","));
+  if (filters.issueId) params.set("issueId", filters.issueId);
+  appendAttributeFilters(params, filters);
+  if (filters.goal) appendGoalFilterParams(params, filters.goal);
+  if (filters.gap) params.set(GAP_PARAM, filters.gap);
+  appendTagFilterParams(params, filters);
+  return params;
+}
+
 export function useStampYears(
   collectionId: string,
-  filters: StampYearFacetFilters
+  filters: StampYearFacetFilters,
+  enabled = true
 ) {
   return useQuery<StampYearFacet[]>({
+    enabled,
     queryKey: stampKeys.years(collectionId, filters),
     queryFn: async () => {
-      const params = new URLSearchParams();
-      if (filters.areaIds && filters.areaIds.length > 0)
-        params.set("areaIds", filters.areaIds.join(","));
-      if (filters.search) params.set("search", filters.search);
-      if (filters.searchFields) params.set(SEARCH_FIELDS_PARAM, filters.searchFields.join(","));
-      if (filters.catalogVendorId) params.set("catalogVendorId", filters.catalogVendorId);
-      if (filters.catalogNumber) params.set("catalogNumber", filters.catalogNumber);
-      if (filters.catalogScope) params.set(CATALOG_SCOPE_PARAM, filters.catalogScope.join(","));
-      if (filters.issueId) params.set("issueId", filters.issueId);
-      appendAttributeFilters(params, filters);
-      if (filters.goal) appendGoalFilterParams(params, filters.goal);
-      if (filters.gap) params.set(GAP_PARAM, filters.gap);
-      appendTagFilterParams(params, filters);
+      const params = stampRailParams(filters);
       const res = await fetch(
         `/api/collections/${collectionId}/stamps/years?${params.toString()}`
       );
       if (!res.ok) throw new Error("Failed to fetch stamp years");
       const data = await res.json();
       return data.years;
+    },
+  });
+}
+
+/** The same column by catalogue number (#3822), asked only while the rail stands on numbers. */
+export function useStampNumbers(collectionId: string, filters: StampYearFacetFilters, enabled: boolean) {
+  return useQuery<NumberFacets>({
+    enabled,
+    queryKey: stampKeys.numbers(collectionId, filters),
+    queryFn: async () => {
+      const params = stampRailParams(filters);
+      params.set("by", "number");
+      const res = await fetch(`/api/collections/${collectionId}/stamps/years?${params.toString()}`);
+      if (!res.ok) throw new Error("Failed to fetch stamp numbers");
+      return (await res.json()).numbers;
     },
   });
 }

@@ -14,7 +14,8 @@
 
 import { copyMatchesSearch, type CopySearchable } from "./copy-search";
 import type { AttachYear } from "./attach-picker-filters";
-import { yearSelects } from "./list-area-year-filter";
+import { numberFacetsOfKeys, type NumberFacets } from "./catalog-number-ranges";
+import { railSelects } from "./list-area-year-filter";
 import {
   sortAttachableCopies,
   type AttachSortCopy,
@@ -23,7 +24,8 @@ import {
 } from "./attach-picker-sort";
 
 /** One candidate copy: what the search, the year and the sort read, and nothing else. */
-export type AttachCandidate = AttachSortCopy & CopySearchable & { id: string };
+export type AttachCandidate = AttachSortCopy &
+  CopySearchable & { id: string; catalogSortKey: string | null };
 
 export interface AttachYearFacet {
   year: number | null;
@@ -35,6 +37,8 @@ export interface AttachPlan {
   ids: string[];
   /** Per issued year, over every filter but the year; no year (null) last. */
   yearFacets: AttachYearFacet[];
+  /** The same copies by catalogue number (#3822), for the rail's other half. */
+  numberFacets: NumberFacets;
 }
 
 export interface AttachPlanQuery {
@@ -57,7 +61,8 @@ export function planAttachPicker<T extends AttachCandidate>(
     .map(([year, count]) => ({ year, count }))
     .sort((a, b) => (a.year === null ? 1 : b.year === null ? -1 : a.year - b.year));
   const { year } = query;
-  const inYear = year === null ? searched : searched.filter((c) => yearSelects(year, c.issuedYear));
+  const inYear = year === null ? searched : searched.filter((c) => railSelects(year, { year: c.issuedYear, key: c.catalogSortKey }));
   const ordered = sortAttachableCopies(inYear, query.sortBy, query.sortDir, areaOrder);
-  return { ids: ordered.map((c) => c.id), yearFacets };
+  const numberFacets = numberFacetsOfKeys(searched.map((c) => ({ key: c.catalogSortKey })));
+  return { ids: ordered.map((c) => c.id), yearFacets, numberFacets };
 }

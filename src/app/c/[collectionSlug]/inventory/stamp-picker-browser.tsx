@@ -1,5 +1,6 @@
 "use client";
 
+import { useRailAxis } from "@/app/c/[collectionSlug]/shared/use-rail-axis";
 import { LoadFailed } from "@/app/c/[collectionSlug]/shared/load-failed";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -69,6 +70,7 @@ import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import {
   issueKeys,
   useIssuesInfinite,
+  useIssueNumbers,
   useIssueYears,
   useIssueAreaFacets,
   ISSUE_SORT_KEYS,
@@ -402,9 +404,17 @@ export function StampPickerBrowser({
     [areaIds, search, parsedSearch, sentCatalogScope, issueFormatIds]
   );
 
+  const { byNumber } = useRailAxis(year);
   const { data: yearFacets = [], isLoading: yearsLoading } = useIssueYears(
     collectionId,
     yearFacetFilters,
+    { areaId, includeSubAreas },
+    !byNumber
+  );
+  const { data: numberFacets, isLoading: numbersLoading } = useIssueNumbers(
+    collectionId,
+    yearFacetFilters,
+    byNumber,
     { areaId, includeSubAreas }
   );
 
@@ -579,6 +589,8 @@ export function StampPickerBrowser({
             areaFacets={areaFacets}
             yearFacets={yearFacets}
             yearsLoading={yearsLoading}
+            numberFacets={numberFacets}
+            numbersLoading={numbersLoading}
             selectedYear={year}
             onSelectYear={setYear}
             quickAddCollectionId={collectionId}

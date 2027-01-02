@@ -8,6 +8,7 @@ import { stampListRow, type AgentStampListRow } from "../collection-reads";
 import { parseAgentColnectId } from "../colnect-ids";
 import { issueFormatFilterParameter, resolveIssueFormatFilter } from "../issue-formats";
 import { listResponse, parseListWindow, type ListResponse } from "../list";
+import { numberRangeParam, numberRangeParameters } from "../number-range";
 import { optionalBoolean, optionalInteger, optionalString, stringList } from "../params";
 import { resolveVocabularyValue } from "../vocabulary";
 import { areaEntries } from "./catalog-prices";
@@ -26,7 +27,7 @@ import type { Operation, OperationContext, ParsedParams } from "../types";
 // reading stamps through `list_issues`.
 //
 // **A short set of narrowings, not the screen's dozen**, by #710's argument for `list_holdings`: an
-// area, a span of years, a piece of text and the issue format — what a collector would say out loud.
+// area, a span of years or numbers, a piece of text and the issue format — what a collector would say out loud.
 //
 // **And the Colnect ID** (#3042): every row says the ID it carries, and `colnect_id` narrows to the
 // stamps carrying none, any or one — so linking a catalogue to Colnect is one paged read of what is
@@ -56,11 +57,13 @@ async function listStamps(context: OperationContext, params: ParsedParams): Prom
   const issueFormatRefs = stringList(params, "issue_format");
   const colnectId = colnectIdFilter(optionalString(params, "colnect_id"));
   const hasVariants = optionalBoolean(params, "has_variants");
+  const numbers = numberRangeParam(params);
   const header = await loadCollectionHeader(context);
 
   const filter: StampListFilterOpts = {
     ...(yearFrom !== null ? { yearFrom } : {}),
     ...(yearTo !== null ? { yearTo } : {}),
+    ...(numbers ? { numbers } : {}),
     ...(colnectId ? { colnectId } : {}),
     ...(hasVariants !== null ? { hasVariants } : {}),
   };
@@ -126,7 +129,7 @@ export const listStampsOperation: Operation = {
   method: "GET",
   path: "/stamps",
   description:
-    "List the stamps of the catalogue — held or not, variants included — as the Stamps list reads them: by date of issue, then by the leading catalogue's number. Narrow by `area` (with its sub-areas unless `sub_areas` is false), by a span of years, by `text` (a stamp's or its issue's name, a catalogue number — `Mi 200` is Michel 200 exactly — a denomination or a perforation), and by `issue_format`, the form a stamp was issued in, `none` for the ordinary stamps: `area=Poland&issue_format=none` is every Polish stamp with no issue format yet. Narrow by `colnect_id` too: `none` for the stamps not yet linked to a Colnect item, `any` for the linked ones — every row says its `colnectId`, so there is no need to read stamps one by one for it; `match_colnect_ids` links many at once. Narrow by `has_variants`: `false` for the stamps with no variants of their own, `true` for the umbrellas — `colnect_id=none&has_variants=false` is what is really left to link, since an umbrella usually carries no ID of its own; `move_colnect_id` moves an ID set on an umbrella to the variant it belongs to. Call `get_stamp` for one stamp in full, `update_stamp` or `update_stamps` to change them.",
+    "List the stamps of the catalogue — held or not, variants included — as the Stamps list reads them: by date of issue, then by the leading catalogue's number. Narrow by `area` (with its sub-areas unless `sub_areas` is false), by a span of years, by a range of catalogue numbers (`number_from`, `number_to`), by `text` (a stamp's or its issue's name, a catalogue number — `Mi 200` is Michel 200 exactly — a denomination or a perforation), and by `issue_format`, the form a stamp was issued in, `none` for the ordinary stamps: `area=Poland&issue_format=none` is every Polish stamp with no issue format yet. Narrow by `colnect_id` too: `none` for the stamps not yet linked to a Colnect item, `any` for the linked ones — every row says its `colnectId`, so there is no need to read stamps one by one for it; `match_colnect_ids` links many at once. Narrow by `has_variants`: `false` for the stamps with no variants of their own, `true` for the umbrellas — `colnect_id=none&has_variants=false` is what is really left to link, since an umbrella usually carries no ID of its own; `move_colnect_id` moves an ID set on an umbrella to the variant it belongs to. Call `get_stamp` for one stamp in full, `update_stamp` or `update_stamps` to change them.",
   writes: false,
   parameters: [
     {
@@ -151,6 +154,7 @@ export const listStampsOperation: Operation = {
       description: "The earliest year of issue to list, included. A stamp with no year is left out of any span.",
     },
     { name: "year_to", in: "query", type: "integer", required: false, description: "The latest year of issue to list, included." },
+    ...numberRangeParameters("stamps"),
     {
       name: "text",
       in: "query",

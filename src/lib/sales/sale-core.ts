@@ -1717,7 +1717,7 @@ export async function loadFreeExtraPool(
   collectionId: string,
   includeSpecialised: boolean
 ): Promise<{
-  rows: { id: string; itemNo: number; listed: boolean; issuedYear: number | null }[];
+  rows: { id: string; itemNo: number; listed: boolean; issuedYear: number | null; catalogSortKey: string | null }[];
   pool: FreeExtraPoolCopy[];
   checklists: LotChecklist[];
 }> {
@@ -1731,7 +1731,7 @@ export async function loadFreeExtraPool(
       certificateStatusId: true,
       formatId: true,
       stampCount: true,
-      stamp: { select: { issuedYear: true } },
+      stamp: { select: { issuedYear: true, primaryCatalogSortKey: true } },
       _count: {
         select: {
           offerSetMemberships: { where: { offerSet: { offer: { state: { in: [...OPEN_OFFER_STATES] } } } } },
@@ -1761,6 +1761,7 @@ export async function loadFreeExtraPool(
       itemNo: r.itemNo,
       listed: r._count.offerSetMemberships > 0,
       issuedYear: r.stamp.issuedYear,
+      catalogSortKey: r.stamp.primaryCatalogSortKey,
     })),
     pool,
     checklists,
