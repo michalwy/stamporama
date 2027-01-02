@@ -75,6 +75,16 @@ export async function getScanningSetup(collectionId: string): Promise<ScanningSe
   return toScanningSetup(row);
 }
 
+/** The scale a sheet measures at, from the profile it was scanned with, else the collection's default
+ * one. Null only where there is neither. */
+export function sheetScaleOf(
+  profile: ProfileRow | null | undefined,
+  fallback: ProfileRow | null | undefined
+): MeasureScale | null {
+  const row = profile ?? fallback;
+  return row ? profileScale(toScanningProfileView(row)) : null;
+}
+
 /**
  * The scale each sheet named measures at: the profile it was scanned with, else the collection's
  * default, as a picture cut from it is given (`sheetScaleProfileId`, #2061). In the **scan's** own
@@ -97,10 +107,7 @@ export async function sheetScales(
     }),
   ]);
   return new Map(
-    sheets.map((sheet) => {
-      const profile = sheet.scanningProfile ?? collection?.defaultScanningProfile;
-      return [sheet.id, profile ? profileScale(toScanningProfileView(profile)) : null];
-    })
+    sheets.map((sheet) => [sheet.id, sheetScaleOf(sheet.scanningProfile, collection?.defaultScanningProfile)])
   );
 }
 

@@ -665,6 +665,7 @@
   "src/app/actions/scans.ts#setBatchKindAction": ["owner: { collectionId: string; purchaseId: string }","batchNo: number","kind: \"album\" | \"stockbook\""],
   "src/app/actions/scans.ts#setBatchLabelAction": ["owner: { collectionId: string; purchaseId: string }","batchNo: number","label: string"],
   "src/app/actions/scans.ts#setCommitDetectedCutsAction": ["collectionId: string","on: boolean"],
+  "src/app/actions/scans.ts#setTilePerforationAction": ["collectionId: string","tileId: string","correction: null | string"],
   "src/app/actions/scans.ts#turnTileSideAction": ["collectionId: string","tileId: string","side: \"back\" | \"front\"","turn: number"],
   "src/app/actions/scans.ts#unpairTileBackAction": ["collectionId: string","tileId: string"],
   "src/app/actions/shipping-options.ts#createShippingOptionAction": ["collectionId: string","platformId: string","formData: Form{currency, name, price, serviceId}"],

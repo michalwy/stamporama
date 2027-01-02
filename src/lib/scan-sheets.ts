@@ -10,11 +10,11 @@ import { currentReads, isConditionTrait, storedConditionReads, tilePictures } fr
 import type { MarkCheckSettings, TileConditionCheck, TileMarkCheck } from "./tile-mark-check";
 import { uploadDir } from "./scan-upload-parts";
 import { asScanUploadStatus, queueAhead, type ScanUploadCard } from "./scan-upload-status-rules";
-import { resolveScanProfileId, sheetScales } from "./scanning-profiles";
+import { resolveScanProfileId, SCANNING_PROFILE_SELECT, sheetScaleOf, sheetScales } from "./scanning-profiles";
 import { scaleForTurn } from "./scanning-profile";
 import type { ScanScale } from "./scan-measure";
 import { readPicturePerforation } from "./scan-perforation-read";
-import { turnedCorrection } from "./tile-perforation";
+import { perforationOfTile, turnedCorrection, type TilePerforation } from "./tile-perforation";
 import { ScanningProfileError } from "./catalog/stamp-size-profile";
 import {
   getActiveStorage,
@@ -3013,6 +3013,10 @@ export interface ScanTileData {
    * null when nothing is stored or the check is off. Only on a waiting or parked tile; the comparison with the marked
    * condition is the client's (`tile-mark-check.ts`), so a changed mark answers at once. */
   conditionCheck?: TileConditionCheck | null;
+  /** What the app read of the tile's perforation off its front, or the collector's correction of it
+   * (#3805) — shown where the tile is identified, and compared with the other ticked tiles and with
+   * the candidates (#3806). Null on a tile no longer to be identified, and on one with no front. */
+  perforation?: TilePerforation | null;
   /** The check of the mark against those reads (#3426) — **worked out on the client** by
    * `withMarkChecks`, never sent by the server: absent, or null, when there is nothing to show. */
   markCheck?: TileMarkCheck | null;
@@ -3499,6 +3503,7 @@ export async function listScans(ownerId: string, owner: ScanOwner): Promise<Scan
           batchDoneAt: true,
           purgedAt: true,
           scanningProfileId: true,
+          scanningProfile: { select: SCANNING_PROFILE_SELECT },
           turnover: true,
           recutPending: true,
           cutUnreviewed: true,
@@ -3521,7 +3526,7 @@ export async function listScans(ownerId: string, owner: ScanOwner): Promise<Scan
       }),
       collection: await tx.collection.findUniqueOrThrow({
         where: { id: owner.collectionId },
-        select: { lastBackTurnover: true },
+        select: { lastBackTurnover: true, defaultScanningProfile: { select: SCANNING_PROFILE_SELECT } },
       }),
     })),
     listScanUploadCards(owner.collectionId, purchaseId),
@@ -3544,6 +3549,8 @@ export async function listScans(ownerId: string, owner: ScanOwner): Promise<Scan
         frontTurn: true,
         backTurn: true,
         frontDhash: true,
+        frontPerforation: true,
+        perforationCorrection: true,
         frontSheetId: true,
         backSheetId: true,
         conditionRead: {
@@ -3632,6 +3639,10 @@ export async function listScans(ownerId: string, owner: ScanOwner): Promise<Scan
     }),
   ]);
   const { auctionSale, sheets, ai } = order;
+  /** Each sheet's stated scale, which a tile's perforation is worked out at (#3806). */
+  const scaleOfSheet = new Map(
+    sheets.map((s) => [s.id, sheetScaleOf(s.scanningProfile, order.collection.defaultScanningProfile)])
+  );
   const describedStampIds = new Set(
     order.auctionLots.flatMap((l) => l.lines.map((line) => line.stampId))
   );
@@ -3726,6 +3737,10 @@ export async function listScans(ownerId: string, owner: ScanOwner): Promise<Scan
       mark: tileMark(t),
       markedAt: tileMark(t) && t.markedAt ? t.markedAt.toISOString() : null,
       conditionCheck: conditionCheck ? tileConditionCheck(t, conditionCheck) : null,
+      perforation:
+        isOpenTileState(t.state) && t.photos.some((p) => p.role === "front")
+          ? perforationOfTile(t, t.frontSheetId ? scaleOfSheet.get(t.frontSheetId) : null)
+          : null,
       ...tileAiFields(t),
       item: t.item
         ? {

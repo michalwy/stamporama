@@ -43,6 +43,12 @@ import type { IssueListItem } from "@/lib/issues";
 import type { StampNodeData } from "@/lib/shell/issue-reads";
 import type { LocationData } from "@/lib/locations";
 import { perforationMatches } from "@/lib/perforation";
+import { perforationLine } from "@/lib/tile-perforation";
+import {
+  perforationGroups,
+  tilePerforationMatches,
+  tilesStandingOut,
+} from "@/lib/tile-perforation-compare";
 import {
   assignInTurn,
   branchFolded,
@@ -201,6 +207,7 @@ import {
   SeedOriginNote,
 } from "../shared/intake-condition-dialog";
 import { MeasuredMark, MeasuredNarrowing } from "../shared/measured-marks";
+import { PerforationWarning } from "../shared/tile-perforation-panel";
 import { TileZoomView, type IdentifiedPiece } from "../shared/tile-zoom-view";
 import {
   readLast,
@@ -842,6 +849,13 @@ export function IssueRunDialog({
     ? watermarkPick
     : "";
   const anyPerforation = members.some((m) => m.attributes.perforation);
+  /** The perforations among the tiles of a run of one stamp (#3806): more than one is a warning above
+   * the rows. Tiles given a checklist's stamps are different stamps to begin with, so each is compared
+   * with its own stamp instead, on its row. */
+  const perforations = oneStampId
+    ? perforationGroups(inRun.map((p) => ({ id: p.tileId, perforation: p.perforation })))
+    : [];
+  const perforationStandsOut = tilesStandingOut(perforations);
 
   // ── The shared details, remembered the way the condition step remembers them ────────────────
   const lotOptions = lotChoice?.lots ?? [];
@@ -2342,6 +2356,10 @@ export function IssueRunDialog({
                     : "This checklist no longer exists."}
                 </p>
               )}
+              <PerforationWarning
+                groups={perforations}
+                nameOf={(tileId) => `#${turnOf.get(tileId)}`}
+              />
               {assignments.map((a, i) => {
                 const piece = inRun[i];
                 const front =
@@ -2436,6 +2454,14 @@ export function IssueRunDialog({
                 const onFile = onFileKey
                   ? (runValues.rows.get(onFileKey)?.onFile ?? null)
                   : null;
+                /** What was read of the tile's perforation (#3806), and what its stamp states where the
+                 * two do not fit. A set of possible stamps states no one perforation. */
+                const perforation = piece.perforation ? perforationLine(piece.perforation) : null;
+                const stated = candidates
+                  ? null
+                  : (memberById.get(a.stampId ?? "")?.attributes.perforation ?? null);
+                const perforationOff =
+                  tilePerforationMatches(piece.perforation, stated) === "differs";
                 const subjectLabel = `${condition?.abbreviation ?? ""}${certificate ? ` ${certificate.abbreviation}` : ""}`;
                 return (
                   // The row's frame holds both of its lines (#1583): the tile, its stamp and value
@@ -2632,6 +2658,20 @@ export function IssueRunDialog({
                               }}
                             >
                               {notes}
+                            </span>
+                          )}
+                          {perforation && (
+                            <span
+                              style={{
+                                fontSize: "0.6875rem",
+                                color:
+                                  perforationOff || perforationStandsOut.has(a.tileId)
+                                    ? "var(--color-warning)"
+                                    : "var(--color-text-muted)",
+                              }}
+                            >
+                              {perforationOff && <Icon name="warning" size="xs" />} {perforation}
+                              {perforationOff && ` — the stamp states ${stated}`}
                             </span>
                           )}
                           {a.stampId && repeated.has(a.stampId) && (
@@ -3096,6 +3136,15 @@ export function IssueRunDialog({
                   {(anyPerforation || watermarks.length > 0) && (
                     <MeasuredNarrowing
                       gauge={gauge}
+                      marked={
+                        members.some(
+                          (m) =>
+                            tilePerforationMatches(active.perforation, m.attributes.perforation) !==
+                            "unknown",
+                        )
+                          ? "Marked by this tile’s perforation."
+                          : null
+                      }
                       anyPerforation={anyPerforation}
                       watermarks={watermarks}
                       watermarkId={watermarkSeen}
@@ -3153,10 +3202,15 @@ export function IssueRunDialog({
                                 b.stampId === node.stampId,
                             )
                             .map((b) => `#${turnOf.get(b.tileId)}`)}
-                          perforation={perforationMatches(
-                            gauge,
-                            node.attributes.perforation,
-                          )}
+                          // A gauge taken by hand wins over what the scan read (#3806).
+                          perforation={
+                            gauge !== null
+                              ? perforationMatches(gauge, node.attributes.perforation)
+                              : tilePerforationMatches(
+                                  active.perforation,
+                                  node.attributes.perforation,
+                                )
+                          }
                           watermark={
                             !watermarkSeen || !node.attributes.watermark
                               ? "unknown"

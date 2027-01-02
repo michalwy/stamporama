@@ -6,14 +6,17 @@ import {
   isRoughPerforation,
   parsePerforationCorrection,
   parseStoredPerforation,
+  perforationLine,
   perforationOfTile,
   perforationText,
+  perforationWords,
   picturePixelsPerMm,
   readingStands,
   storedPerforation,
   tilePerforation,
   turnedCorrection,
   type StoredPerforation,
+  type TilePerforation,
 } from "../../src/lib/tile-perforation";
 
 // What a tile's perforation is said to be (#3805): the four sides as they were read, the collector's
@@ -81,8 +84,8 @@ describe("a tile's perforation (#3805)", () => {
   });
 
   it("says nothing without a stated scale, and nothing usable where the picture had none", () => {
-    assert.deepEqual(tilePerforation(reading(), null, null), { kind: "unmeasured" });
-    assert.deepEqual(tilePerforation(null, null, DPI), { kind: "unmeasured" });
+    assert.deepEqual(tilePerforation(reading(), null, null), { kind: "unmeasured", reason: "no_scale" });
+    assert.deepEqual(tilePerforation(null, null, DPI), { kind: "unmeasured", reason: "not_read" });
     assert.deepEqual(tilePerforation({ dpi: DPI, sides: null, corners: null }, null, DPI), { kind: "unreadable" });
   });
 
@@ -92,7 +95,7 @@ describe("a tile's perforation (#3805)", () => {
     assert.ok(Math.abs(calibrated.horizontal.gauge - 12.5 * 1.02) < 0.01);
     assert.ok(Math.abs(calibrated.vertical.gauge - 13) < 0.01);
     assert.equal(readingStands(reading(), { x: 600, y: 600 }), false);
-    assert.deepEqual(tilePerforation(reading(), null, { x: 600, y: 600 }), { kind: "unmeasured" });
+    assert.deepEqual(tilePerforation(reading(), null, { x: 600, y: 600 }), { kind: "unmeasured", reason: "not_read" });
   });
 
   it("is the collector's own word where they gave one, with or without a reading", () => {
@@ -133,6 +136,59 @@ describe("what is stored of a reading", () => {
     for (const other of [null, undefined, 12, "12½", [], {}, { dpi: DPI }, { dpi: { x: 0, y: 1 }, sides: null }, { dpi: DPI, sides: { top: "soft" } }]) {
       assert.equal(parseStoredPerforation(other), null, JSON.stringify(other));
     }
+  });
+});
+
+describe("what the identify screens say of it (#3806)", () => {
+  const straight = { top: "straight", right: "straight", bottom: "straight", left: "straight" } as const;
+  const said = (perforation: TilePerforation) => ({ ...perforationWords(perforation), line: perforationLine(perforation) });
+
+  it("is the value, the type and what was measured where every side was read", () => {
+    assert.deepEqual(said(tilePerforation(reading(), null, DPI)), {
+      value: "12½ × 13",
+      tone: "sure",
+      type: "comb or harrow",
+      detail: "read from the scan: 12.5 × 13.0",
+      line: "Perforation 12½ × 13, comb or harrow",
+    });
+    assert.equal(perforationWords(tilePerforation(reading({}, 0.4), null, DPI)).type, "line");
+    assert.equal(perforationWords(tilePerforation(reading({}, 0.15), null, DPI)).type, null);
+  });
+
+  it("is about a value where a side was not", () => {
+    assert.deepEqual(said(tilePerforation(reading({ left: "unread", right: "unread" }, null), null, DPI)), {
+      value: "about 12½ × ?",
+      tone: "rough",
+      type: null,
+      detail: "not every side could be read",
+      line: "Perforation about 12½ × ?",
+    });
+  });
+
+  it("is imperforate, and says how many straight edges that rests on", () => {
+    assert.deepEqual(said(tilePerforation(reading(straight, null), null, DPI)), {
+      value: "Imperforate",
+      tone: "sure",
+      type: null,
+      detail: "four straight edges",
+      line: "Imperforate",
+    });
+    const three = said(tilePerforation(reading({ ...straight, top: "unread" }, null), null, DPI));
+    assert.deepEqual([three.value, three.tone, three.line], ["Probably imperforate", "rough", "Probably imperforate"]);
+  });
+
+  it("says that there is none, and why", () => {
+    const unreadable = said(tilePerforation({ dpi: DPI, sides: null, corners: null }, null, DPI));
+    assert.deepEqual([unreadable.value, unreadable.tone, unreadable.line], ["Could not be read", "none", "Perforation could not be read"]);
+    const noScale = said(tilePerforation(reading(), null, null));
+    assert.deepEqual([noScale.value, noScale.detail, noScale.line], ["Not measured", "the scan has no known resolution", null]);
+    assert.equal(said(tilePerforation(null, null, DPI)).detail, "the scan has not been read yet");
+  });
+
+  it("is the collector's own word, as they typed it", () => {
+    const own = said(tilePerforation(reading(), "comb 11½ x 11", DPI));
+    assert.deepEqual([own.value, own.tone, own.detail], ["comb 11½ x 11", "sure", "corrected by hand"]);
+    assert.equal(said(tilePerforation(reading(), "imperf", DPI)).line, "Imperforate");
   });
 });
 

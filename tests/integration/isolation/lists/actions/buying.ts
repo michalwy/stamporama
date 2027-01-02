@@ -350,6 +350,7 @@ export const buyingActions: readonly ActionList[] = [
       parkTilesAction: ({ id }) => [id("collection"), [id("scan_tile")], TYPED],
       turnTileSideAction: ({ id }) => [id("collection"), id("scan_tile"), "front", 90],
       noteTileAction: ({ id }) => [id("collection"), id("scan_tile.parked"), TYPED],
+      setTilePerforationAction: ({ id }) => [id("collection"), id("scan_tile"), "11½ x 12"],
       addTileCandidateAction: ({ id }) => [id("collection"), [id("scan_tile")], id("stamp.second")],
       removeTileCandidateAction: ({ id }) => [id("collection"), [id("scan_tile")], id("stamp")],
       requestTileSuggestionsAction: { args: ({ id }) => [id("collection"), [id("scan_tile")]], refusesOwn: NO_KEY },

@@ -10,10 +10,10 @@ import { prisma } from "./owner-db";
 import { createPurchase } from "../../src/lib/purchases";
 import { backfillTilePerforations, fillTilePerforations } from "../../src/lib/scan-perforation-backfill";
 import { updateScanningProfile } from "../../src/lib/scanning-profiles";
-import { commitCut, turnTileSide, uploadSheet } from "../../src/lib/scan-sheets";
+import { commitCut, listScans, turnTileSide, uploadSheet } from "../../src/lib/scan-sheets";
 import { discardTile, setTilePerforation } from "../../src/lib/scan-tiles";
 import type { Box } from "../../src/lib/scan-boxes";
-import { perforationOfTile, perforationText, parseStoredPerforation } from "../../src/lib/tile-perforation";
+import { perforationOfTile, perforationText, parseStoredPerforation, tilePerforation } from "../../src/lib/tile-perforation";
 import { drawStamp, teeth, type DrawnStamp } from "../fixtures/drawn-stamp";
 
 const DATA_DIR = mkdtempSync(path.join(tmpdir(), "stamporama-tile-perforation-"));
@@ -109,6 +109,36 @@ describe("a tile's perforation, read from its scan (#3805)", () => {
     assert.deepEqual(tiles.map(said), ["11½ x 11", "14 x 14¼", "imperf"]);
     const first = perforationOfTile(tiles[0], scale);
     assert.ok(first.kind === "gauge" && first.type === "comb_or_harrow" && first.horizontal.kind === "gauge" && first.horizontal.sure);
+  });
+
+  it("comes with the order's scans, at the scale of each tile's own card, for the tiles still to be identified (#3806)", async () => {
+    const tiles = await uploadAndCut(card, boxes);
+    const listed = async () => {
+      const { batches } = await listScans(userId, { collectionId, purchaseId });
+      const shown = new Map(batches.flatMap((b) => b.tiles).map((t) => [t.id, t.perforation]));
+      return tiles.map((t) => shown.get(t.id));
+    };
+    assert.deepEqual(
+      (await listed()).map((p) => p && perforationText(p)),
+      ["11½ x 11", "14 x 14¼", "imperf"]
+    );
+    await setTilePerforation(userId, collectionId, tiles[0].id, "comb 11½");
+    await discardTile(userId, collectionId, tiles[1].id);
+    // The card's own profile, not the collection's default: 2% off is a calibrated scanner.
+    const calibrated = await prisma.scanningProfile.create({
+      data: { collectionId, name: "Another scanner", nominalDpi: Math.round(DPI * 1.02) },
+    });
+    await prisma.scanSheet.updateMany({
+      where: { id: tiles[2].frontSheetId! },
+      data: { scanningProfileId: calibrated.id },
+    });
+    const [corrected, discarded, imperforate] = await listed();
+    assert.deepEqual(corrected, tilePerforation(null, "comb 11½", null));
+    assert.equal(discarded, null);
+    assert.equal(imperforate?.kind, "imperforate");
+    await prisma.scanSheet.updateMany({ where: { id: tiles[2].frontSheetId! }, data: { scanningProfileId: null } });
+    await setTilePerforation(userId, collectionId, tiles[0].id, null);
+    await prisma.scanningProfile.delete({ where: { id: calibrated.id } });
   });
 
   it("is read again when the front is turned, and a correction changes its axes with it", async () => {
