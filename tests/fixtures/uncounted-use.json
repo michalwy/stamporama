@@ -649,6 +649,7 @@
     "operation set_stamp_colnect_id",
     "operation set_stamp_colnect_ids",
     "operation set_stamp_size",
+    "operation set_tile_perforation",
     "operation set_translations",
     "operation undo_franking",
     "operation update_auction_lot",

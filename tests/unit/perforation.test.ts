@@ -4,6 +4,7 @@ import {
   parsePerforation,
   perforationMatches,
   PERFORATION_TOLERANCE,
+  swapPerforationAxes,
 } from "../../src/lib/perforation";
 
 // Reading the printed forms of a perforation (#740), and comparing a measured gauge against one.
@@ -144,5 +145,21 @@ describe("perforationMatches", () => {
     assert.equal(perforationMatches(11.5, ""), "unknown");
     assert.equal(perforationMatches(11.5, "11½-12"), "unknown");
     assert.equal(perforationMatches(Number.NaN, "11½"), "unknown");
+  });
+});
+
+// A picture turned by a quarter (#3805): what ran across the stamp now runs down it.
+describe("swapPerforationAxes", () => {
+  it("changes the two figures over and keeps the rest as it was written", () => {
+    assert.equal(swapPerforationAxes("11½ x 12"), "12 x 11½");
+    assert.equal(swapPerforationAxes("11 1/2:12.25"), "12.25:11 1/2");
+    assert.equal(swapPerforationAxes("comb 11½ x 11"), "comb 11 x 11½");
+    assert.equal(swapPerforationAxes("11½x11 line"), "11x11½ line");
+  });
+
+  it("leaves one figure, imperf and what it cannot read alone", () => {
+    for (const printed of ["11½", "comb 14", "imperf", "11½-12 x 13", ""]) {
+      assert.equal(swapPerforationAxes(printed), printed);
+    }
   });
 });

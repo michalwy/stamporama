@@ -148,6 +148,23 @@ export function parsePerforation(printed: string | null | undefined): Perforatio
   return { kind: "gauge", horizontal, vertical, ...type };
 }
 
+/**
+ * The same perforation of a stamp turned on its side (#3805): `comb 11½ x 11` becomes
+ * `comb 11 x 11½`. Each figure keeps the form it was written in; one figure for both axes, `imperf`
+ * and a value this module cannot read come back as they are.
+ */
+export function swapPerforationAxes(printed: string): string {
+  const parsed = parsePerforation(printed);
+  if (parsed?.kind !== "gauge") return printed;
+  const before = printed.match(TYPE_BEFORE)?.[0] ?? "";
+  const after = before ? "" : (printed.match(TYPE_AFTER)?.[0] ?? "");
+  const axes = printed.slice(before.length, printed.length - after.length);
+  const separator = axes.match(AXIS_SEPARATOR)?.[0];
+  if (separator === undefined) return printed;
+  const [horizontal, vertical] = axes.split(AXIS_SEPARATOR);
+  return `${before}${vertical.trim()}${separator}${horizontal.trim()}${after}`;
+}
+
 /** What a measured gauge says about a stated perforation. `unknown` is the answer whenever there is
  * nothing to compare — no reading, no stated value, or one this module cannot read — and it is the
  * answer a caller must draw as *nothing at all*. */

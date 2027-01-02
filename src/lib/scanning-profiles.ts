@@ -8,6 +8,8 @@ import {
   isNominalDpi,
   MAX_PROFILE_NAME,
   parseProfileName,
+  profileScale,
+  type MeasureScale,
   type ScanningProfileListRow,
   type ScanningProfileView,
   type CalibrationStretches,
@@ -71,6 +73,35 @@ export async function getScanningSetup(collectionId: string): Promise<ScanningSe
     select: SCANNING_SETUP_SELECT,
   });
   return toScanningSetup(row);
+}
+
+/**
+ * The scale each sheet named measures at: the profile it was scanned with, else the collection's
+ * default, as a picture cut from it is given (`sheetScaleProfileId`, #2061). In the **scan's** own
+ * frame; a side turned a quarter swaps the axes (`scaleForTurn`).
+ */
+export async function sheetScales(
+  collectionId: string,
+  sheetIds: readonly string[]
+): Promise<Map<string, MeasureScale | null>> {
+  const ids = [...new Set(sheetIds)];
+  if (ids.length === 0) return new Map();
+  const [sheets, collection] = await Promise.all([
+    collectionDb(collectionId).scanSheet.findMany({
+      where: { id: { in: ids }, collectionId },
+      select: { id: true, scanningProfile: { select: SCANNING_PROFILE_SELECT } },
+    }),
+    collectionDb(collectionId).collection.findUnique({
+      where: { id: collectionId },
+      select: { defaultScanningProfile: { select: SCANNING_PROFILE_SELECT } },
+    }),
+  ]);
+  return new Map(
+    sheets.map((sheet) => {
+      const profile = sheet.scanningProfile ?? collection?.defaultScanningProfile;
+      return [sheet.id, profile ? profileScale(toScanningProfileView(profile)) : null];
+    })
+  );
 }
 
 /** The first profile of a new collection, made its default — inside the transaction that creates

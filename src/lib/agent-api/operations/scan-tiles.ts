@@ -3,7 +3,8 @@ import { collectionDb } from "../../db-handles";
 import { readPhotoForAgent, type StoredPhotoRef } from "../../agent-pictures";
 import { sortPhotos, normalizeRole } from "../../photos";
 import { ScanValidationError } from "../../scan-sheets";
-import { addTileCandidate, removeTileCandidate } from "../../scan-tiles";
+import { addTileCandidate, removeTileCandidate, setTilePerforation } from "../../scan-tiles";
+import { perforationOfTile } from "../../tile-perforation";
 import { checkBatchSize, countStatuses, refused, type BatchRefusal } from "../batch";
 import { invalidRequest, notFound } from "../errors";
 import { listResponse, parseListWindow } from "../list";
@@ -22,6 +23,7 @@ import {
   SHORTLIST_CHECK_EXAMPLE,
   TILE_SIDES,
   TILE_STATE_FILTERS,
+  agentPerforation,
   agentTileState,
   dbStatesFor,
   isOpenDbState,
@@ -33,6 +35,7 @@ import {
   scoreTotals,
   tileBoxMm,
   variantRoots,
+  type AgentPerforation,
   type TileScale,
   type TileSide,
 } from "../scan-tile-reads";
@@ -78,6 +81,8 @@ async function loadTile(context: OperationContext, tileId: string) {
       backH: true,
       frontTurn: true,
       backTurn: true,
+      frontPerforation: true,
+      perforationCorrection: true,
     },
   });
   if (!tile) {
@@ -100,6 +105,15 @@ async function sheetScales(context: OperationContext, sheetIds: readonly string[
   ]);
   const fallback = profileRowScale(collection?.defaultScanningProfile);
   return new Map(sheets.map((sheet) => [sheet.id, profileRowScale(sheet.scanningProfile) ?? fallback]));
+}
+
+/** A tile's perforation (#3805) as one field of an answer, or nothing where there is none to state. */
+function perforationField(
+  tile: Parameters<typeof perforationOfTile>[0],
+  frontScale: TileScale | null | undefined
+): { perforation?: AgentPerforation } {
+  const perforation = agentPerforation(perforationOfTile(tile, frontScale));
+  return perforation ? { perforation } : {};
 }
 
 /** A stamp as these answers name it. */
@@ -145,7 +159,7 @@ export const listScanTilesOperation: Operation = {
   method: "GET",
   path: "/scan-tiles",
   description:
-    "List the tiles cut from card scans — one piece each, waiting to be identified, set aside, identified (it became a copy) or discarded. By default the open ones (waiting and set aside) of the whole collection; narrow with `purchase_id` and `batch`. Each row gives the tile's place (purchase, batch = card, position), which sides were scanned, the cut box's size in millimetres when the scan has a scale (the box is the cut around the stamp, so a little larger than the stamp), the condition marked on it, its note, and its shortlist (`candidates`, the screen's *It could be*; a row the in-app AI suggestions put there says `suggestedByAi` and its `likelihood`). Look at a tile with get_scan_tile_image; put stamps on its shortlist with add_tile_candidates. An identified tile's answer is given only with `with_answers=true` — leave it off while making blind shortlists for an accuracy check (check_tile_shortlists).",
+    "List the tiles cut from card scans — one piece each, waiting to be identified, set aside, identified (it became a copy) or discarded. By default the open ones (waiting and set aside) of the whole collection; narrow with `purchase_id` and `batch`. Each row gives the tile's place (purchase, batch = card, position), which sides were scanned, the cut box's size in millimetres when the scan has a scale (the box is the cut around the stamp, so a little larger than the stamp), the perforation measured off its front picture or corrected by the collector, the condition marked on it, its note, and its shortlist (`candidates`, the screen's *It could be*; a row the in-app AI suggestions put there says `suggestedByAi` and its `likelihood`). Look at a tile with get_scan_tile_image; put stamps on its shortlist with add_tile_candidates. An identified tile's answer is given only with `with_answers=true` — leave it off while making blind shortlists for an accuracy check (check_tile_shortlists).",
   writes: false,
   parameters: [
     {
@@ -182,7 +196,7 @@ export const listScanTilesOperation: Operation = {
   result: {
     kind: "list",
     description:
-      "One row per tile, purchases newest first, then by card and position. `state` is waiting, set_aside, identified or discarded; `sides` the scanned sides; `boxMm` absent without a scale.",
+      "One row per tile, purchases newest first, then by card and position. `state` is waiting, set_aside, identified or discarded; `sides` the scanned sides; `boxMm` absent without a scale. `perforation` — `value` as a catalogue prints it, horizontal first; `status` read, rough (one side only, so not to be relied on), unreadable or corrected (the collector's own word); `type` comb_or_harrow or line where the corners tell — is absent without a scale or before it is measured. It is a rough measurement: it tells a 10 from a 13, not 10½ from 10¾.",
   },
   handler: async (context, params) => {
     const purchaseId = optionalString(params, "purchase_id");
@@ -234,6 +248,8 @@ export const listScanTilesOperation: Operation = {
           backH: true,
           frontTurn: true,
           backTurn: true,
+          frontPerforation: true,
+          perforationCorrection: true,
           markCondition: { select: { name: true } },
           candidates: {
             select: { stampId: true, source: true, likelihood: true },
@@ -269,6 +285,7 @@ export const listScanTilesOperation: Operation = {
         state: agentTileState(tile.state),
         sides,
         ...(boxMm ? { boxMm } : {}),
+        ...perforationField(tile, tile.frontSheetId ? scales.get(tile.frontSheetId) : null),
         ...(tile.markCondition ? { markedCondition: tile.markCondition.name } : {}),
         ...(tile.note ? { note: tile.note } : {}),
         ...(tile.candidates.length > 0
@@ -308,7 +325,7 @@ export const getScanTileImageOperation: Operation = {
   method: "GET",
   path: "/scan-tiles/{tile_id}/image",
   description:
-    "Look at one side of a scan tile: answers the picture itself, after a line describing it, reduced to `max_edge` pixels on its longest edge (1000 by default). Works on an identified tile too — its picture moved onto the copy it became — which is what an accuracy check reads. Read what a picture can tell (country, denomination, inscriptions, design, colour, overprint) and leave perforation, watermark and shade to the collector's tools.",
+    "Look at one side of a scan tile: answers the picture itself, after a line describing it, reduced to `max_edge` pixels on its longest edge (1000 by default). Works on an identified tile too — its picture moved onto the copy it became — which is what an accuracy check reads. Read what a picture can tell (country, denomination, inscriptions, design, colour, overprint), take the perforation from `perforation`, which the app measured, and leave watermark and shade to the collector's tools.",
   writes: false,
   parameters: [
     TILE_ID_PARAMETER,
@@ -331,7 +348,7 @@ export const getScanTileImageOperation: Operation = {
   result: {
     kind: "object",
     description:
-      "The picture, and beside it the tile's id, the side, the picture's size in pixels, whether it was reduced, and the cut box in millimetres when the scan has a scale.",
+      "The picture, and beside it the tile's id, the side, the picture's size in pixels, whether it was reduced, the cut box in millimetres when the scan has a scale, and the `perforation` as `list_scan_tiles` states it.",
   },
   handler: async (context, params) => {
     const tileId = requiredString(params, "tile_id");
@@ -371,7 +388,9 @@ export const getScanTileImageOperation: Operation = {
       );
     }
     const picture = await readPhotoForAgent(photo as StoredPhotoRef, edge);
-    const scale = (await sheetScales(context, [sheetId])).get(sheetId) ?? null;
+    const scales = await sheetScales(context, [sheetId, ...(tile.frontSheetId ? [tile.frontSheetId] : [])]);
+    const scale = scales.get(sheetId) ?? null;
+    const frontScale = tile.frontSheetId ? scales.get(tile.frontSheetId) : null;
     const boxMm =
       side === "front"
         ? tileBoxMm({ w: tile.frontW, h: tile.frontH }, tile.frontTurn, scale)
@@ -385,6 +404,7 @@ export const getScanTileImageOperation: Operation = {
         heightPx: picture.heightPx,
         reduced: picture.reduced,
         ...(boxMm ? { boxMm } : {}),
+        ...perforationField(tile, frontScale),
       },
       [{ mimeType: picture.mimeType, data: picture.bytes.toString("base64") }]
     );
@@ -524,6 +544,51 @@ export const removeTileCandidatesOperation: Operation = {
   },
 };
 
+// ── set_tile_perforation (#3805) ──────────────────────────────────────────────────────────────────
+
+export const setTilePerforationOperation: Operation = {
+  name: "set_tile_perforation",
+  method: "PATCH",
+  path: "/scan-tiles/{tile_id}/perforation",
+  description:
+    "Correct the perforation the app measured off a scan tile's picture, or take the correction back. Do it on the collector's word, or with a measurement they gave: the app's own reading stays beneath and comes back with `clear`. Send `perforation` as a catalogue prints it, horizontal first (`11½`, `11½ x 12`, `comb 11½ x 11`, `imperf`), or `clear`. Only on an open tile (waiting or set aside). It changes no stamp and no copy.",
+  writes: true,
+  parameters: [
+    TILE_ID_PARAMETER,
+    {
+      name: "perforation",
+      in: "body",
+      type: "string",
+      required: false,
+      description: "The perforation as a catalogue prints it, horizontal first.",
+    },
+    {
+      name: "clear",
+      in: "body",
+      type: "boolean",
+      required: false,
+      description: "true takes the correction off, so the app's own reading shows again.",
+    },
+  ],
+  result: {
+    kind: "object",
+    description: "The tile's id and its `perforation` as it now stands; absent when there is neither a correction nor a reading.",
+  },
+  handler: async (context, params) => {
+    const tileId = requiredString(params, "tile_id");
+    const perforation = optionalString(params, "perforation");
+    const clear = optionalBoolean(params, "clear") === true;
+    if (clear === (perforation !== null)) {
+      throw invalidRequest('Send "perforation" to correct it or "clear": true to take the correction off, one of the two. Nothing was changed.');
+    }
+    await loadTile(context, tileId);
+    await asScanWrite(() => setTilePerforation(context.ownerId, context.collectionId, tileId, perforation));
+    const tile = await loadTile(context, tileId);
+    const scales = await sheetScales(context, tile.frontSheetId ? [tile.frontSheetId] : []);
+    return { tileId, ...perforationField(tile, tile.frontSheetId ? scales.get(tile.frontSheetId) : null) };
+  },
+};
+
 // ── check_tile_shortlists ─────────────────────────────────────────────────────────────────────────
 
 /** Every stamp's parent, up the tree, for the stamps named — loaded a generation at a time. */
@@ -640,5 +705,6 @@ export const scanTilesOperations: readonly Operation[] = [
   getStampImagesOperation,
   addTileCandidatesOperation,
   removeTileCandidatesOperation,
+  setTilePerforationOperation,
   checkTileShortlistsOperation,
 ];

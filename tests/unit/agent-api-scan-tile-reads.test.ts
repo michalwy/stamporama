@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { callOperationTool, pinnedReach } from "../../src/lib/agent-api/mcp";
 import {
+  agentPerforation,
   agentTileState,
   dbStatesFor,
   isOpenDbState,
@@ -77,6 +78,32 @@ describe("the cut box in millimetres (#3158)", () => {
     });
     assert.deepEqual(profileRowScale({ nominalDpi: 600, calibratedDpiX: null, calibratedDpiY: null }), { x: 600, y: 600 });
     assert.equal(profileRowScale(null), null);
+  });
+});
+
+describe("a tile's perforation, as the agent reads it (#3805)", () => {
+  const gauge = (value: number, sure = true) => ({ kind: "gauge", gauge: value, sure }) as const;
+
+  it("gives the catalogue's form, what was measured and how far to rely on it", () => {
+    assert.deepEqual(
+      agentPerforation({ kind: "gauge", horizontal: gauge(12.482), vertical: gauge(13.017), type: "comb_or_harrow" }),
+      { status: "read", value: "12½ x 13", horizontal: 12.48, vertical: 13.02, type: "comb_or_harrow" }
+    );
+    assert.deepEqual(agentPerforation({ kind: "gauge", horizontal: gauge(12.5, false), vertical: { kind: "unread" }, type: null }), {
+      status: "rough",
+      value: "12½ x ?",
+      horizontal: 12.5,
+    });
+    assert.deepEqual(agentPerforation({ kind: "imperforate", sure: true }), { status: "read", value: "imperf" });
+  });
+
+  it("tells the collector's word from the app's, and a picture that says nothing from one not measured", () => {
+    assert.deepEqual(
+      agentPerforation({ kind: "corrected", text: "comb 11½ x 11", value: { kind: "gauge", horizontal: 11.5, vertical: 11, type: "comb" } }),
+      { status: "corrected", value: "comb 11½ x 11" }
+    );
+    assert.deepEqual(agentPerforation({ kind: "unreadable" }), { status: "unreadable" });
+    assert.equal(agentPerforation({ kind: "unmeasured" }), null);
   });
 });
 

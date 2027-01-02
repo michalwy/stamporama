@@ -152,6 +152,8 @@ describe("the schema this rule was reasoned about", () => {
     // `picture`: what the background jobs do now (#3636), names of jobs, classes and times out of the app's own
     // code. It is written with `$executeRaw`, which this rule never sees, and its keys (`running`, `queues`)
     // are no operator's.
+    // `frontPerforation`: what a scan tile's four sides read (#3805), figures and two fixed words out of
+    // `storedPerforation`; its keys (`dpi`, `sides`, `corners`) are no operator's.
     assert.deepEqual(found, [
       "allegroCategoryParameters",
       "back",
@@ -163,6 +165,7 @@ describe("the schema this rule was reasoned about", () => {
       "drawing",
       "facebookPostSnapshot",
       "front",
+      "frontPerforation",
       "frontSecond",
       "input",
       "labels",
