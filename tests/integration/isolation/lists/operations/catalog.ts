@@ -184,7 +184,7 @@ export const importRows: Readonly<Record<string, (ask: Ask) => object>> = {
   issue_formats: ({ id }) => ({ stampId: id("stamp"), issueFormat: id("stamp_issue_format.unused") }),
   stamp_attributes: ({ id }) => ({
     stampId: id("stamp"),
-    color: id("stamp_color"),
+    color: id("stamp_color.unused"),
     watermark: id("stamp_watermark"),
     paper: id("stamp_paper"),
     printing: id("stamp_printing"),
