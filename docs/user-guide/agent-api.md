@@ -1309,9 +1309,10 @@ identifies the tile exactly as if you had shortlisted it yourself; a wrong sugge
 nothing but ignoring it.
 
 What it reads well from a picture: the country, the denomination, inscriptions, the design, the main
-colour, an overprint. What it does not settle: perforation, watermark, shade and plate differences —
-those are what the app's own tools are for (the perforation gauge, the watermark filter, *Compare with
-reference*), and a list that is all variants of one stamp is better answered by identifying the
+colour, an overprint. **The perforation it need not guess**: the app measures it off the scan and hands
+it over with the tile. What it does not settle: watermark, shade and plate differences, and two
+perforations close to each other — those are what the app's own tools are for (the perforation gauge,
+the watermark filter, *Compare with reference*), and a list that is all variants of one stamp is better answered by identifying the
 piece as that stamp, *variant not yet known*.
 
 A request that works well:
@@ -1325,6 +1326,14 @@ scale, and any list already on them), `get_scan_tile_image` (one tile's picture)
 (the main pictures of a few of your stamps, small, to compare with) and `add_tile_candidates` /
 `remove_tile_candidates` (the list; these need a token that may write). A finished tile — identified
 or discarded — takes no list.
+
+Each tile also states its **perforation** when the scan has a scale: the value as a catalogue prints it
+(`12½ x 13`, horizontal first), *comb or harrow* or *line* where the corners show it, and how far to
+rely on it — read, rough, could not be read, or corrected by you. It is a rough measurement, good enough
+to tell a 10 from a 13. When you have measured the piece yourself, say so, and the assistant writes your
+figure on the tile with `set_tile_perforation`:
+
+> The third tile on card 2 is comb 11½ x 11, I have just measured it.
 
 ### Measuring it first, on cards you already identified
 

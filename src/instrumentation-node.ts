@@ -80,6 +80,7 @@ import { freezeUnfrozenFacebookPosts } from "@/lib/facebook-auctions";
 import { syncEveryFollowingPostTitle } from "@/lib/offers/one-lot-post";
 import { convertRecordedPieceValues } from "@/lib/piece-value-conversion";
 import { backfillScanHashes } from "@/lib/scan-hash-backfill";
+import { backfillTilePerforations } from "@/lib/scan-perforation-backfill";
 import { logError, logInfo, logWarning } from "./lib/platform/server-log";
 
 const HOURLY_MS = 60 * 60 * 1000;
@@ -179,6 +180,22 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
         logInfo(
           `[scan-hashes] hashed ${sheets} scan(s) and ${tiles} tile(s); ${unreadable} picture(s) could not be read`
         );
+      }
+    },
+  }),
+
+  // The perforation of the open tiles that have none yet (#3805), read from their stored pictures as the
+  // hashes above are. Not waited for: a tile simply says it is not measured meanwhile.
+  bootJob({
+    id: "tile-perforation-backfill",
+    tag: "tile-perforation",
+    class: "background",
+    failure: "reading the tiles' perforation failed",
+    wait: false,
+    async run() {
+      const { read, unreadable } = await backfillTilePerforations();
+      if (read + unreadable > 0) {
+        logInfo(`[tile-perforation] read ${read} tile(s); ${unreadable} picture(s) could not be opened`);
       }
     },
   }),

@@ -42,6 +42,7 @@ export const holdingOperations: OperationList = {
   get_scan_tile_image: ({ id }) => ({ tile_id: id("scan_tile"), side: "front" }),
   add_tile_candidates: ({ id }) => ({ tile_id: id("scan_tile"), stamps: [id("stamp.loose")] }),
   remove_tile_candidates: ({ id }) => ({ tile_id: id("scan_tile"), stamps: [id("stamp")] }),
+  set_tile_perforation: ({ id }) => ({ tile_id: id("scan_tile"), perforation: "comb 11½ x 11" }),
   check_tile_shortlists: ({ id }) => ({ entries: [`tile_id=${id("scan_tile")}; stamps=${id("stamp")}`] }),
 
   find_checklist_gaps: ({ id }) => ({ issueId: id("issue"), include_specialised: YES }),

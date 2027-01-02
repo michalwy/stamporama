@@ -11,6 +11,8 @@ import {
   setDefaultScanningProfile,
   updateScanningProfile,
 } from "@/lib/scanning-profiles";
+import { fillTilePerforations } from "@/lib/scan-perforation-backfill";
+import { logError } from "@/lib/platform/server-log";
 import { ScanningProfileError } from "@/lib/catalog/stamp-size-profile";
 import { readCalibrationStretches, type CalibrationStretches } from "@/lib/scanning-profile";
 
@@ -41,6 +43,14 @@ async function run(
   }
 }
 
+/** The open tiles of a scan whose stated resolution is now another one are read again for their
+ * perforation (#3805), in the background: nobody waits for it, and it does nothing to the others. */
+function readTilesAgain(collectionId: string): void {
+  void fillTilePerforations(collectionId).catch((err) => {
+    logError("[tile-perforation] reading the tiles again after a changed resolution failed", err);
+  });
+}
+
 export async function createScanningProfileAction(
   collectionId: string,
   name: string,
@@ -63,7 +73,10 @@ export async function updateScanningProfileAction(
   const name = typeof patch?.name === "string" ? patch.name : undefined;
   const nominalDpi = typeof patch?.nominalDpi === "number" ? patch.nominalDpi : undefined;
   return run(
-    (ownerId) => updateScanningProfile(ownerId, collectionId, profileId, { name, nominalDpi }),
+    async (ownerId) => {
+      await updateScanningProfile(ownerId, collectionId, profileId, { name, nominalDpi });
+      if (nominalDpi !== undefined) readTilesAgain(collectionId);
+    },
     "Failed to save the profile. Please try again."
   );
 }
@@ -93,7 +106,10 @@ export async function setDefaultScanningProfileAction(
   profileId: string
 ): Promise<ScanningProfileActionState> {
   return run(
-    (ownerId) => setDefaultScanningProfile(ownerId, collectionId, profileId),
+    async (ownerId) => {
+      await setDefaultScanningProfile(ownerId, collectionId, profileId);
+      readTilesAgain(collectionId);
+    },
     "Failed to change the default. Please try again."
   );
 }

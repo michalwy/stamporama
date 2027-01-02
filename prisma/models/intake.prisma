@@ -409,6 +409,14 @@ model ScanTile {
    * one card whose hashes are close are drawn with *looks like tile N*; nothing is grouped or
    * identified by it. Null on a back-only tile, and on one the backfill could not read. */
   frontDhash   BigInt?
+  /** What the perforation of the front crop read (#3805): its four sides and the scale they were
+   * measured at, as `tile-perforation.ts` stores and reads it. Written at the cut, when the front is
+   * turned, and by a pass at start for open tiles that have none. Null without a stated scale, and on
+   * a tile not read yet. A reading that says nothing usable is a value, not a null. */
+  frontPerforation      Json?
+  /** The collector's own word for the perforation, as a catalogue prints it (#3805). It wins over
+   * the reading, and the app never writes it but to swap the axes of a picture turned by a quarter. */
+  perforationCorrection String?
   createdAt    DateTime @default(now())
 
   collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)

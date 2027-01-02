@@ -1,7 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
-import type { Prisma } from "@/generated/prisma/client";
+import { Prisma } from "@/generated/prisma/client";
 import { ownedCollection } from "./collection-owner";
 import type { DbTransaction } from "./db";
 import { collectionDb, forEachNotClosed, instanceTaskDb } from "./db-handles";
@@ -10,7 +10,11 @@ import { currentReads, isConditionTrait, storedConditionReads, tilePictures } fr
 import type { MarkCheckSettings, TileConditionCheck, TileMarkCheck } from "./tile-mark-check";
 import { uploadDir } from "./scan-upload-parts";
 import { asScanUploadStatus, queueAhead, type ScanUploadCard } from "./scan-upload-status-rules";
-import { resolveScanProfileId } from "./scanning-profiles";
+import { resolveScanProfileId, sheetScales } from "./scanning-profiles";
+import { scaleForTurn } from "./scanning-profile";
+import type { ScanScale } from "./scan-measure";
+import { readPicturePerforation } from "./scan-perforation-read";
+import { turnedCorrection } from "./tile-perforation";
 import { ScanningProfileError } from "./catalog/stamp-size-profile";
 import {
   getActiveStorage,
@@ -78,6 +82,7 @@ import {
   QUARTER_TURNS,
   asQuarterTurn,
   isQuarterTurn,
+  isSideways,
   turnBetween,
   turnedSize,
   type QuarterTurn,
@@ -913,6 +918,7 @@ async function commitFrontCut(args: {
     ordered.length
   );
 
+  const scale = (await sheetScales(collectionId, [sheetId])).get(sheetId) ?? null;
   const rows = await Promise.all(
     ordered.map(async (box, i) => ({
       tileId: randomUUID(),
@@ -924,6 +930,8 @@ async function commitFrontCut(args: {
       marks: markColumns(boxMark(box, now), "create"),
       // The front crop's perceptual hash (#3273), from the very picture the tile is drawn with.
       frontDhash: await cropHash(crops[i]),
+      // And its perforation (#3805), at the scan's stated scale.
+      frontPerforation: await cropPerforation(crops[i], scale),
     }))
   );
 
@@ -960,6 +968,7 @@ async function commitFrontCut(args: {
             frontW: r.box.w,
             frontH: r.box.h,
             frontDhash: r.frontDhash,
+            frontPerforation: r.frontPerforation,
             ...r.marks,
           },
         });
@@ -1244,6 +1253,23 @@ async function cropHash(crop: Crops[number]): Promise<bigint | null> {
   } catch (err) {
     logError("[scan-sheets] hashing a tile crop failed", err);
     return null;
+  }
+}
+
+/** A tile crop's perforation as the column stores it (#3805): SQL null without a stated scale, and when
+ * the picture cannot be read, which is never worth failing a cut over. `scale` is in the crop's own
+ * frame. */
+async function cropPerforation(
+  crop: Crops[number],
+  scale: ScanScale | null
+): Promise<Prisma.InputJsonValue | typeof Prisma.DbNull> {
+  if (!scale) return Prisma.DbNull;
+  try {
+    const reading = await readPicturePerforation(crop.full.buffer, crop.original, scale);
+    return reading as unknown as Prisma.InputJsonValue;
+  } catch (err) {
+    logError("[scan-sheets] reading a tile's perforation failed", err);
+    return Prisma.DbNull;
   }
 }
 
@@ -2351,6 +2377,7 @@ export async function tileToTurn(
       backH: true,
       frontTurn: true,
       backTurn: true,
+      perforationCorrection: true,
       frontSheetId: true,
       backSheetId: true,
       frontSheet: sheetSelect,
@@ -2444,7 +2471,7 @@ export async function turnTileSide(
   }
 
   const photoId = randomUUID();
-  const frontDhash = side === "front" ? await cropHash(crop) : undefined;
+  const front = side === "front" ? await turnedFront(collectionId, tile, crop, turn) : null;
   const written = await writeCropBytes(collectionId, [{ photoId, crop }]);
   try {
     await collectionDb(collectionId).$transaction(async (tx) => {
@@ -2462,8 +2489,7 @@ export async function turnTileSide(
       });
       await tx.scanTile.update({
         where: { id: tileId },
-        // A turned front is a different picture, so its hash is taken again (#3273).
-        data: side === "front" ? { frontTurn: turn, frontDhash: frontDhash ?? null } : { backTurn: turn },
+        data: front ? { frontTurn: turn, ...front } : { backTurn: turn },
       });
       await within?.(tx, null);
     });
@@ -2474,6 +2500,25 @@ export async function turnTileSide(
   await deletePhotoVariants(photo.storageBackend, photo.storageKey, photo.mime);
   // A turned side is a different picture, read again for the condition check (#3425).
   await queueConditionCheck(collectionId, { tileIds: [tileId] }, "soon");
+}
+
+/** What a turned front says anew: it is a different picture, so its hash is taken again (#3273) and its
+ * perforation read again (#3805). The collector's correction stays theirs, with its two figures in the
+ * order the picture now stands in. */
+async function turnedFront(
+  collectionId: string,
+  tile: { frontSheetId: string | null; frontTurn: number; perforationCorrection: string | null },
+  crop: ProcessedImage,
+  turn: QuarterTurn
+) {
+  const sheetId = tile.frontSheetId;
+  const scale = sheetId ? (await sheetScales(collectionId, [sheetId])).get(sheetId) : null;
+  const sideways = isSideways(turn) !== isSideways(asQuarterTurn(tile.frontTurn));
+  return {
+    frontDhash: await cropHash(crop),
+    frontPerforation: await cropPerforation(crop, scale ? scaleForTurn(scale, turn) : null),
+    perforationCorrection: turnedCorrection(tile.perforationCorrection, sideways),
+  };
 }
 
 /** A stored object's whole bytes. The photo route streams; the only server-side reader of a photo is

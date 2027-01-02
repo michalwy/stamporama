@@ -12,6 +12,13 @@
 
 import { asQuarterTurn, isSideways } from "../tile-turn";
 import { scanPixelsToMm } from "../scan-measure";
+import {
+  isRoughPerforation,
+  perforationText,
+  type AxisPerforation,
+  type ReadPerforationType,
+  type TilePerforation,
+} from "../tile-perforation";
 import { invalidRequest } from "./errors";
 
 /** The database's tile states (`ScanTile.state`). */
@@ -105,6 +112,44 @@ export function profileRowScale(
   const y = Number(profile.calibratedDpiY ?? NaN);
   if (x > 0 && y > 0) return { x, y };
   return profile.nominalDpi > 0 ? { x: profile.nominalDpi, y: profile.nominalDpi } : null;
+}
+
+// ── Perforation (#3805) ───────────────────────────────────────────────────────────────────────────
+
+/** How far an agent may rely on a perforation: read off both sides of each axis, read in part, looked
+ * for and not found, or the collector's own word. */
+export type AgentPerforationStatus = "read" | "rough" | "unreadable" | "corrected";
+
+export interface AgentPerforation {
+  status: AgentPerforationStatus;
+  /** As a catalogue prints it, horizontal first; `?` for an axis that could not be read. */
+  value?: string;
+  /** Teeth per 2 cm as measured, two decimals, for a value the app read. */
+  horizontal?: number;
+  vertical?: number;
+  /** Comb and harrow cannot be told apart from one stamp. Absent where the corners do not say. */
+  type?: ReadPerforationType;
+}
+
+/** A tile's perforation as an agent reads it, or null when there is none to state: no stated scale, or
+ * not read yet. */
+export function agentPerforation(perforation: TilePerforation): AgentPerforation | null {
+  if (perforation.kind === "unmeasured") return null;
+  const value = perforationText(perforation);
+  if (value === null) return { status: "unreadable" };
+  if (perforation.kind === "corrected") return { status: "corrected", value };
+  const status = isRoughPerforation(perforation) ? "rough" : "read";
+  if (perforation.kind !== "gauge") return { status, value };
+  const measured = (axis: AxisPerforation) => (axis.kind === "gauge" ? Math.round(axis.gauge * 100) / 100 : null);
+  const horizontal = measured(perforation.horizontal);
+  const vertical = measured(perforation.vertical);
+  return {
+    status,
+    value,
+    ...(horizontal !== null ? { horizontal } : {}),
+    ...(vertical !== null ? { vertical } : {}),
+    ...(perforation.type ? { type: perforation.type } : {}),
+  };
 }
 
 // ── Pictures ──────────────────────────────────────────────────────────────────────────────────────

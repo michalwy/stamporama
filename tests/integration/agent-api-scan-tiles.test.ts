@@ -15,7 +15,7 @@ import { identifyTileAsNewCopy } from "../../src/lib/scan-tiles";
 import type { Box } from "../../src/lib/scan-boxes";
 import { OPERATIONS } from "../../src/lib/agent-api/registry";
 import { buildToolList } from "../../src/lib/agent-api/mcp";
-import { DELETE, GET, POST } from "../../src/app/api/v1/[...path]/route";
+import { DELETE, GET, PATCH, POST } from "../../src/app/api/v1/[...path]/route";
 
 const DATA_DIR = mkdtempSync(path.join(tmpdir(), "stamporama-agent-tiles-"));
 process.env.STAMPORAMA_DATA_DIR = DATA_DIR;
@@ -29,8 +29,8 @@ process.env.STAMPORAMA_DATA_DIR = DATA_DIR;
 
 const ts = Date.now();
 
-type Method = "GET" | "POST" | "DELETE";
-const HANDLERS = { GET, POST, DELETE };
+type Method = "GET" | "POST" | "PATCH" | "DELETE";
+const HANDLERS = { GET, POST, PATCH, DELETE };
 
 interface ApiErrorBody {
   error: { code: string; message: string; accepted?: string[] };
@@ -86,6 +86,7 @@ interface TileRow {
   boxMm?: { width: number; height: number };
   candidates?: StampRef[];
   identifiedAs?: StampRef & { copyId: string };
+  perforation?: { status: string; value?: string };
 }
 
 interface TileList {
@@ -206,7 +207,7 @@ describe("card-scan tiles through the agent API (#3158)", () => {
     await rm(DATA_DIR, { recursive: true, force: true });
   });
 
-  it("is in the tool list: two writes and four reads", () => {
+  it("is in the tool list: three writes and four reads", () => {
     const tools = buildToolList(OPERATIONS).map((tool) => tool.name);
     const byName = new Map(OPERATIONS.map((operation) => [operation.name, operation]));
     for (const [name, writes] of [
@@ -216,6 +217,7 @@ describe("card-scan tiles through the agent API (#3158)", () => {
       ["check_tile_shortlists", false],
       ["add_tile_candidates", true],
       ["remove_tile_candidates", true],
+      ["set_tile_perforation", true],
     ] as const) {
       assert.ok(tools.includes(name), `${name} is not an MCP tool`);
       assert.equal(byName.get(name)?.writes, writes, name);
@@ -297,6 +299,37 @@ describe("card-scan tiles through the agent API (#3158)", () => {
     // Nothing became a copy.
     const tile = await prisma.scanTile.findUniqueOrThrow({ where: { id: tileIds[1] }, select: { state: true, itemId: true } });
     assert.deepEqual(tile, { state: "unidentified", itemId: null });
+  });
+
+  it("states a tile's perforation, and takes the collector's correction of it (#3805)", async () => {
+    // These pieces are cut to their very edge, so there is nothing to measure against.
+    const before = await ok<PictureAnswer>(token, "GET", `/scan-tiles/${tileIds[2]}/image${query({ max_edge: "200" })}`);
+    assert.deepEqual(before.perforation, { status: "unreadable" });
+
+    const corrected = { status: "corrected", value: "comb 11½ x 11" };
+    assert.deepEqual(
+      await ok(token, "PATCH", `/scan-tiles/${tileIds[2]}/perforation`, { perforation: "comb 11½ x 11" }),
+      { tileId: tileIds[2], perforation: corrected }
+    );
+    const listed = await ok<TileList>(token, "GET", `/scan-tiles${query({ purchase_id: purchaseId })}`);
+    assert.deepEqual(listed.items.find((tile) => tile.id === tileIds[2])?.perforation, corrected);
+
+    for (const [body, sentence] of [
+      [{ perforation: "about 12" }, /as a catalogue does/],
+      [{}, /one of the two/],
+      [{ perforation: "12", clear: true }, /one of the two/],
+    ] as const) {
+      const answer = await refused(token, "PATCH", `/scan-tiles/${tileIds[2]}/perforation`, body);
+      assert.equal(answer.status, 400);
+      assert.match(answer.error.message, sentence);
+    }
+    assert.equal((await refused(readOnlyToken, "PATCH", `/scan-tiles/${tileIds[2]}/perforation`, { clear: true })).status, 403);
+    assert.equal((await refused(token, "PATCH", "/scan-tiles/no-such-tile/perforation", { clear: true })).status, 404);
+
+    assert.deepEqual(await ok(token, "PATCH", `/scan-tiles/${tileIds[2]}/perforation`, { clear: true }), {
+      tileId: tileIds[2],
+      perforation: { status: "unreadable" },
+    });
   });
 
   it("refuses another collection's stamp, an unknown number and a read-only token", async () => {

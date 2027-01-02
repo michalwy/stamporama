@@ -9,6 +9,7 @@ runsAsTheRestrictedRole("card scans", [
   "scan-back-turnover.test.ts",
   "scan-batch-deletion.test.ts",
   "scan-duplicates.test.ts",
+  "tile-perforation.test.ts",
   "scan-late-back.test.ts",
   "scan-sheet-ingest.test.ts",
   "scan-sheet-retention.test.ts",

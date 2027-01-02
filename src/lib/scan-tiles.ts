@@ -11,6 +11,7 @@ import { updateItem } from "./holdings/copies";
 import type { ItemStampEntryInput } from "./item-stamps";
 import { intakeStamps } from "./lots";
 import { autoSeedStampMainFromFront, makeCopyPhotoStampMain } from "./photos";
+import { PERFORATION_CORRECTION_HINT, parsePerforationCorrection } from "./tile-perforation";
 import { pieceIsItsStamp } from "./tile-stamp-photo";
 import {
   OPEN_TILE_STATES,
@@ -1192,6 +1193,31 @@ export async function noteTile(
   await collectionDb(collectionId).scanTile.update({
     where: { id: tile.id },
     data: { note: note?.trim() || null },
+  });
+}
+
+/**
+ * Correct the perforation the app read off a tile's picture (#3805), or take the correction back with
+ * null, which leaves the reading.
+ *
+ * Kept as it was typed, in the form a catalogue prints, and only where `perforation.ts` can read it: it
+ * is compared with the other tiles and with the candidates, and a value nothing can compare would
+ * silently switch both off. It says nothing of a stamp or a copy, and ends with the tile's wait.
+ */
+export async function setTilePerforation(
+  ownerId: string,
+  collectionId: string,
+  tileId: string,
+  correction: string | null
+): Promise<void> {
+  const tile = await loadOpenTile(ownerId, collectionId, tileId);
+  const perforationCorrection = correction === null ? null : parsePerforationCorrection(correction);
+  if (correction !== null && perforationCorrection === null) {
+    throw new ScanValidationError(PERFORATION_CORRECTION_HINT);
+  }
+  await collectionDb(collectionId).scanTile.update({
+    where: { id: tile.id },
+    data: { perforationCorrection },
   });
 }
 
