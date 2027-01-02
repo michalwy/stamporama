@@ -230,7 +230,6 @@ interface SettingsScreenProps {
   valuationMethod: ValuationMethod;
   /** Which condition plays each role of each valuation method (#2375). */
   valuationMethodRoles: ValuationMethodRoles;
-  photoStorageBytes: number;
   /** The local cache of remote storage objects (#591), shown beside the storage figure but never
    * added to it: one is the collector's data, the other is reclaimable scratch. */
   storageCache: StorageCacheStatus;
@@ -837,7 +836,6 @@ function SettingsEntryBody({
   duplicateCatalogMode,
   valuationMethod,
   valuationMethodRoles,
-  photoStorageBytes,
   storageCache,
 }: SettingsScreenProps & { entryKey: string; part: string | null }) {
   switch (entryKey as SettingsEntryKey) {
@@ -861,7 +859,6 @@ function SettingsEntryBody({
           instanceScanSheetTtlLabel={instanceScanSheetTtlLabel}
           departedCopyPhotoTtl={departedCopyPhotoTtl}
           instanceDepartedCopyPhotoTtlLabel={instanceDepartedCopyPhotoTtlLabel}
-          photoStorageBytes={photoStorageBytes}
           storageCache={storageCache}
         />
       );

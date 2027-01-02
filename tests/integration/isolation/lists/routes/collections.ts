@@ -48,6 +48,7 @@ const slip = () => form({ file: picture() });
 
 const calls: Record<string, RouteCall> = {
   "GET action-items": {},
+  "GET storage": {},
   "POST album-ornaments": {
     body: () => form({ file: new File(['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M0 0L10 0L10 10Z"/></svg>'], "typed.svg", { type: "image/svg+xml" }) }),
   },

@@ -1019,7 +1019,9 @@ describe("scan sheet ingest (#566)", () => {
     const row = await prisma.scanSheet.findUniqueOrThrow({ where: { id: sheet.id } });
     // The retained original is the largest object the app stores; a total that left it out would
     // be the one number an operator sizing a volume must not be given.
-    assert.equal(afterUpload - before, row.sizeBytes + row.piecesBytes!);
+    // With its preview, which no row records (#3799).
+    const view = await getStorage(row.storageBackend).stat(sheetVariantKey(row.storageKey, "view", row.mime));
+    assert.equal(afterUpload - before, row.sizeBytes + view!.sizeBytes + row.piecesBytes!);
 
     await commitCut(userId, collectionId, sheet.id, FRONT_BOXES);
     const afterCut = await getCollectionPhotoStorageBytes(userId, collectionId);

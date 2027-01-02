@@ -325,11 +325,18 @@ describe("retained-scan retention (#578)", () => {
     await setCollectionScanSheetTtl(userId, collectionId, "0");
     for (const id of tileIds) await discardTile(userId, collectionId, id);
 
+    // The preview goes with the scan, and no row records what it weighs (#3799).
+    let previews = 0;
+    for (const sheet of await prisma.scanSheet.findMany({ where: { purchaseId } })) {
+      previews += (await getStorage(sheet.storageBackend).stat(sheetVariantKey(sheet.storageKey, "view", sheet.mime)))!.sizeBytes;
+    }
+    assert.ok(previews > 0);
+
     const before = await getCollectionPhotoStorageBytes(userId, collectionId);
     const freed = await purgeFinishedScanSheets(aMomentFromNow(), { purchaseId });
     const after = await getCollectionPhotoStorageBytes(userId, collectionId);
     assert.ok(freed.bytes > 0);
-    assert.equal(after, before - freed.bytes, "retained originals are the largest thing stored");
+    assert.equal(after, before - freed.bytes - previews, "retained originals are the largest thing stored");
   });
 
   it("is idempotent — a second pass finds nothing left to sweep", async () => {

@@ -1,6 +1,7 @@
 import "server-only";
 import { collectionDb, forEachNotClosed, instanceTaskDb } from "./db-handles";
 import { getStorage, variantKey } from "./storage";
+import { dropFiles, dropPhotoFiles } from "./storage/drop";
 import { FULL_MAX_EDGE, REDUCED_MAX_EDGE, isAcceptedMime, reduceImage } from "./photos/process";
 import { TRADED_AWAY, TRADED_AWAY_LINE } from "./trade-exit";
 import {
@@ -220,16 +221,12 @@ async function reducePhoto(
     },
   });
   if (moved.count === 0) {
-    await Promise.all([storage.delete(newFull), storage.delete(newThumb)].map((p) => p.catch(() => {})));
+    await dropFiles(storage.backend, [newFull, newThumb]);
     return null;
   }
 
   // After the row, so a failure here leaves at worst unreferenced bytes, never a row pointing at none.
-  await Promise.all(
-    (["full", "thumb"] as const).map((v) =>
-      storage.delete(variantKey(photo.storageKey, v, photo.mime)).catch(() => {})
-    )
-  );
+  await dropPhotoFiles(photo.storageBackend, photo.storageKey, photo.mime);
   return Math.max(0, photo.sizeBytes - reduced.buffer.byteLength);
 }
 

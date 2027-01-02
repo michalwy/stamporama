@@ -14,4 +14,5 @@ runsAsTheRestrictedRole("photos", [
   "photo-turn.test.ts",
   "picture-jobs.test.ts",
   "browser-uploads.test.ts",
+  "stored-files-figure.test.ts",
 ]);

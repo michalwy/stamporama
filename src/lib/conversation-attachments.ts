@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 import sharp from "sharp";
 import type { Prisma } from "@/generated/prisma/client";
 import { collectionDb } from "./db-handles";
-import { getActiveStorage, getStorage } from "./storage";
+import { getActiveStorage } from "./storage";
+import { dropFiles } from "./storage/drop";
 import { PictureNeedsTooMuchMemoryError, withDecodeRoom } from "./photos/decode-room";
 import { MAX_UPLOAD_BYTES, THUMB_MAX_EDGE } from "./photos/process";
 import {
@@ -18,7 +19,6 @@ import {
   type ConversationAttachmentKind,
   type ConversationAttachmentType,
 } from "./conversation-attachment-rules";
-import { logWarning } from "./platform/server-log";
 
 // Attachments on conversation log entries (#2150, ADR-0073 §7): the files a buyer's message came
 // with — a payment confirmation, a photo of a damaged stamp, a certificate — kept with the entry.
@@ -230,7 +230,7 @@ export async function addConversationAttachments(
     });
     return created.map(toAttachmentData);
   } catch (err) {
-    await Promise.all(written.map((key) => storage.delete(key).catch(() => undefined)));
+    await dropFiles(storage.backend, written);
     throw err;
   }
 }
@@ -259,17 +259,7 @@ export async function conversationAttachmentRefs(
  *  leaves an orphan file, never a refusal of the delete that already went through. */
 export async function deleteConversationAttachmentBytes(refs: readonly ConversationAttachmentRef[]): Promise<void> {
   await Promise.all(
-    refs.flatMap((ref) =>
-      [ref.storageKey, ref.thumbKey].flatMap((key) =>
-        key
-          ? [
-              getStorage(ref.storageBackend)
-                .delete(key)
-                .catch((err: unknown) => logWarning(`[conversation-attachments] could not delete ${key}`, err)),
-            ]
-          : []
-      )
-    )
+    refs.map((ref) => dropFiles(ref.storageBackend, ref.thumbKey ? [ref.storageKey, ref.thumbKey] : [ref.storageKey]))
   );
 }
 

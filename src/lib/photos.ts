@@ -8,12 +8,14 @@ import { collectionDb, forEachNotClosed, instanceTaskDb } from "./db-handles";
 import type { Prisma } from "@/generated/prisma/client";
 import {
   getActiveStorage,
+  getConfiguredStorages,
   getStorage,
   permanentPrefix,
   stagingPrefix,
   variantKey,
   type PhotoVariant,
 } from "./storage";
+import { dropPhotoFiles } from "./storage/drop";
 import {
   FULL_MAX_EDGE,
   MAX_UPLOAD_BYTES,
@@ -282,9 +284,6 @@ async function assertPhotoOwnerInCollection(collectionId: string, owner: PhotoOw
   }
 }
 
-/** Delete both stored variants under a photo/upload prefix, best-effort. Never throws — byte
- * cleanup must not block a delete/GC path (orphan bytes are the failure we tolerate least, so
- * we try, but a missing file is fine). */
 /** Delete both stored variants under a photo prefix, best-effort. Exported for scan tiles (#566),
  * whose front/back crops are ordinary `Photo` rows under a fourth owner and so are cleaned up by
  * exactly this. */
@@ -296,19 +295,8 @@ export async function deletePhotoVariants(
   return deleteVariants(backend, storageKey, mime);
 }
 
-async function deleteVariants(
-  backend: string,
-  storageKey: string,
-  mime: string
-): Promise<void> {
-  const storage = getStorage(backend);
-  const variants: PhotoVariant[] = ["full", "thumb"];
-  await Promise.all(
-    variants.map((v) =>
-      storage.delete(variantKey(storageKey, v, mime)).catch(() => {})
-    )
-  );
-}
+/** Never throws: what the storage does not give up is said in the log (#3799). */
+const deleteVariants = dropPhotoFiles;
 
 /** Stage an eager, pre-Save upload (#112). Validates format + size, processes with `sharp`,
  * writes `full` + `thumb` to the active backend under a staging key, then records the
@@ -1240,73 +1228,23 @@ export async function deletePhotoStorageRefs(refs: readonly PhotoStorageRef[]): 
   await Promise.all(refs.map((r) => deleteVariants(r.storageBackend, r.storageKey, r.mime)));
 }
 
-/** Total bytes of all committed photos in a collection (#144). Photos are polymorphic — each hangs
- * off an `Item`, a `Stamp`, an `Offer` (#311), a scan tile (#566) or a `Purchase` (#2011), all
- * collection-scoped — so we sum `sizeBytes` across the five owners. Generated offer images count: they occupy the volume like
- * any other file, even though they could be recreated. Staged `PhotoUpload` rows are transient
- * (orphan-GC sweeps them) and excluded. Only the `full` variant size is tracked on the row;
- * thumbnails are not counted. Owner-checked.
+/**
+ * How much the collection holds in storage (#144), on every backend that may hold its files. **Measured
+ * there and not added up from the rows** (#3799), as the administrator's panel measures it (#2719): a row
+ * records the size of one file of several, so a sum left out every thumbnail, every card scan's preview
+ * and the album pictures. Everything of the collection's lies under its own prefix (`keys.ts`); unsaved
+ * uploads do not, and go by themselves.
  *
- * **Retained scan sheets are counted too** (#566), and they are not photos: a card scan is kept at
- * full resolution so a bad cut can be redone, which makes it far the largest object the app stores.
- * A storage figure that left the biggest files out would be the one number an operator sizing a
- * volume must not be given. The aggregate is written here rather than imported from
- * `scan-sheets.ts`, which already imports this module. The files attached to conversation log
- * entries (#2150) and a sale's own files (#2198) are counted for the same reason. */
+ * It walks every stored file, so ask for it only where the figure is shown. A backend that cannot be read
+ * fails the whole figure: a smaller one would look like an answer. Owner-checked.
+ */
 export async function getCollectionPhotoStorageBytes(
   ownerId: string,
   collectionId: string
 ): Promise<number> {
   await assertCollectionOwner(ownerId, collectionId);
-  const [copyPhotos, stampPhotos, offerPhotos, tilePhotos, purchasePhotos, scanSheets, attachments, saleFiles] = await Promise.all([
-    collectionDb(collectionId).photo.aggregate({
-      where: { item: { collectionId } },
-      _sum: { sizeBytes: true },
-    }),
-    collectionDb(collectionId).photo.aggregate({
-      where: { stamp: { collectionId } },
-      _sum: { sizeBytes: true },
-    }),
-    collectionDb(collectionId).photo.aggregate({
-      where: { offer: { collectionId } },
-      _sum: { sizeBytes: true },
-    }),
-    // Straight through `collectionId` since #725: a tile and a sheet carry it themselves, and a
-    // card scanned outside any order has no purchase to be reached through.
-    collectionDb(collectionId).photo.aggregate({
-      where: { tile: { collectionId } },
-      _sum: { sizeBytes: true },
-    }),
-    collectionDb(collectionId).photo.aggregate({
-      where: { purchase: { collectionId } },
-      _sum: { sizeBytes: true },
-    }),
-    collectionDb(collectionId).scanSheet.aggregate({
-      where: { collectionId },
-      _sum: { sizeBytes: true, piecesBytes: true },
-    }),
-    // The files kept with conversation log entries (#2150): the collector's data, on the same volume.
-    collectionDb(collectionId).conversationAttachment.aggregate({
-      where: { collectionId },
-      _sum: { sizeBytes: true },
-    }),
-    // A sale's own files (#2198), for the same reason.
-    collectionDb(collectionId).saleAttachment.aggregate({
-      where: { collectionId },
-      _sum: { sizeBytes: true },
-    }),
-  ]);
-  return (
-    (copyPhotos._sum.sizeBytes ?? 0) +
-    (stampPhotos._sum.sizeBytes ?? 0) +
-    (offerPhotos._sum.sizeBytes ?? 0) +
-    (tilePhotos._sum.sizeBytes ?? 0) +
-    (purchasePhotos._sum.sizeBytes ?? 0) +
-    (scanSheets._sum.sizeBytes ?? 0) +
-    (scanSheets._sum.piecesBytes ?? 0) +
-    (attachments._sum.sizeBytes ?? 0) +
-    (saleFiles._sum.sizeBytes ?? 0)
-  );
+  const held = await Promise.all(getConfiguredStorages().map((storage) => storage.usage(collectionId)));
+  return held.reduce((sum, { bytes }) => sum + bytes, 0);
 }
 
 /**

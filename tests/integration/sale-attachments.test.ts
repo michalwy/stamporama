@@ -159,7 +159,9 @@ describe("a sale's own files (#2198)", () => {
       assert.deepEqual(Buffer.concat(chunks), PDF, "the PDF's bytes are kept exactly");
 
       const storage = await getCollectionPhotoStorageBytes(userId, collectionId);
-      assert.equal(storage, jpeg.length + PDF.length, "a sale's files count in the collection's storage");
+      const pictured = await prisma.saleAttachment.findUniqueOrThrow({ where: { id: photo.id } });
+      const thumb = await getStorage(pictured.storageBackend).stat(pictured.thumbKey!);
+      assert.equal(storage, jpeg.length + thumb!.sizeBytes + PDF.length, "a sale's files count in the collection's storage");
     });
 
     it("refuses a file that is neither a picture nor a PDF, all or none", async () => {
